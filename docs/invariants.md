@@ -1,0 +1,266 @@
+---
+purpose: "Maintained architectural and behavioral invariants with their test traces."
+when_to_read: "Before changing behavior, architecture, tests, or trust boundaries."
+when_to_update: "When an invariant, implementation, test, or verification status changes."
+---
+
+# Invariants and test trace
+
+This is the maintained trace for current behavior and explicitly identified
+gaps. The [draft specifications](design_spec/01-product-architecture.md)
+describe broader product intent; an unchecked requirement there is not proven
+by a prototype check. Resolve conflicts explicitly rather than silently changing
+either document.
+
+Run `dotnet run --project tests/Scryer.Tests` from the workspace root. Unless
+otherwise stated, test names below refer to named checks in
+[`tests/Scryer.Tests/Program.cs`](../tests/Scryer.Tests/Program.cs). These use
+fixtures, scripted adapters, mocked HTTP or offline child processes—not live
+model evaluation. A check is evidence only for the behavior it actually tests.
+
+## Commands and session
+
+### CMD-01 — Explicit commands bypass semantic parsing
+Recognized shell commands execute through the dispatcher without a model parse.
+Invalid explicit options are not reinterpreted as natural language.
+
+**Tests:** `direct help bypasses parser`; `invalid explicit option is not
+reinterpreted`; `HOST-01 interactive host routes explicit commands and stops at
+exit`.
+
+### CMD-02 — Model proposals are validated before dispatch
+Inferred commands are traced and run through the public dispatcher; an
+indeterminate proposal returns control. Only the public `help`, `scry` and
+`speculate` operations are accepted from the parser.
+
+**Tests:** `inferred command is nested`; `provider proposal runs through
+dispatcher`; `indeterminate input returns control`. The allowlist rejection
+itself has **no dedicated direct test**.
+
+### CMD-03 — Scry dispatch validates inquiry and explicit profile (SW-01)
+`scry` requires an inquiry; `--deep` selects deep treatment. Profile choice is
+independent of search-result count.
+
+**Tests:** `lookup receives validated inquiry`; `SW-01 direct and deep command
+profiles`; `invalid explicit option is not reinterpreted`; `SW-01 profile is
+independent of matches`. Missing-inquiry handling has **no dedicated test**.
+
+### CMD-04 — Placeholder speculation is visibly noncanonical
+The current `speculate` requires an active inquiry and prints a labeled
+placeholder; it does not generate a hypothesis.
+
+**Tests:** `speculation uses active inquiry and is labeled`; `speculation
+requires active inquiry`.
+
+## Inquiry workflow and evidence
+
+### SW-02 — Search-entry failure returns before the workflow
+A search adapter's entry-validation failure prevents search and composition.
+Vault metadata warnings do not currently block package creation.
+
+**Test:** `SW-02 search validation failure stops workflow`.
+
+### SW-03 — Composition context is bounded
+Composition receives the inquiry, profile and at most three projected evidence
+items; parser exchanges and session history are not automatically included.
+
+**Tests:** `F-04 K-05 K-13: shallow composition receives bounded selected
+evidence`; `SW-07 SQLite scry composes from ranked bounded package evidence`;
+`A-07 K-05: composition sends bounded task and evidence via free router`.
+These names reference specification requirements but do **not** prove semantic
+grounding or a general access policy.
+
+### SW-04 — Composition uses the selected editorial prompt
+Both profiles use the shared contract and their own prompt.
+
+**Tests:** `shallow composition selects its prompt`; `deep composition selects
+its prompt`.
+
+### SW-05 — No-match and trace reflect actual execution
+No candidates skips composition and reports no match in the experimental
+corpus. Workflow trace does not include selected section text.
+
+**Tests:** `F-07 K-13: no match does not invoke composition or claim
+nonexistence`; `SW-05 no-match trace`; `F-04 K-05 K-13: shallow composition
+receives bounded selected evidence`; `SW-07 SQLite no-match skips composition`.
+
+### SW-06 — Failure and response validation return safely
+Provider failure returns control; empty, oversized or complete verbatim-section
+responses are rejected. The provider adapter rejects fabricated evidence IDs.
+
+**Tests:** `SW-06 provider failure returns control`; `K-10: reject direct
+complete evidence reproduction`; `V-17: fabricated evidence identifiers
+rejected`. Empty/oversized rejection has **no dedicated test**. These checks do
+not establish semantic grounding, prevent paraphrased leakage, or prove every
+error path safe.
+
+### SW-07 — SQLite retrieval is used by interactive scry
+The application ranks package sections and supplies at most three to
+composition. No-match does not invoke the composer.
+
+**Tests:** `SW-07 SQLite scry composes from ranked bounded package evidence`;
+`SW-07 SQLite no-match skips composition`.
+
+### SW-08 — Unavailable packages fail without composition
+Missing or incompatible packages return an error and leave the shell usable.
+
+**Tests:** `SW-08 missing package returns control without composition`;
+`SW-08 incompatible package fails even for stopword-only inquiry`.
+
+### SW-09 — Search is an application boundary
+The workflow consumes ranked results through `IKnowledgeSearch`; application
+assembly selects the storage adapter.
+
+**Test:** `SW-09 workflow consumes knowledge search through an
+implementation-independent contract`.
+
+### EVID-01 — Model-facing evidence must be narrowly projected
+The workflow projects search candidates into `CompositionEvidence` before
+invoking the composer. The current projection contains only title, heading and
+text; record IDs, source paths, aliases, links, frontmatter, scores and match
+reasons remain outside that contract. The provider adapter assigns
+request-local evidence IDs.
+
+**Tests:** `EVID-01 composer receives only projected evidence fields`;
+`EVID-01 serialized composition excludes retrieval-only metadata`. The tests
+cover the composition boundary and mocked provider request, not whether the
+selected text or its title and heading are eligible for disclosure. No general
+access policy is implemented.
+
+## Knowledge compilation and search
+
+### KB-01 — Vault compilation preserves discovered Markdown
+The compiler discovers Markdown recursively, retains original Markdown, and
+reports missing/duplicate IDs and malformed metadata without dropping those
+files. Non-Markdown files and filesystem reparse points are excluded.
+
+**Tests:** `vault compiler includes nested Markdown and preserves complete
+source`; `vault compiler reports duplicate, malformed and missing IDs without
+dropping files`; `vault package retains the original Markdown and frontmatter`.
+Reparse-point exclusion has **no dedicated test**.
+
+### KB-02 — Compiler preserves useful structure
+The compiler retains recognized aliases and authored links, includes preambles
+and does not treat fenced-code headings as section headings.
+
+**Tests:** `vault compiler retains aliases and authored links`; `vault compiler
+preserves preambles and ignores headings in fenced code`; `example corpus
+compiles with aliases and authored links`. Links are not resolved.
+
+### KB-03 — Package construction does not overwrite existing files
+A package is created at a new destination; attempting to recreate it does not
+replace the existing package.
+
+**Test:** `SQLite compilation never overwrites a package`.
+
+### KB-04 — SQLite search is bounded input, not executable FTS syntax
+The application searches indexed section text and metadata, handles no-match
+and stopword-only inputs, and treats punctuation as ordinary input.
+
+**Tests:** `SQLite package indexes selected headings and handles plural terms`;
+`SQLite search handles no matches and stop words`; `SQLite search handles FTS
+punctuation as ordinary input`; `vault package searches unheaded text, sections
+and frontmatter`; `SQLite search finds distinctive body terms`.
+
+### KB-05 — Current weak-match heuristics are observable, not guarantees
+Title/alias-only siblings are filtered when their note has direct section
+matches; frontmatter-only matching is a fallback. Common question words are
+ignored. Scores are ranking signals, not probabilities.
+
+**Tests:** `SQLite filters alias-only sibling sections when a section directly
+matches`; `SQLite ignores common question words when ranking candidates`;
+`SQLite falls back to searchable frontmatter when no content matches`.
+Relevance and recall across the vault are **not established**.
+
+## Models and provider boundaries
+
+### MOD-01 — Default model requests are free-only and scoped
+The active parser receives the current input rather than session history; the
+composer receives the task and selected evidence. Both use `openrouter/free`;
+there is no automatic paid fallback.
+
+**Tests:** `provider receives current input and free-only routing`; `A-07 K-05:
+composition sends bounded task and evidence via free router`.
+
+### MOD-02 — Provider failures are actionable and diagnostics are opt-in
+Missing parser credentials and invalid provider output return errors. Raw
+composition provider responses are not logged by default.
+
+**Tests:** `missing provider key returns actionable error`; `truncated model
+response reports token limit with opt-in diagnostics`; `provider response is
+not logged by default`; `SW-06 provider failure returns control`.
+
+### MOD-03 — Experimental decision parser does not execute decisions
+The inactive adapter accepts only explicit free model IDs, preserves inquiry
+text, rejects refusals/unknown choices, and prevents inquiry text from becoming
+a shell option.
+
+**Tests:** `DP-01 decision selects intent and preserves inquiry without inventing
+arguments`; `DP-01 decision output cannot turn an inquiry into a shell option`;
+`DP-02 refusal does not dispatch`; `DP-02 unrecognized decision does not
+dispatch`; `DP-02 malformed decision response returns a safe parser error`;
+`DP-03 experimental decision adapter rejects paid models`. No live quality or
+provider-compatibility evaluation has been performed.
+
+### MOD-04 — Ollama decision parsing is explicit and local
+The opt-in parser selects among fixed intents through a loopback Ollama
+endpoint. A scry preserves the input as its inquiry; an inquiry cannot become a
+shell option. Unsupported or refused choices do not dispatch, and an unavailable
+or malformed response returns control without a remote fallback. This does not
+assess model accuracy or change the OpenRouter composition provider.
+
+**Tests:** `OL-01 local decision selects intent and preserves inquiry`;
+`OL-02 decision inquiry cannot become a shell option`; `OL-03 unsupported
+decision is not dispatched`; `OL-03 decision refusal is not dispatched`;
+`OL-04 malformed decision returns a safe error`; `OL-04 missing Ollama model or
+API returns actionable error`; `OL-04 unavailable Ollama
+returns control without remote fallback`; `CLI-07 Ollama selection is explicit
+and independent of composition`; `CLI-08 local decision option rejects Ollama
+cloud models`. Live model quality remains to be evaluated.
+
+## Hosting and operational tools
+
+### HOST-01 — Interactive control returns to the shell
+The host dispatches commands until exit or end of input.
+
+**Tests:** `HOST-01 interactive host routes explicit commands and stops at
+exit`; `exit ends session`.
+
+### HOST-02/03 — Package ownership controls cleanup
+An owned temporary package is searchable and deleted on disposal; a supplied
+existing package is not deleted.
+
+**Tests:** `HOST-02 compiled session package is searchable`; `HOST-02 owned
+session package is removed on disposal`; `HOST-03 external packages are never
+deleted`. Forced process termination may leave a temporary package behind.
+
+### CLI-01 — Development commands do not start a shell
+Vault compilation and SQLite inspection run as separate offline processes;
+inspection displays metadata rather than section text.
+
+**Tests:** `CLI-01 vault compilation runs without starting an interactive
+session`; `CLI-02 SQLite inspection reports matching metadata without raw text
+or a shell`; `CLI-03 missing package fails inspection without starting a shell`;
+`CLI-04 retired in-memory inspection does not start a shell`; `CLI-06 retired
+selected-section compiler does not create a package`.
+
+### CLI-02 — Interactive startup accepts a vault
+The host can compile a selected vault and enter the shell.
+
+**Test:** `CLI-05 interactive options still start the shell with a compiled
+vault`.
+
+### LOG-01 — Opt-in logging records the interaction
+When enabled, the session log records entered text and normal output without
+printing a second input echo to the terminal.
+
+**Test:** `session log records user input and shell output without echoing input
+twice`. The full file-lifecycle and redaction behavior has **no process test**.
+
+## Release and future policy gaps
+
+**Not yet established:** strict eligibility filtering, restricted metadata and
+history tests, claim-level grounding, semantic spoiler prevention, speculation
+provenance, navigation identities, cancellation, long-session consistency and a
+verified single-executable package. See the [backlog](backlog.md) and the
+[verification specification](design_spec/04-verification.md).

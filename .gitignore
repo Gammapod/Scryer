@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+scryer-session.log
+*.sqlite
+Contents/*
+!Contents/Example.md
+!Contents/Lipends.md
+Orr_Setting/
