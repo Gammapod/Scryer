@@ -64,7 +64,8 @@ state names, command grammar or transitions as implemented or settled.
   depth tests were unreliable; evaluate representative cases before wiring in.
 - **Session and speculation:** evaluate the experimental labeled speculation
   with and without direction on live sessions; compare past scry output against
-  the optional past-evidence and new-search flags. Explore opening phrases and
+  the optional past-evidence, new-search and custom-opening options. Explore
+  random opening phrases and
   automatic speculation later. Strengthen provenance-aware history and tests
   preventing hypotheses from becoming canon.
 - **Inquiry and navigation:** subject/aspect resolution, false premises,

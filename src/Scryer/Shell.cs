@@ -94,7 +94,7 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search], exit");
+                output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], exit");
                 break;
             case "scry":
                 if (argument == "--help")
@@ -143,9 +143,10 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
                 var question = argument;
                 var pastSearches = false;
                 var newSearch = false;
-                if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out pastSearches, out newSearch))
+                string? startLabel = null;
+                if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out pastSearches, out newSearch, out startLabel))
                 {
-                    output.WriteLine("Usage: speculate [question] [--past-searches] [--new-search] (new search requires a question).");
+                    output.WriteLine("Usage: speculate [question] [--past-searches] [--new-search] [--start-label <label>] (new search requires a question).");
                     break;
                 }
                 if (newSearch && question.Length == 0)
@@ -167,10 +168,11 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
                 {
                     var recent = history.TakeLast(8).ToArray();
                     var past = pastSearches ? historyEvidence.TakeLast(8).SelectMany(items => items).ToArray() : [];
-                    var hypothesis = speculation.Speculate(question.Length == 0 ? null : question, recent, past, newSearch);
-                    output.WriteLine("Noncanonical speculation:");
-                    output.WriteLine(hypothesis);
-                    history.Add(new("speculate", question, hypothesis));
+                    var hypothesis = speculation.Speculate(question.Length == 0 ? null : question, recent, past, newSearch, startLabel);
+                    var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
+                    if (startLabel is null) output.WriteLine("Uncorroborated speculation:");
+                    output.WriteLine(presented);
+                    history.Add(new("speculate", question, presented));
                     historyEvidence.Add([]);
                 }
                 catch (ScryException e) { output.WriteLine(e.Message); }
@@ -187,15 +189,16 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
 
     private static string Quote(string value) => $"\"{value.Replace("\"", "\\\"")}\"";
 
-    private static bool TrySpeculationArguments(string argument, out string question, out bool pastSearches, out bool newSearch)
+    private static bool TrySpeculationArguments(string argument, out string question, out bool pastSearches, out bool newSearch, out string? startLabel)
     {
         pastSearches = false;
         newSearch = false;
+        startLabel = null;
         var parts = new List<string>();
         var matches = Regex.Matches(argument, """("[^"]*"|'[^']*'|\S+)""");
-        foreach (Match match in matches)
+        for (var i = 0; i < matches.Count; i++)
         {
-            var token = match.Value;
+            var token = matches[i].Value;
             if (token.StartsWith('"') || token.StartsWith('\''))
             {
                 if (token.Length < 2 || token[^1] != token[0]) { question = ""; return false; }
@@ -203,6 +206,19 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
             }
             else if (token == "--past-searches" && !pastSearches) pastSearches = true;
             else if (token == "--new-search" && !newSearch) newSearch = true;
+            else if (token == "--start-label" && startLabel is null)
+            {
+                if (++i >= matches.Count) { question = ""; return false; }
+                var label = matches[i].Value;
+                if (label.StartsWith('"') || label.StartsWith('\''))
+                {
+                    if (label.Length < 2 || label[^1] != label[0]) { question = ""; return false; }
+                    label = label[1..^1];
+                }
+                else if (label.StartsWith("--")) { question = ""; return false; }
+                if (string.IsNullOrWhiteSpace(label) || label.Any(char.IsControl)) { question = ""; return false; }
+                startLabel = label.Trim();
+            }
             else if (token.StartsWith("--")) { question = ""; return false; }
             else parts.Add(token);
         }

@@ -6,7 +6,7 @@ namespace Scryer;
 public static class ChatGptCompositionRequest
 {
     public static string Create(string model, string instructions, string inquiry, bool deep,
-        IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history = null)
+        IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history = null, string? startLabel = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         var input = JsonSerializer.Serialize(new
@@ -14,6 +14,7 @@ public static class ChatGptCompositionRequest
             inquiry,
             profile = history is null ? (deep ? "deep" : "shallow") : "speculation",
             history,
+            start_label = startLabel,
             evidence = evidence.Select((item, index) =>
                 new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text })
         });

@@ -46,7 +46,8 @@ profiles`; `invalid explicit option is not reinterpreted`; `SW-01 profile is
 independent of matches`. Missing-inquiry handling has **no dedicated test**.
 
 ### CMD-04 — Speculation is labeled and uses recent exchanges
-The experimental command displays a noncanonical label and sends up to eight
+The experimental command defaults to the `Uncorroborated speculation:` label,
+or uses the user's `--start-label` inline opening, and sends up to eight
 recent scry/speculation exchanges to the selected composer. Both search flags
 are off by default. `--past-searches` includes projected scry evidence from
 those exchanges; `--new-search` requires a question and adds up to three
@@ -61,7 +62,9 @@ speculation searches and projects evidence`; `past evidence can be supplied
 without a new search`; `speculation options pass prior scry evidence and request
 new search`; `speculation defaults to history without search evidence`; `new
 search requires a query`; `unknown speculation options are rejected`; `inferred
-speculation preserves original question`; `OpenRouter speculation sends
+speculation preserves original question`; `custom speculation opening replaces
+label and shares the response line`; `missing speculation opening rejected`;
+`OpenRouter speculation sends
 history and question`; `ChatGPT speculation request includes session history`.
 Live speculation quality and history isolation in a full mixed session are
 **untested**.

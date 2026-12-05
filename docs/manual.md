@@ -104,7 +104,7 @@ omitted.
 | `scry <inquiry>` | Search the package and, if candidates exist, request a shallow generated entry. |
 | `scry --deep <inquiry>` | Request deep treatment; search-result count does not choose the profile. |
 | `scry --help` | Print scry usage. No model call. |
-| `speculate [question] [--past-searches] [--new-search]` | Generate labeled noncanonical conjecture from up to eight recent exchanges. Optional flags include prior scry evidence and/or search the question for new evidence. |
+| `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
 | `exit` | End the session. No model call. |
 
 An unrecognized input is sent to the OpenRouter chat parser by default, which may propose
@@ -124,13 +124,17 @@ required. Neither flag is enabled by default:
 - `--new-search` requires a question and includes up to three fresh excerpts.
   A no-match still permits conjecture from the session. Both flags may be used
   together, e.g. `speculate "why?" --past-searches --new-search`.
+- `--start-label "It's possible that"` replaces the default `Uncorroborated
+  speculation:` heading with that opening followed by the generated continuation
+  on the same line. Quote labels containing spaces. The opening is sent to the
+  provider; grammatical continuation is not guaranteed.
 
 Excerpts and recent exchanges are sent to the selected provider. Inferred
 speculation preserves the original input as its question, but does not enable
 either flag. Subsequent factual scrys do not receive speculation history.
 History and prior evidence are in memory only; a returned no-match or
 validation-failure message also counts as a scry exchange. A failed speculation
-is not recorded. There is no automatic speculation or fixed opening phrase.
+is not recorded. There is no automatic speculation or randomly selected opening.
 Labels and prompts do not guarantee grounding or clearly hypothetical claims.
 
 To experiment with an installed Ollama decision model:

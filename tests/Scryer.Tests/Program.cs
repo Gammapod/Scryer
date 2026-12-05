@@ -39,7 +39,7 @@ shell.Execute("nonsense");
 Check(output.ToString().Contains("Could not determine"), "indeterminate input returns control");
 output.GetStringBuilder().Clear();
 shell.Execute("speculate");
-Check(output.ToString().Contains("Noncanonical") && speculationStub.History.Single().Query == "what is a lipend",
+Check(output.ToString().Contains("Uncorroborated speculation:") && speculationStub.History.Single().Query == "what is a lipend",
     "speculation uses recent inquiry and is labeled");
 shell.Execute("speculate \"why?\"");
 Check(speculationStub.Query == "why?" && speculationStub.History.Count == 2 &&
@@ -213,6 +213,14 @@ optionShell.Execute("speculate --new-search");
 Check(optionOutput.ToString().Contains("--new-search requires"), "new search requires a query");
 optionShell.Execute("speculate --unknown");
 Check(optionOutput.ToString().Contains("Usage: speculate"), "unknown speculation options are rejected");
+optionOutput.GetStringBuilder().Clear();
+optionShell.Execute("speculate \"why lamps?\" --start-label \"It's possible that\" --new-search");
+Check(optionStub.StartLabel == "It's possible that" && optionStub.NewSearch &&
+    optionOutput.ToString().Contains("It's possible that Perhaps a connection exists.") &&
+    !optionOutput.ToString().Contains("Uncorroborated speculation:"),
+    "custom speculation opening replaces label and shares the response line");
+optionShell.Execute("speculate --start-label");
+Check(optionOutput.ToString().Contains("Usage: speculate"), "missing speculation opening rejected");
 var inferredStub = new RecordingSpeculation();
 var inferredShell = new Shell(new StringWriter(), new SpeculationParser(), lookup, inferredStub);
 inferredShell.Execute("Why are the gith militaristic?");
@@ -246,11 +254,11 @@ Check(explicitRouterHandler.Body.Contains("\"model\":\"example/model:free\"") &&
     "OR-01 explicit model disables routing fallback");
 var openRouterComposer = new OpenRouterComposer("test-key", new HttpClient(compositionHandler));
 var directEvidence = new CompositionEvidence(lipendSections[0].Title, lipendSections[0].Heading, lipendSections[0].Text);
-openRouterComposer.Speculate("why lamps?", recentHistory, [directEvidence]);
+openRouterComposer.Speculate("why lamps?", recentHistory, [directEvidence], "Perhaps");
 Check(compositionHandler.Body.Contains("speculation") && compositionHandler.Body.Contains("A short entry.") &&
-    compositionHandler.Body.Contains("why lamps?"), "OpenRouter speculation sends history and question");
-var chatSpeculationRequest = ChatGptCompositionRequest.Create("test", "speculation instructions", "why lamps?", false, [directEvidence], recentHistory);
-Check(chatSpeculationRequest.Contains("speculation") && chatSpeculationRequest.Contains("A short entry."),
+    compositionHandler.Body.Contains("why lamps?") && compositionHandler.Body.Contains("Perhaps"), "OpenRouter speculation sends history and question");
+var chatSpeculationRequest = ChatGptCompositionRequest.Create("test", "speculation instructions", "why lamps?", false, [directEvidence], recentHistory, "Perhaps");
+Check(chatSpeculationRequest.Contains("speculation") && chatSpeculationRequest.Contains("A short entry.") && chatSpeculationRequest.Contains("Perhaps"),
     "ChatGPT speculation request includes session history");
 Check(openRouterComposer.Compose("what is a lipend", false, [directEvidence]) == "A moth." &&
     compositionHandler.Body.Contains("openrouter/free") && compositionHandler.Body.Contains("what is a lipend") &&
@@ -982,12 +990,14 @@ sealed class RecordingSpeculation : ISpeculation
     public IReadOnlyList<SessionExchange> History { get; private set; } = [];
     public IReadOnlyList<CompositionEvidence> PastEvidence { get; private set; } = [];
     public bool NewSearch { get; private set; }
-    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch)
+    public string? StartLabel { get; private set; }
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
     {
         Query = query;
         History = history;
         PastEvidence = pastEvidence;
         NewSearch = newSearch;
+        StartLabel = startLabel;
         return "Perhaps a connection exists.";
     }
 }
@@ -1001,7 +1011,7 @@ sealed class RecordingSpeculationComposer : ISpeculationComposer
 {
     public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
     public IReadOnlyList<SessionExchange> History { get; private set; } = [];
-    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence)
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
     {
         History = history;
         Evidence = evidence;
