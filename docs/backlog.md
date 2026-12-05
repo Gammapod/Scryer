@@ -86,6 +86,16 @@ state names, command grammar or transitions as implemented or settled.
 - **Verification:** expand deterministic access/history fixtures, long-session
   and packaged-build tests; separately run reproducible live evaluations for
   grounding, scope, disclosure and model quality.
+- **Test organization:** split the checks in `tests/Scryer.Tests/Program.cs`
+  by primary responsibility: commands/session, inquiry workflow, knowledge
+  compilation/search, providers/authentication, and hosting/CLI. Keep shared
+  fixtures and test doubles separate where useful, retain one test project and
+  full-suite command, and preserve named checks and their invariant traces.
+  Tests crossing boundaries need not map one-to-one to invariant sections. Make
+  the split worthwhile when navigating or modifying the monolithic file
+  materially slows work, or when changes in one responsibility repeatedly
+  require disentangling unrelated setup. Add selectable suites only if focused
+  runs are needed; folders alone do not provide isolation or coverage.
 - **Authoring agent:** consider a setting-author scope that can work with vault
   Markdown and an author-facing behavior contract without implementation access.
   Agent permissions and inherited context must be verified; this is not yet
