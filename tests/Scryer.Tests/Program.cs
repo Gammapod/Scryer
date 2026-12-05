@@ -58,11 +58,19 @@ output.GetStringBuilder().Clear();
 new Shell(output, live, lookup).Execute("hellp");
 Check(output.ToString().Contains("  > help"), "provider proposal runs through dispatcher");
 var fixtureDir = Path.Combine("tests", "fixtures", "knowledge");
-var exampleCorpus = VaultCompiler.Compile("Contents");
-Check(exampleCorpus.Documents.Count == 2 && exampleCorpus.Warnings.Count == 0 &&
-    exampleCorpus.Sections.Any(s => s.Aliases.Contains("Lipend")) &&
-    exampleCorpus.Sections.Any(s => s.Links.Contains("Lipends")),
-    "example corpus compiles with aliases and authored links");
+var exampleDir = Path.Combine(Path.GetTempPath(), $"scryer-examples-{Guid.NewGuid():N}");
+Directory.CreateDirectory(exampleDir);
+try
+{
+    File.Copy(Path.Combine("tests", "fixtures", "example", "lighthouse.md"), Path.Combine(exampleDir, "lighthouse.md"));
+    File.Copy(Path.Combine("tests", "fixtures", "example", "lipends.md"), Path.Combine(exampleDir, "lipends.md"));
+    var exampleCorpus = VaultCompiler.Compile(exampleDir);
+    Check(exampleCorpus.Documents.Count == 2 && exampleCorpus.Warnings.Count == 0 &&
+        exampleCorpus.Sections.Any(s => s.Aliases.Contains("Lipend")) &&
+        exampleCorpus.Sections.Any(s => s.Links.Contains("Lipends")),
+        "example corpus compiles with aliases and authored links");
+}
+finally { Directory.Delete(exampleDir, true); }
 var cliTestDir = Path.Combine(Path.GetTempPath(), $"scryer-cli-{Guid.NewGuid():N}");
 Directory.CreateDirectory(cliTestDir);
 try
@@ -99,6 +107,30 @@ try
     var cloudCli = CliProcess.Run("--ollama-decision", "clef:cloud");
     Check(cloudCli.ExitCode != 0 && !cloudCli.Output.Contains("SCRY >"),
         "CLI-08 local decision option rejects Ollama cloud models");
+    var invalidLoginCli = CliProcess.Run("--chatgpt-login", "unexpected");
+    Check(invalidLoginCli.ExitCode != 0 && invalidLoginCli.Error.Contains("Usage: --chatgpt-login") && !invalidLoginCli.Output.Contains("SCRY >"),
+        "CLI-09 ChatGPT login rejects extra arguments without starting shell");
+    var chatGptCli = CliProcess.Run("--vault", cliVault, "--ollama-decision", "tev1:0.8b", "--chatgpt-model", "example-model");
+    Check(chatGptCli.ExitCode == 0 && chatGptCli.Output.Contains("ChatGPT composition: example-model") &&
+        chatGptCli.Output.Contains("local Ollama"), "CLI-10 ChatGPT composition is independently selected");
+    var invalidModelsCli = CliProcess.Run("--chatgpt-models", "unexpected");
+    Check(invalidModelsCli.ExitCode != 0 && invalidModelsCli.Error.Contains("Usage: --chatgpt-models"),
+        "CLI-11 ChatGPT model listing rejects extra arguments");
+    var invalidLogoutCli = CliProcess.Run("--chatgpt-logout", "unexpected");
+    Check(invalidLogoutCli.ExitCode != 0 && invalidLogoutCli.Error.Contains("Usage: --chatgpt-logout"),
+        "CLI-12 ChatGPT sign-out rejects extra arguments");
+    var paidWithoutConsent = CliProcess.Run("--vault", cliVault, "--openrouter-model", "example/paid");
+    Check(paidWithoutConsent.ExitCode != 0 && paidWithoutConsent.Error.Contains("--allow-paid"),
+        "CLI-13 paid OpenRouter model requires explicit consent");
+    var paidWithConsent = CliProcess.Run("--vault", cliVault, "--openrouter-model", "example/paid", "--allow-paid");
+    Check(paidWithConsent.ExitCode == 0 && paidWithConsent.Output.Contains("example/paid") &&
+        paidWithConsent.Output.Contains("paid"), "CLI-14 paid OpenRouter model announces selection");
+    var freeModel = CliProcess.Run("--vault", cliVault, "--openrouter-model", "example/model:free");
+    Check(freeModel.ExitCode == 0 && freeModel.Output.Contains("free model selected"),
+        "CLI-15 explicit free OpenRouter model needs no paid consent");
+    var mixedModels = CliProcess.Run("--vault", cliVault, "--openrouter-model", "example/model:free", "--chatgpt-model", "example");
+    Check(mixedModels.ExitCode != 0 && mixedModels.Error.Contains("not both"),
+        "CLI-15 composition provider options cannot be combined");
 }
 finally { Directory.Delete(cliTestDir, true); }
 var fixtureCompilation = VaultCompiler.Compile(fixtureDir);
@@ -170,6 +202,12 @@ Check(returnedControl && output.ToString().Contains("unavailable") &&
     !output.ToString().Contains(lipendSections[0].Text),
     "SW-06 provider failure returns control");
 var compositionHandler = new CompositionHandler();
+var explicitRouterHandler = new CompositionHandler();
+new OpenRouterComposer("test-key", new HttpClient(explicitRouterHandler), model: "example/model:free")
+    .Compose("example inquiry", false, [new CompositionEvidence("Title", "Heading", "Text")]);
+Check(explicitRouterHandler.Body.Contains("\"model\":\"example/model:free\"") &&
+    explicitRouterHandler.Body.Contains("\"allow_fallbacks\":false"),
+    "OR-01 explicit model disables routing fallback");
 var openRouterComposer = new OpenRouterComposer("test-key", new HttpClient(compositionHandler));
 var directEvidence = new CompositionEvidence(lipendSections[0].Title, lipendSections[0].Heading, lipendSections[0].Text);
 Check(openRouterComposer.Compose("what is a lipend", false, [directEvidence]) == "A moth." &&
@@ -412,6 +450,426 @@ var unavailableLocal = new Shell(new StringWriter(), new OllamaDecisionParser(
 Check(unavailableLocal.Execute("what is a lipend") && unavailableLocal.Execute("help"),
     "OL-04 unavailable Ollama returns control without remote fallback");
 var modelTrace = new StringWriter();
+Check(ChatGptProviderErrors.Describe("subscription_sharing_usage_unavailable", 503).Contains("temporarily") &&
+    ChatGptProviderErrors.Describe("subscription_sharing_user_not_eligible", 403).Contains("eligible") &&
+    ChatGptProviderErrors.Describe("subscription_sharing_unsupported_capability", 400).Contains("unsupported") &&
+    ChatGptProviderErrors.Describe("subscription_sharing_usage_limit_exceeded", 429).Contains("chatgpt.com/settings/usage"),
+    "GPT-38 provider error codes give distinct recovery guidance");
+Check(!ChatGptProviderErrors.Describe("secret-provider-data", 500).Contains("secret-provider-data"),
+    "GPT-38 unknown provider errors do not echo raw data");
+var safeDetails = ChatGptProviderErrors.Describe("subscription_sharing_unsupported_capability", 400, "req_test123", "model");
+Check(safeDetails.Contains("HTTP 400") && safeDetails.Contains("subscription_sharing_unsupported_capability") &&
+    safeDetails.Contains("req_test123") && safeDetails.Contains("model"),
+    "GPT-40 provider errors retain safe diagnostic details");
+var unsafeDetails = ChatGptProviderErrors.Describe("secret-provider-data", 500, "secret-credential", "secret-setting");
+Check(!unsafeDetails.Contains("secret-"), "GPT-40 provider errors exclude untrusted diagnostic values");
+var catalogHandler = new ChatGptCatalogHandler();
+var catalog = new ChatGptModelCatalog(new HttpClient(catalogHandler));
+var models = catalog.ListAsync("secret-access", CancellationToken.None).GetAwaiter().GetResult();
+Check(catalogHandler.Uri == "https://api.openai.com/v1/models" &&
+    catalogHandler.Authorization == "Bearer secret-access" &&
+    models.Count == 2 && models[0].Slug == "small" && models[1].Slug == "large",
+    "GPT-23 catalog lists visible account models in provider order");
+catalogHandler.StatusCode = System.Net.HttpStatusCode.Unauthorized;
+catalogHandler.RequestId = "req_catalog123";
+var catalogFailureSafe = false;
+try { catalog.ListAsync("secret-access", CancellationToken.None).GetAwaiter().GetResult(); }
+catch (ScryException e) { catalogFailureSafe = !e.Message.Contains("secret-access"); }
+Check(catalogFailureSafe, "GPT-24 catalog failure does not expose token");
+var catalogDiagnostic = "";
+try { catalog.ListAsync("secret-access", CancellationToken.None).GetAwaiter().GetResult(); }
+catch (ScryException e) { catalogDiagnostic = e.Message; }
+Check(catalogDiagnostic.Contains("HTTP 401") && catalogDiagnostic.Contains("req_catalog123") &&
+    !catalogDiagnostic.Contains("secret-access"), "GPT-42 catalog retains safe error context");
+var authAttempt = ChatGptAuthorization.Start("urn:uuid:12345678-1234-4234-8234-123456789abc", 1455);
+var authQuery = System.Web.HttpUtility.ParseQueryString(authAttempt.AuthorizationUri.Query);
+Check(authAttempt.AuthorizationUri.Host == "auth.openai.com" &&
+    authQuery["client_id"] == "dynamic_agent_client" &&
+    authQuery["redirect_uri"] == "http://127.0.0.1:1455/auth/callback" &&
+    authQuery["code_challenge_method"] == "S256" &&
+    authQuery["state"] == authAttempt.State && authQuery["nonce"] == authAttempt.Nonce &&
+    authQuery["scope"]!.Contains("chatgpt.tokens.use.direct"),
+    "GPT-07 authorization creates isolated PKCE attempt");
+var nextAttempt = ChatGptAuthorization.Start("urn:uuid:12345678-1234-4234-8234-123456789abc", 1455);
+Check(authAttempt.State != nextAttempt.State && authAttempt.Nonce != nextAttempt.Nonce &&
+    authAttempt.Verifier != nextAttempt.Verifier,
+    "GPT-07 authorization secrets are fresh per attempt");
+var invalidHostRejected = false;
+try { ChatGptAuthorization.Start("user@example.com", 1455); }
+catch (ArgumentException) { invalidHostRejected = true; }
+Check(invalidHostRejected, "GPT-08 authorization rejects invalid host identity");
+var returningAttempt = ChatGptAuthorization.StartReturning(
+    "urn:uuid:12345678-1234-4234-8234-123456789abc", 1455, "oaiapp_example", "id-token-hint");
+var returningQuery = System.Web.HttpUtility.ParseQueryString(returningAttempt.AuthorizationUri.Query);
+Check(returningQuery["client_id"] == "oaiapp_example" && returningQuery["id_token_hint"] == "id-token-hint" &&
+    returningQuery["agent_name_hint"] is null && returningAttempt.State != authAttempt.State,
+    "GPT-31 returning authorization reuses client with fresh attempt");
+var returningCallback = ChatGptAuthorization.ValidateCallback(returningAttempt.State,
+    $"?state={Uri.EscapeDataString(returningAttempt.State)}&code=returning-code", "oaiapp_example");
+Check(returningCallback.ClientId == "oaiapp_example", "GPT-32 returning callback retains registered client");
+var mismatchedClientRejected = false;
+try { ChatGptAuthorization.ValidateCallback(returningAttempt.State,
+    $"?state={Uri.EscapeDataString(returningAttempt.State)}&code=x&client_id=other", "oaiapp_example"); }
+catch (InvalidOperationException) { mismatchedClientRejected = true; }
+Check(mismatchedClientRejected, "GPT-32 returning callback rejects changed client");
+var callback = ChatGptAuthorization.ValidateCallback(authAttempt.State,
+    $"?state={Uri.EscapeDataString(authAttempt.State)}&code=example-code&client_id=oaiapp_example");
+Check(callback.Code == "example-code" && callback.ClientId == "oaiapp_example",
+    "GPT-09 callback requires matching state and registration");
+var badCallbackRejected = false;
+try { ChatGptAuthorization.ValidateCallback(authAttempt.State, "?state=wrong&code=example&client_id=oaiapp_example"); }
+catch (InvalidOperationException) { badCallbackRejected = true; }
+Check(badCallbackRejected, "GPT-09 callback rejects mismatched state");
+static int FreeLoopbackPort()
+{
+    var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+    listener.Start();
+    try { return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port; }
+    finally { listener.Stop(); }
+}
+using (var localCallback = ChatGptCallbackListener.Start("urn:uuid:12345678-1234-4234-8234-123456789abc", FreeLoopbackPort()))
+using (var localHttp = new HttpClient())
+{
+    var waiting = localCallback.WaitAsync(CancellationToken.None);
+    var response = localHttp.GetAsync(localCallback.Attempt.RedirectUri +
+        $"?state={Uri.EscapeDataString(localCallback.Attempt.State)}&code=secret-code&client_id=oaiapp_example").GetAwaiter().GetResult();
+    var accepted = waiting.GetAwaiter().GetResult();
+    Check(response.IsSuccessStatusCode && accepted.Code == "secret-code" &&
+        !response.Content.ReadAsStringAsync().GetAwaiter().GetResult().Contains("secret-code"),
+        "GPT-16 loopback callback accepts pending attempt without echoing code");
+    var replayRejected = false;
+    try { localCallback.WaitAsync(CancellationToken.None).GetAwaiter().GetResult(); }
+    catch (InvalidOperationException) { replayRejected = true; }
+    Check(replayRejected, "GPT-17 loopback callback attempt is single-use");
+}
+using (var localCallback = ChatGptCallbackListener.Start("urn:uuid:12345678-1234-4234-8234-123456789abc", FreeLoopbackPort()))
+using (var localHttp = new HttpClient())
+{
+    var waiting = localCallback.WaitAsync(CancellationToken.None);
+    var response = localHttp.GetAsync(localCallback.Attempt.RedirectUri +
+        "?state=wrong&code=secret-code&client_id=oaiapp_example").GetAwaiter().GetResult();
+    var rejected = false;
+    try { waiting.GetAwaiter().GetResult(); } catch (InvalidOperationException) { rejected = true; }
+    Check(rejected && !response.IsSuccessStatusCode,
+        "GPT-17 loopback callback rejects mismatched state");
+}
+using (var localCallback = ChatGptCallbackListener.Start("urn:uuid:12345678-1234-4234-8234-123456789abc", FreeLoopbackPort()))
+using (var cancellation = new CancellationTokenSource())
+{
+    cancellation.Cancel();
+    var canceled = false;
+    try { localCallback.WaitAsync(cancellation.Token).GetAwaiter().GetResult(); }
+    catch (OperationCanceledException) { canceled = true; }
+    Check(canceled, "GPT-17 loopback callback can be cancelled");
+}
+var tokenHandler = new ChatGptTokenHandler();
+var tokenExchange = new ChatGptTokenExchange(new HttpClient(tokenHandler));
+var unvalidatedTokens = tokenExchange.ExchangeAsync(authAttempt, callback, CancellationToken.None).GetAwaiter().GetResult();
+var tokenForm = System.Web.HttpUtility.ParseQueryString(tokenHandler.Body);
+Check(tokenHandler.Uri == "https://auth.openai.com/api/accounts/oauth/token" &&
+    tokenForm["client_id"] == "oaiapp_example" && tokenForm["code"] == "example-code" &&
+    tokenForm["code_verifier"] == authAttempt.Verifier && tokenForm["redirect_uri"] == authAttempt.RedirectUri &&
+    tokenForm["resource"] == "https://api.openai.com/v1" &&
+    unvalidatedTokens.GrantedScopes.Contains("chatgpt.tokens.use.direct") &&
+    !unvalidatedTokens.ToString()!.Contains("secret"),
+    "GPT-10 code exchange binds attempt and keeps credentials unvalidated");
+tokenHandler.Response = """{"access_token":"secret-access","id_token":"secret-id","refresh_token":"secret-refresh","token_type":"Bearer","expires_in":3600,"scope":"openid"}""";
+var missingScopeRejected = false;
+try { tokenExchange.ExchangeAsync(authAttempt, callback, CancellationToken.None).GetAwaiter().GetResult(); }
+catch (InvalidOperationException e) { missingScopeRejected = !e.Message.Contains("secret"); }
+Check(missingScopeRejected, "GPT-11 code exchange rejects missing plan scope without secrets");
+tokenHandler.StatusCode = System.Net.HttpStatusCode.BadRequest;
+tokenHandler.RequestId = "req_exchange123";
+tokenHandler.Response = """{"error":"invalid_grant","error_description":"secret-exchange"}""";
+var tokenFailureSafe = false;
+var tokenDiagnostic = "";
+try { tokenExchange.ExchangeAsync(authAttempt, callback, CancellationToken.None).GetAwaiter().GetResult(); }
+catch (InvalidOperationException e) { tokenFailureSafe = !e.Message.Contains("secret"); tokenDiagnostic = e.Message; }
+Check(tokenFailureSafe, "GPT-11 code exchange rejects provider failure without secrets");
+Check(tokenDiagnostic.Contains("HTTP 400") && tokenDiagnostic.Contains("req_exchange123") &&
+    tokenDiagnostic.Contains("invalid_grant"), "GPT-42 token exchange retains safe error context");
+using (var earliestJson = System.Text.Json.JsonDocument.Parse("""{"earliest_refresh_at":2000000000}"""))
+    Check(ChatGptTokenRefresh.ReadEarliest(earliestJson.RootElement) == DateTimeOffset.FromUnixTimeSeconds(2000000000),
+        "GPT-28 refresh parses earliest allowed Unix timestamp");
+if (OperatingSystem.IsWindows())
+{
+    var credentialDir = Path.Combine(Path.GetTempPath(), $"scryer-credentials-{Guid.NewGuid():N}");
+    try
+    {
+        var credentialStore = new ChatGptWindowsCredentialStore(credentialDir);
+        var firstHost = credentialStore.GetOrCreateHostId();
+        Check(firstHost.StartsWith("urn:uuid:") && firstHost == credentialStore.GetOrCreateHostId(),
+            "GPT-22 local host identity persists between sign-ins");
+        var testTokens = new UnvalidatedChatGptTokens("sensitive-access", "sensitive-id", "sensitive-refresh", 3600, ["chatgpt.tokens.use.direct"]);
+        credentialStore.SaveNew("oaiapp_example", "subject", testTokens);
+        var encrypted = File.ReadAllBytes(Path.Combine(credentialDir, "chatgpt-credentials.bin"));
+        Check(!System.Text.Encoding.UTF8.GetString(encrypted).Contains("sensitive-access") &&
+            credentialStore.Load().AccessToken == "sensitive-access",
+            "GPT-18 Windows credential store encrypts and restores tokens");
+        var integratedHandler = new ChatGptIntegratedHandler();
+        using var integratedClient = new HttpClient(integratedHandler);
+        var integratedComposer = new ChatGptSavedComposer(credentialStore, integratedClient, "small");
+        Check(integratedComposer.Compose("Where?", false, [new CompositionEvidence("Title", "Heading", "Text")]) == "A moth." &&
+            integratedHandler.CatalogCalls == 1 && integratedHandler.CompositionCalls == 1,
+            "GPT-29 saved login composes using visible selected model");
+        var unknownModelRejected = false;
+        try { new ChatGptSavedComposer(credentialStore, integratedClient, "unknown").Compose("Where?", false, [new CompositionEvidence("Title", "Heading", "Text")]); }
+        catch (ScryException) { unknownModelRejected = true; }
+        Check(unknownModelRejected && integratedHandler.CompositionCalls == 1,
+            "GPT-30 unavailable model does not trigger composition");
+        var overwriteRejected = false;
+        try { credentialStore.SaveNew("other", "other", testTokens); } catch (IOException) { overwriteRejected = true; }
+        Check(overwriteRejected && credentialStore.Load().ClientId == "oaiapp_example",
+            "GPT-19 Windows credential store does not replace existing login");
+        var refreshHandler = new ChatGptRefreshHandler();
+        using var refreshClient = new HttpClient(refreshHandler);
+        var stillFresh = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+            DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
+        Check(stillFresh.AccessToken == "sensitive-access" && refreshHandler.Body.Length == 0,
+            "GPT-25 unexpired access token does not trigger refresh");
+        var almostExpired = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+            credentialStore.Load().SavedAt.AddSeconds(credentialStore.Load().ExpiresIn).AddSeconds(-30),
+            CancellationToken.None).GetAwaiter().GetResult();
+        Check(almostExpired.AccessToken == "sensitive-access" && refreshHandler.Body.Length == 0,
+            "GPT-28 unknown refresh time waits until expiration");
+        var delayedDir = Path.Combine(credentialDir, "delayed");
+        var delayedStore = new ChatGptWindowsCredentialStore(delayedDir);
+        var allowedAt = DateTimeOffset.UtcNow.AddMinutes(58);
+        delayedStore.SaveNew("oaiapp_delayed", "subject",
+            new UnvalidatedChatGptTokens("access", "id", "refresh", 3600, ["chatgpt.tokens.use.direct"], allowedAt));
+        var delayed = ChatGptTokenRefresh.EnsureFreshAsync(delayedStore, refreshClient,
+            allowedAt.AddMinutes(-1), CancellationToken.None).GetAwaiter().GetResult();
+        Check(delayed.AccessToken == "access" && refreshHandler.Body.Length == 0 &&
+            delayedStore.Load().EarliestRefreshAt == allowedAt,
+            "GPT-28 stored earliest refresh time prevents early rotation");
+        var fresh = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+            DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult();
+        var refreshForm = System.Web.HttpUtility.ParseQueryString(refreshHandler.Body);
+        Check(fresh.AccessToken == "new-access" && credentialStore.Load().RefreshToken == "new-refresh" &&
+            refreshForm["grant_type"] == "refresh_token" && refreshForm["client_id"] == "oaiapp_example" &&
+            refreshForm["refresh_token"] == "sensitive-refresh" &&
+            refreshForm["resource"] == "https://api.openai.com/v1" && refreshForm["scope"] is null,
+            "GPT-25 refresh persists rotating tokens with issued client");
+        refreshHandler.StatusCode = System.Net.HttpStatusCode.BadRequest;
+        var refreshRejected = false;
+        try { ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+            DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (ScryException e) { refreshRejected = !e.Message.Contains("new-refresh"); }
+        Check(refreshRejected && credentialStore.Load().RefreshToken == "new-refresh",
+            "GPT-26 refresh failure preserves stored credentials without exposing secrets");
+        refreshHandler.Response = """{"error":"invalid_grant","error_description":"sensitive-refresh"}""";
+        refreshHandler.RequestId = "req_refresh123";
+        var terminalRefresh = "";
+        try { ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+            DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (ScryException e) { terminalRefresh = e.Message; }
+        Check(terminalRefresh.Contains("--chatgpt-login") && terminalRefresh.Contains("HTTP 400") &&
+            terminalRefresh.Contains("req_refresh123") && !terminalRefresh.Contains("sensitive-refresh"),
+            "GPT-36 terminal refresh errors direct user to reauthorize");
+        using var heldLock = credentialStore.AcquireRefreshLock();
+        var simultaneousRejected = false;
+        try { ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+            DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (ScryException) { simultaneousRejected = true; }
+        Check(simultaneousRejected, "GPT-27 concurrent refresh cannot reuse rotating token");
+        var signOutDir = Path.Combine(credentialDir, "signout");
+        var signOutStore = new ChatGptWindowsCredentialStore(signOutDir);
+        signOutStore.SaveNew("oaiapp_example", "subject", testTokens);
+        var revokeHandler = new ChatGptRevokeHandler();
+        using var revokeClient = new HttpClient(revokeHandler);
+        ChatGptSignOut.RevokeAsync(signOutStore, revokeClient, CancellationToken.None).GetAwaiter().GetResult();
+        var revokeForm = System.Web.HttpUtility.ParseQueryString(revokeHandler.Body);
+        var signedOut = signOutStore.Load();
+        Check(revokeHandler.Uri == "https://auth.openai.com/api/accounts/oauth/revoke" &&
+            revokeForm["token"] == "sensitive-refresh" && revokeForm["token_type_hint"] == "refresh_token" &&
+            revokeForm["client_id"] == "oaiapp_example" && signedOut.ClientId == "oaiapp_example" &&
+            signedOut.Subject == "subject" && signedOut.RefreshToken == "" && signedOut.AccessToken == "" && signedOut.IdToken == "",
+            "GPT-34 sign-out revokes tokens and retains registration");
+        var failedSignOutDir = Path.Combine(credentialDir, "failed-signout");
+        var failedSignOutStore = new ChatGptWindowsCredentialStore(failedSignOutDir);
+        failedSignOutStore.SaveNew("oaiapp_example", "subject", testTokens);
+        revokeHandler.StatusCode = System.Net.HttpStatusCode.ServiceUnavailable;
+        var revokeFailed = false;
+        try { ChatGptSignOut.RevokeAsync(failedSignOutStore, revokeClient, CancellationToken.None).GetAwaiter().GetResult(); }
+        catch (ScryException e) { revokeFailed = !e.Message.Contains("sensitive-refresh"); }
+        Check(revokeFailed && failedSignOutStore.Load().RefreshToken == "sensitive-refresh",
+            "GPT-35 failed revocation retains tokens for retry");
+    }
+    finally { if (Directory.Exists(credentialDir)) Directory.Delete(credentialDir, true); }
+}
+using (var signingKey = System.Security.Cryptography.RSA.Create(2048))
+using (var wrongKey = System.Security.Cryptography.RSA.Create(2048))
+{
+    var jwt = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler();
+    string Token(System.Security.Cryptography.RSA key, string issuer, string audience, string nonce, DateTime expires)
+    {
+        var descriptor = new Microsoft.IdentityModel.Tokens.SecurityTokenDescriptor
+        {
+            Issuer = issuer, Audience = audience, Expires = expires, NotBefore = expires.AddMinutes(-10),
+            IssuedAt = expires.AddMinutes(-10),
+            Subject = new System.Security.Claims.ClaimsIdentity([
+                new System.Security.Claims.Claim("sub", "test-subject"),
+                new System.Security.Claims.Claim("nonce", nonce)]),
+            SigningCredentials = new Microsoft.IdentityModel.Tokens.SigningCredentials(
+                new Microsoft.IdentityModel.Tokens.RsaSecurityKey(key) { KeyId = "test-key" },
+                Microsoft.IdentityModel.Tokens.SecurityAlgorithms.RsaSha256)
+        };
+        return jwt.WriteToken(jwt.CreateToken(descriptor));
+    }
+    var keyParameters = signingKey.ExportParameters(false);
+    var jwks = System.Text.Json.JsonSerializer.Serialize(new
+    {
+        keys = new[] { new {
+            kty = "RSA", kid = "test-key", use = "sig", alg = "RS256",
+            n = Microsoft.IdentityModel.Tokens.Base64UrlEncoder.Encode(keyParameters.Modulus),
+            e = Microsoft.IdentityModel.Tokens.Base64UrlEncoder.Encode(keyParameters.Exponent)
+        } }
+    });
+    string GoodToken() => Token(signingKey, "https://auth.openai.com", "oaiapp_example", authAttempt.Nonce, DateTime.UtcNow.AddMinutes(5));
+    Check(ChatGptIdentityValidator.Validate(GoodToken(), jwks, "oaiapp_example", authAttempt.Nonce) == "test-subject",
+        "GPT-12 identity validates signature issuer audience expiry and nonce");
+    bool Rejected(string value, string audience = "oaiapp_example", string? nonce = null)
+    {
+        try { ChatGptIdentityValidator.Validate(value, jwks, audience, nonce ?? authAttempt.Nonce); return false; }
+        catch (InvalidOperationException) { return true; }
+    }
+    Check(Rejected(Token(wrongKey, "https://auth.openai.com", "oaiapp_example", authAttempt.Nonce, DateTime.UtcNow.AddMinutes(5))) &&
+        Rejected(Token(signingKey, "https://wrong.example", "oaiapp_example", authAttempt.Nonce, DateTime.UtcNow.AddMinutes(5))) &&
+        Rejected(GoodToken(), "other-client") && Rejected(GoodToken(), nonce: "wrong-nonce") &&
+        Rejected(Token(signingKey, "https://auth.openai.com", "oaiapp_example", authAttempt.Nonce, DateTime.UtcNow.AddMinutes(-5))),
+        "GPT-13 identity rejects forged or mismatched tokens");
+    var jwksHandler = new ChatGptJwksHandler { Response = jwks };
+    using var jwksClient = new HttpClient(jwksHandler);
+    var tokenSet = new UnvalidatedChatGptTokens("access", GoodToken(), "refresh", 3600, ["chatgpt.tokens.use.direct"]);
+    var identity = ChatGptIdentityKeys.VerifyAsync(jwksClient, tokenSet, callback, authAttempt, CancellationToken.None).GetAwaiter().GetResult();
+    Check(identity == "test-subject" && jwksHandler.Uri == "https://auth.openai.com/.well-known/jwks.json",
+        "GPT-14 identity uses fixed OpenAI signing-key endpoint");
+    jwksHandler.StatusCode = System.Net.HttpStatusCode.Found;
+    var rejectedKeyRedirect = false;
+    try { ChatGptIdentityKeys.VerifyAsync(jwksClient, tokenSet, callback, authAttempt, CancellationToken.None).GetAwaiter().GetResult(); }
+    catch (InvalidOperationException) { rejectedKeyRedirect = true; }
+    Check(rejectedKeyRedirect, "GPT-15 signing-key retrieval rejects redirects");
+    jwksHandler.StatusCode = System.Net.HttpStatusCode.OK;
+    jwksHandler.Response = new string('x', 262145);
+    var rejectedLargeKeys = false;
+    try { ChatGptIdentityKeys.VerifyAsync(jwksClient, tokenSet, callback, authAttempt, CancellationToken.None).GetAwaiter().GetResult(); }
+    catch (InvalidOperationException) { rejectedLargeKeys = true; }
+    Check(rejectedLargeKeys, "GPT-15 signing-key retrieval bounds response");
+    if (OperatingSystem.IsWindows())
+    {
+        var loginDir = Path.Combine(Path.GetTempPath(), $"scryer-login-{Guid.NewGuid():N}");
+        try
+        {
+            var loginStore = new ChatGptWindowsCredentialStore(loginDir);
+            var flowTokens = new ChatGptTokenHandler
+            {
+                Response = System.Text.Json.JsonSerializer.Serialize(new {
+                    access_token = "flow-access", id_token = GoodToken(), refresh_token = "flow-refresh",
+                    token_type = "Bearer", expires_in = 3600, scope = "openid chatgpt.tokens.use.direct"
+                })
+            };
+            using var flowTokenClient = new HttpClient(flowTokens);
+            jwksHandler.Response = jwks;
+            ChatGptLoginFlow.CompleteAsync(authAttempt, callback, flowTokenClient, jwksClient, loginStore, CancellationToken.None).GetAwaiter().GetResult();
+            Check(loginStore.Load().Subject == "test-subject" && loginStore.Load().AccessToken == "flow-access",
+                "GPT-20 verified login is saved after code exchange");
+            var badDir = Path.Combine(loginDir, "bad");
+            var badStore = new ChatGptWindowsCredentialStore(badDir);
+            jwksHandler.Response = "{\"keys\":[]}";
+            var invalidIdentityRejected = false;
+            try { ChatGptLoginFlow.CompleteAsync(authAttempt, callback, flowTokenClient, jwksClient, badStore, CancellationToken.None).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { invalidIdentityRejected = true; }
+            Check(invalidIdentityRejected && !File.Exists(Path.Combine(badDir, "chatgpt-credentials.bin")),
+                "GPT-21 invalid identity is not saved");
+            jwksHandler.Response = jwks;
+            var previous = loginStore.Load();
+            ChatGptLoginFlow.CompleteAsync(authAttempt, callback, flowTokenClient, jwksClient, loginStore,
+                CancellationToken.None, previous).GetAwaiter().GetResult();
+            Check(loginStore.Load().Subject == "test-subject", "GPT-33 reauthorization replaces matching identity");
+            var mismatchDir = Path.Combine(loginDir, "mismatch");
+            var mismatchStore = new ChatGptWindowsCredentialStore(mismatchDir);
+            mismatchStore.SaveNew("oaiapp_example", "different-subject",
+                new UnvalidatedChatGptTokens("old-access", "old-id", "old-refresh", 3600, ["chatgpt.tokens.use.direct"]));
+            var wrongIdentityRejected = false;
+            try { ChatGptLoginFlow.CompleteAsync(authAttempt, callback, flowTokenClient, jwksClient, mismatchStore,
+                CancellationToken.None, mismatchStore.Load()).GetAwaiter().GetResult(); }
+            catch (InvalidOperationException) { wrongIdentityRejected = true; }
+            Check(wrongIdentityRejected && mismatchStore.Load().Subject == "different-subject",
+                "GPT-33 reauthorization cannot replace a different identity");
+        }
+        finally { if (Directory.Exists(loginDir)) Directory.Delete(loginDir, true); }
+    }
+}
+var gptHandler = new ChatGptHandler();
+var gptComposer = new ChatGptComposer("test-token", "test-model", new HttpClient(gptHandler));
+Check(gptComposer.Compose("Where?", false, [new CompositionEvidence("Title", "Heading", "Text")]) == "A moth." &&
+    gptHandler.Uri == "https://api.openai.com/v1/responses" &&
+    gptHandler.Authorization == "Bearer test-token" && gptHandler.Body.Contains("\"store\":false"),
+    "GPT-05 composer sends scoped request and validates completed response");
+gptHandler.Entry = "{\"entry\":\"bad\",\"evidence_ids\":[2]}";
+var badGptEvidenceRejected = false;
+try { gptComposer.Compose("Where?", false, [new CompositionEvidence("Title", "Heading", "Text")]); }
+catch (ScryException) { badGptEvidenceRejected = true; }
+Check(badGptEvidenceRejected, "GPT-06 composer rejects fabricated evidence IDs");
+gptHandler.StatusCode = System.Net.HttpStatusCode.Unauthorized;
+var gptHttpFailure = false;
+try { gptComposer.Compose("Where?", false, [new CompositionEvidence("Title", "Heading", "Text")]); }
+catch (ScryException e) { gptHttpFailure = !e.Message.Contains("test-token"); }
+Check(gptHttpFailure, "GPT-06 composer handles provider errors without exposing credentials");
+gptHandler.StatusCode = System.Net.HttpStatusCode.Forbidden;
+gptHandler.ErrorBody = """{"error":{"code":"subscription_sharing_user_not_eligible","message":"secret-provider-data"}}""";
+gptHandler.RequestId = "req_test123";
+var eligibilityError = "";
+try { gptComposer.Compose("Where?", false, [new CompositionEvidence("Title", "Heading", "Text")]); }
+catch (ScryException e) { eligibilityError = e.Message; }
+Check(eligibilityError.Contains("not eligible") && eligibilityError.Contains("req_test123") &&
+    eligibilityError.Contains("HTTP 403") && !eligibilityError.Contains("secret-provider-data"),
+    "GPT-39 HTTP provider errors use safe eligibility guidance");
+using (var gptRequest = System.Text.Json.JsonDocument.Parse(ChatGptCompositionRequest.Create(
+    "example-model", "test instructions", "Where?", false, [new CompositionEvidence("Title", "Heading", "Text")])))
+{
+    var root = gptRequest.RootElement;
+    var payload = root.GetProperty("input")[0].GetProperty("content").GetString()!;
+    Check(root.GetProperty("model").GetString() == "example-model" &&
+        root.GetProperty("store").ValueKind == System.Text.Json.JsonValueKind.False &&
+        root.GetProperty("stream").ValueKind == System.Text.Json.JsonValueKind.True &&
+        !root.TryGetProperty("max_output_tokens", out _) &&
+        root.GetProperty("instructions").GetString() == "test instructions" &&
+        root.GetProperty("text").GetProperty("format").GetProperty("type").GetString() == "json_schema" &&
+        payload.Contains("Where?") && payload.Contains("Title") && payload.Contains("Text"),
+        "GPT-04 request uses preview fields and projected evidence");
+}
+var missingGptModelRejected = false;
+try { ChatGptCompositionRequest.Create(" ", "instructions", "inquiry", false, []); }
+catch (ArgumentException) { missingGptModelRejected = true; }
+Check(missingGptModelRejected, "GPT-04 request requires an explicit model");
+var completedStream = "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"hello\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\"}\n\n";
+Check(ChatGptResponseStream.Read(new StringReader(completedStream)) == "hello",
+    "GPT-01 streamed text is accepted only on completion");
+var interruptedStreamRejected = false;
+try { ChatGptResponseStream.Read(new StringReader("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n")); }
+catch (ScryException) { interruptedStreamRejected = true; }
+Check(interruptedStreamRejected, "GPT-02 interrupted streams fail closed");
+var failedStreamRejected = false;
+try { ChatGptResponseStream.Read(new StringReader("data: {\"type\":\"response.failed\"}\n\n")); }
+catch (ScryException) { failedStreamRejected = true; }
+Check(failedStreamRejected, "GPT-02 failed streams fail closed");
+var planLimitMessage = "";
+try { ChatGptResponseStream.Read(new StringReader("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_usage_limit_exceeded\"}}}\n\n")); }
+catch (ScryException e) { planLimitMessage = e.Message; }
+Check(planLimitMessage.Contains("https://chatgpt.com/settings/usage"),
+    "GPT-37 plan usage limit points to account usage");
+var streamedDetails = "";
+try { ChatGptResponseStream.ReadAsync(new StringReader("data: {\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"subscription_sharing_unsupported_capability\",\"param\":\"model\"}}}\n\n"),
+    CancellationToken.None, "req_test123").GetAwaiter().GetResult(); }
+catch (ScryException e) { streamedDetails = e.Message; }
+Check(streamedDetails.Contains("req_test123") && streamedDetails.Contains("parameter: model") &&
+    streamedDetails.Contains("subscription_sharing_unsupported_capability"),
+    "GPT-41 streamed errors retain safe request context");
+var oversizedStreamRejected = false;
+try { ChatGptResponseStream.Read(new StringReader("data: " + new string('x', 70000) + "\n\n")); }
+catch (ScryException) { oversizedStreamRejected = true; }
+Check(oversizedStreamRejected, "GPT-03 streamed events are bounded");
 new Shell(modelTrace, new ModelReportingParser(), new StubLookup()).Execute("anything");
 Check(modelTrace.ToString().Contains("[model: test/adapter]"),
     "A-07 parser model trace works through an adapter-independent contract");
@@ -562,6 +1020,122 @@ sealed class UnavailableHandler : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
         Task.FromException<HttpResponseMessage>(new HttpRequestException("unavailable"));
+}
+
+sealed class ChatGptHandler : HttpMessageHandler
+{
+    public string? Uri { get; private set; }
+    public string? Authorization { get; private set; }
+    public string Body { get; private set; } = "";
+    public string Entry { get; set; } = "{\"entry\":\"A moth.\",\"evidence_ids\":[1]}";
+    public string? ErrorBody { get; set; }
+    public string? RequestId { get; set; }
+    public System.Net.HttpStatusCode StatusCode { get; set; } = System.Net.HttpStatusCode.OK;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Uri = request.RequestUri?.ToString();
+        Authorization = request.Headers.Authorization?.ToString();
+        Body = await request.Content!.ReadAsStringAsync(token);
+        var delta = System.Text.Json.JsonSerializer.Serialize(new { type = "response.output_text.delta", delta = Entry });
+        var response = new HttpResponseMessage(StatusCode) { Content = new StringContent(ErrorBody ?? $"data: {delta}\n\ndata: {{\"type\":\"response.completed\"}}\n\n") };
+        if (RequestId is not null) response.Headers.Add("x-request-id", RequestId);
+        return response;
+    }
+}
+
+sealed class ChatGptTokenHandler : HttpMessageHandler
+{
+    public string? Uri { get; private set; }
+    public string Body { get; private set; } = "";
+    public System.Net.HttpStatusCode StatusCode { get; set; } = System.Net.HttpStatusCode.OK;
+    public string? RequestId { get; set; }
+    public string Response { get; set; } = """{"access_token":"secret-access","id_token":"secret-id","refresh_token":"secret-refresh","token_type":"Bearer","expires_in":3600,"scope":"openid chatgpt.tokens.use.direct"}""";
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Uri = request.RequestUri?.ToString();
+        Body = await request.Content!.ReadAsStringAsync(token);
+        var response = new HttpResponseMessage(StatusCode) { Content = new StringContent(Response) };
+        if (RequestId is not null) response.Headers.Add("x-request-id", RequestId);
+        return response;
+    }
+}
+
+sealed class ChatGptJwksHandler : HttpMessageHandler
+{
+    public string? Uri { get; private set; }
+    public string Response { get; set; } = "";
+    public System.Net.HttpStatusCode StatusCode { get; set; } = System.Net.HttpStatusCode.OK;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Uri = request.RequestUri?.ToString();
+        return Task.FromResult(new HttpResponseMessage(StatusCode) { RequestMessage = request, Content = new StringContent(Response) });
+    }
+}
+
+sealed class ChatGptCatalogHandler : HttpMessageHandler
+{
+    public string? Uri { get; private set; }
+    public string? Authorization { get; private set; }
+    public System.Net.HttpStatusCode StatusCode { get; set; } = System.Net.HttpStatusCode.OK;
+    public string? RequestId { get; set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Uri = request.RequestUri?.ToString();
+        Authorization = request.Headers.Authorization?.ToString();
+        var content = """{"models":[{"slug":"small","display_name":"Small","visibility":"list"},{"slug":"hidden","display_name":"Hidden","visibility":"hide"},{"slug":"large","display_name":"Large","visibility":"list"}]}""";
+        var response = new HttpResponseMessage(StatusCode) { Content = new StringContent(content) };
+        if (RequestId is not null) response.Headers.Add("x-request-id", RequestId);
+        return Task.FromResult(response);
+    }
+}
+
+sealed class ChatGptRefreshHandler : HttpMessageHandler
+{
+    public string Body { get; private set; } = "";
+    public System.Net.HttpStatusCode StatusCode { get; set; } = System.Net.HttpStatusCode.OK;
+    public string? RequestId { get; set; }
+    public string Response { get; set; } = """{"access_token":"new-access","refresh_token":"new-refresh","token_type":"Bearer","expires_in":3600,"scope":"openid chatgpt.tokens.use.direct"}""";
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Body = await request.Content!.ReadAsStringAsync(token);
+        var response = new HttpResponseMessage(StatusCode) { Content = new StringContent(Response) };
+        if (RequestId is not null) response.Headers.Add("x-request-id", RequestId);
+        return response;
+    }
+}
+
+sealed class ChatGptRevokeHandler : HttpMessageHandler
+{
+    public string? Uri { get; private set; }
+    public string Body { get; private set; } = "";
+    public System.Net.HttpStatusCode StatusCode { get; set; } = System.Net.HttpStatusCode.OK;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Uri = request.RequestUri?.ToString();
+        if (request.Method == HttpMethod.Get)
+            return new(System.Net.HttpStatusCode.OK) { RequestMessage = request, Content = new StringContent("""{"issuer":"https://auth.openai.com","revocation_endpoint":"https://auth.openai.com/api/accounts/oauth/revoke"}""") };
+        Body = await request.Content!.ReadAsStringAsync(token);
+        return new(StatusCode) { RequestMessage = request, Content = new StringContent("") };
+    }
+}
+
+sealed class ChatGptIntegratedHandler : HttpMessageHandler
+{
+    public int CatalogCalls { get; private set; }
+    public int CompositionCalls { get; private set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.RequestUri!.AbsolutePath == "/v1/models")
+        {
+            CatalogCalls++;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                { Content = new StringContent("""{"models":[{"slug":"small","display_name":"Small","visibility":"list"}]}""") });
+        }
+        CompositionCalls++;
+        var delta = System.Text.Json.JsonSerializer.Serialize(new { type = "response.output_text.delta", delta = "{\"entry\":\"A moth.\",\"evidence_ids\":[1]}" });
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            { Content = new StringContent($"data: {delta}\n\ndata: {{\"type\":\"response.completed\"}}\n\n") });
+    }
 }
 
 sealed class ModelReportingParser : IIntentParser, IParserModelInfo

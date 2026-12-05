@@ -31,11 +31,70 @@ Options:
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
+| `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
+| `--openrouter-model <model>` | Select an explicit OpenRouter composition model. Models other than `openrouter/free` and IDs ending in `:free` require `--allow-paid`. |
+| `--allow-paid` | Explicitly permit the selected OpenRouter model to incur charges; requires `--openrouter-model`. Verify current pricing and spending limits first. |
 
 Set `OPENROUTER_API_KEY` to use model-assisted parsing and scry composition.
 `openrouter/free` is the active default; there is no paid fallback. Matching
 vault excerpts are sent to OpenRouter and its upstream providers. Full-vault
 compilation is not an access-control mechanism.
+
+The two composition-provider options cannot be combined. Explicit OpenRouter
+models other than `openrouter/free` disable provider fallback; the free-router
+default is unchanged.
+The API key is read from `OPENROUTER_API_KEY`; no key is saved by Scryer.
+
+## Experimental ChatGPT sign-in
+
+On Windows, from the repository root, first-time sign-in can be attempted with:
+
+```powershell
+dotnet run --project src/Scryer -- --chatgpt-login
+```
+
+This opens the system browser and asks for ChatGPT plan-use consent. Scryer
+checks the returned identity and plan scope, then saves credentials encrypted
+with Windows DPAPI for the current Windows user under `%LOCALAPPDATA%\Scryer`.
+A stable host ID is stored there separately. Running the command again
+reauthorizes the saved registration and replaces credentials only after the
+same account identity is verified. Non-Windows storage and multiple account
+selection are not implemented. A successful
+login can be used for experimental ChatGPT composition; one user-reported live
+first login and manual shallow/deep composition sessions succeeded; live
+refresh remains unverified.
+
+List visible account models and then opt into one:
+
+```powershell
+dotnet run --project src/Scryer -- --chatgpt-models
+dotnet run --project src/Scryer -- --ollama-decision tev1:0.8b --chatgpt-model <model-slug>
+```
+
+To sign out and revoke the renewable session:
+
+```powershell
+dotnet run --project src/Scryer -- --chatgpt-logout
+```
+
+The command retains the account registration and host ID for a later sign-in.
+If revocation cannot be confirmed, it retains credentials and reports failure;
+you may retry or disconnect the app in ChatGPT settings. Sign-out and
+reauthorization have mocked tests but have not been tested live.
+
+Model listing and composition may refresh the stored login, including rotating
+the refresh token. A successful remote rotation followed by a failed local
+save can require reauthorization. ChatGPT
+composition sends the inquiry and selected evidence to OpenAI and uses your
+plan; there is no automatic provider fallback. The default composer remains
+OpenRouter. Without `--ollama-decision`, natural-language parsing still uses
+OpenRouter. Explicit commands bypass that parser. Structured output and live
+composition compatibility beyond the initial sessions remain unverified.
+Composition, model-catalog and token HTTP failures may show a status,
+recognized error code and bounded request ID for troubleshooting. Composition
+may also show an allowlisted parameter name. Arbitrary provider messages are
+not printed; unknown codes and request IDs outside the accepted format are
+omitted.
 
 ## Interactive commands
 
@@ -65,7 +124,8 @@ installed. The parser makes local requests to `127.0.0.1:11434`; there is no
 automatic remote fallback. It selects an intent but does not extract arbitrary
 arguments: for a scry it passes the original input as the inquiry. Explicit
 commands still bypass parsing. This is experimental and may misclassify inputs.
-Scry composition remains an OpenRouter call and needs `OPENROUTER_API_KEY`.
+Scry composition uses OpenRouter and needs `OPENROUTER_API_KEY` unless
+`--chatgpt-model` is explicitly selected.
 
 ## Current scry workflow
 

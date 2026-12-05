@@ -12,58 +12,56 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `5c7182a` — separated model-facing composition evidence from
-the broader knowledge-section contract.
-Update this section at the next checkpoint to describe the most recent commit;
-do not predict the hash of an uncreated commit.
+**Latest commit:** `3a9904d` — initialized the public repository with a fresh
+history, MIT licence, example corpus and experimental Ollama decision adapter.
 
 ## Now
 
-**Public repository preparation:** staging copy is not yet audited or published.
-Exclude private setting material, generated databases and legacy assets; review
-remaining source, tests and specifications for setting-derived content before
-creating a fresh history. Implement ChatGPT plan sign-in only after the provider
-flow and credential storage are tested; eligibility remains unconfirmed.
+**ChatGPT plan text composition:** implement the documented
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
+flow as an opt-in alternative, independently of intent parsing. Scryer is now
+MIT-licensed and public; actual account and preview eligibility remain to be
+verified, not assumed.
 
-**Investigate independently selectable providers.** The first evidence-boundary
-slice is complete and tested. It does not implement eligibility rules or retain
-source provenance with a completed answer; those remain future workflow needs.
+1. Implement dynamic registration, browser consent, PKCE, ID-token and scope
+   validation, stable host identity, and protected local credential storage,
+   refresh and sign-out. Never reuse OpenCode credentials or log tokens.
+2. Add an independently selected composer using the account's available model
+   catalog and streamed Responses API. Preserve the narrow evidence boundary.
+   The [preview restrictions](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
+   require `store: false` and `stream: true` and exclude `max_output_tokens`;
+   design bounded failure and cancellation handling accordingly.
+3. Test consent, security, request shape, streaming, limits and recovery with
+   mocks first. Verify structured output and account eligibility in a separate
+   user-authorized live experiment. Treat subscription usage explicitly; never
+   silently fall back to it or to paid API calls.
 
-1. **Local intent decisions:** an opt-in Ollama adapter for the documented
-   [`/v1/systemone`](https://docs.ollama.com/capabilities/decision) choice API
-   is implemented experimentally. Initial user testing found it fast and
-   reasonably competent; broader accuracy and latency remain unevaluated.
-   Keep it opt-in while focusing on text providers.
-   Keep explicit commands deterministic and separate intent selection from
-   argument handling. First use mocked transport tests for unavailable server,
-   unsupported model/version, malformed or unexpected choice and safe recovery;
-   then evaluate a local model on labeled Scryer inputs. Measure intent accuracy,
-   argument preservation, ambiguity and cold/warm latency. Decisions are not
-   automatically calibrated correctness guarantees. `tev1:0.8b` is a small
-   candidate to benchmark, not an assumed quality baseline; verify its current
-   license and download size. Preserve the current provider as the default
-   until the experiment is reviewed.
-2. **OpenRouter text BYOK:** the existing `OPENROUTER_API_KEY` already supplies
-   a user's key, but composition is hard-coded to `openrouter/free`. Plan a
-   configurable text model with explicit free/paid selection; keep the free
-   default and never silently fall back to paid calls. Initially support the
-   existing environment variable; investigate secure credential storage and
-   [OpenRouter OAuth](https://openrouter.ai/docs/guides/overview/auth/oauth)
-   separately if a user-facing login is needed. Test configuration, evidence
-   boundary, errors and cost safety without live calls.
-3. **ChatGPT plan login:** investigate the documented
-   [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
-   plan-usage flow for open-source/local apps. Verify Scryer's licensing and
-   eligibility before relying on it; the repository currently has no license
-   file. A possible adapter needs its own consent/PKCE, secure token lifecycle
-   and streamed Responses API handling. The current
-   [preview restrictions](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
-   require `store: false` and `stream: true`, and do not permit
-   `max_output_tokens`; evaluate how to bound work without it. Test that flow
-   and failure recovery with mocks first; validate structured output support
-   and account eligibility in a separate user-authorized live experiment. Do
-   not reuse OpenCode's credentials, treat an API key as a Plus login, or assume
-   the plan covers a dedicated decision API.
+Checkpoint: an experimental Windows `--chatgpt-login` command connects browser
+consent, loopback callback, token exchange, identity validation and DPAPI
+credential storage. A user-reported live first login and two manual sessions
+succeeded, including shallow and deep ChatGPT composition. It
+now supports same-account reauthorization and revocation-based sign-out with
+mocked tests; those operations and non-Windows storage remain unverified or
+unimplemented respectively. Multiple account selection is not implemented.
+
+The composer, streamed-response reader and request builder
+have offline checks for bounded processing, preview request fields and evidence
+ID validation. The authorization helper prepares PKCE and validates callback
+fields. Token exchange checks the granted plan scope and the ID-token verifier
+and fixed-endpoint JWKS retrieval have local signing-key and mocked HTTP tests.
+The single-use loopback callback listener has local HTTP tests. Account-specific
+model listing, Windows token refresh and explicitly selected ChatGPT composition
+are wired with mocked tests. Two recorded sessions exercised live composition
+and structured output; live refresh, full SSE conformance and broad model
+quality remain unverified. A successful rotation
+followed by a local write failure can require reauthorization.
+
+Next for guide alignment: provide account selection and appropriate consent-declined
+handling, and evaluate live refresh/reauthorization/sign-out separately. The
+local-only sign-out fallback and token cleanup after terminal refresh errors
+remain unimplemented.
+Composition, catalog and token HTTP failures now report bounded safe status,
+recognized codes and request IDs; unknown provider messages remain private.
 
 **Cross-cutting:** select intent and composition providers independently;
 provider choice must not weaken command validation or the evidence projection.
@@ -73,6 +71,14 @@ provider framework until a second real adapter demonstrates the required seam.
 
 ## Next
 
+- **OpenRouter text BYOK:** explicit model selection and paid consent are
+  implemented with mocked checks; retain the free default. Evaluate current
+  pricing, spending limits and live behavior only with user consent. Investigate
+  OpenRouter OAuth separately if a user-facing login is needed.
+- **Local intent decisions:** keep the experimental Ollama adapter opt-in.
+  Initial user testing found `tev1:0.8b` fast and reasonably competent; evaluate
+  routing accuracy, ambiguity, argument preservation and cold/warm latency on
+  labeled inputs before considering a default change.
 - Use the evidence boundary to improve task-specific context assembly and
   evaluate grounding and narrow scope without exposing retrieval internals.
   Design internal evidence references and eligibility policies when those

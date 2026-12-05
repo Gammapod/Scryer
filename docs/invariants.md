@@ -218,6 +218,175 @@ returns control without remote fallback`; `CLI-07 Ollama selection is explicit
 and independent of composition`; `CLI-08 local decision option rejects Ollama
 cloud models`. Live model quality remains to be evaluated.
 
+### GPT-01 — ChatGPT stream reader fails closed
+The experimental stream reader accepts text deltas only when a completion
+event arrives. Failed or interrupted streams and oversized event lines are
+rejected. It is used by the opt-in ChatGPT composer.
+
+**Tests:** `GPT-01 streamed text is accepted only on completion`; `GPT-02
+interrupted streams fail closed`; `GPT-02 failed streams fail closed`;
+`GPT-03 streamed events are bounded`; `GPT-37 plan usage limit points to account
+usage`; `GPT-38 provider error codes give distinct recovery guidance`; `GPT-38
+unknown provider errors do not echo raw data`; `GPT-39 HTTP provider errors use
+safe eligibility guidance`; `GPT-40 provider errors retain safe diagnostic
+details`; `GPT-40 provider errors exclude untrusted diagnostic values`;
+`GPT-41 streamed errors retain safe request context`. These mocked inputs do not establish
+live API compatibility, credential security or complete SSE conformance.
+
+### GPT-02 — Unwired ChatGPT composition request is scoped
+The experimental request builder takes an explicit model and projected evidence,
+requests streamed non-stored output and omits `max_output_tokens`. It requests a
+structured entry, but live support has not been verified and it sends no HTTP.
+
+**Tests:** `GPT-04 request uses preview fields and projected evidence`;
+`GPT-04 request requires an explicit model`.
+
+### GPT-03 — ChatGPT composer validates provider output
+The experimental composer uses the Responses endpoint with bounded streaming,
+rejects out-of-range evidence IDs and reports HTTP errors without exposing its
+access token. For composition errors it includes HTTP status, known error
+codes, selected safe parameter names and bounded request IDs when present;
+arbitrary provider messages are not exposed. It is selectable explicitly and
+uses saved login credentials.
+
+**Tests:** `GPT-05 composer sends scoped request and validates completed
+response`; `GPT-06 composer rejects fabricated evidence IDs`; `GPT-06 composer
+handles provider errors without exposing credentials`. These use mocked HTTP;
+live compatibility and complete error handling are unverified.
+
+### GPT-04 — Registration authorization preparation
+The experimental helper generates fresh PKCE, state and nonce values, accepts a
+UUIDv4 host ID and validates callback state and required registration fields.
+Returning sign-in uses the existing client ID, and a mismatched returned ID is
+rejected.
+
+**Tests:** `GPT-07 authorization creates isolated PKCE attempt`; `GPT-07
+authorization secrets are fresh per attempt`; `GPT-08 authorization rejects
+invalid host identity`; `GPT-09 callback requires matching state and
+registration`; `GPT-09 callback rejects mismatched state`; `GPT-31 returning
+authorization reuses client with fresh attempt`; `GPT-32 returning callback
+retains registered client`; `GPT-32 returning callback rejects changed client`.
+These tests do not establish security of a complete login flow.
+
+### GPT-05 — Code exchange does not imply authenticated identity
+The experimental exchange sends the issued client ID, authorization code,
+attempt verifier and callback URI to the token endpoint, and rejects missing
+plan scope. Its result is explicitly unvalidated until the login flow verifies
+the ID token before credential persistence.
+
+**Tests:** `GPT-10 code exchange binds attempt and keeps credentials
+unvalidated`; `GPT-11 code exchange rejects missing plan scope without
+secrets`; `GPT-11 code exchange rejects provider failure without secrets`;
+`GPT-42 token exchange retains safe error context`.
+These use mocked HTTP and do not establish authentication security.
+
+### GPT-06 — Identity validation uses trusted signing keys
+The experimental verifier accepts RS256 tokens only and checks signature,
+issuer, audience, expiration, nonce and subject against a caller-supplied
+JWKS. The retrieval helper uses OpenAI's fixed JWKS endpoint, limits
+response size and rejects redirects; production callers must use its
+redirect-disabled client. The login flow uses that helper.
+
+**Tests:** `GPT-12 identity validates signature issuer audience expiry and
+nonce`; `GPT-13 identity rejects forged or mismatched tokens`; `GPT-14 identity
+uses fixed OpenAI signing-key endpoint`; `GPT-15 signing-key retrieval rejects
+redirects`; `GPT-15 signing-key retrieval bounds response`. These use locally
+generated keys and mocked HTTP, not OpenAI, and do not establish complete OAuth
+security or credential storage.
+
+### GPT-07 — Local callback is single-use
+The experimental listener binds to IPv4 loopback, checks the callback path and
+state, and returns a generic browser message without the authorization code.
+The attempt is single-use and cancellable. The experimental login command
+connects it to browser launch, code exchange and a saved login.
+
+**Tests:** `GPT-16 loopback callback accepts pending attempt without echoing
+code`; `GPT-17 loopback callback attempt is single-use`; `GPT-17 loopback
+callback rejects mismatched state`; `GPT-17 loopback callback can be
+cancelled`. These use local HTTP, not an OpenAI account.
+
+### GPT-08 — Experimental Windows login saves only after validation
+The first-login flow exchanges the callback and verifies identity and plan
+scope before saving. The Windows-only store encrypts credentials with
+current-user DPAPI and does not replace an existing credential file. A stable
+host ID is kept separately; first save uses a temporary file and a non-replacing
+move. Reauthorization verifies the saved client and subject before replacement.
+This does not prove live eligibility, secure
+refresh, sign-out, cross-platform storage or complete OAuth security.
+
+**Tests:** `GPT-18 Windows credential store encrypts and restores tokens`;
+`GPT-19 Windows credential store does not replace existing login`; `GPT-20
+verified login is saved after code exchange`; `GPT-21 invalid identity is not
+saved`; `GPT-22 local host identity persists between sign-ins`; `CLI-09 ChatGPT
+login rejects extra arguments without starting shell`; `GPT-33 reauthorization
+replaces matching identity`; `GPT-33 reauthorization cannot replace a different
+identity`. The flow tests use mock
+HTTP and the Windows-only checks are skipped on other platforms.
+One user-reported live first login succeeded; the automated checks do not
+establish continued account eligibility or end-to-end composition.
+
+### GPT-09 — Model catalog is account-scoped
+The experimental catalog requests models with the supplied access token and
+returns only entries marked for display, preserving provider order. Errors do
+not include the token. The model-listing command uses saved credentials; the
+composer requires an explicitly supplied slug.
+
+**Tests:** `GPT-23 catalog lists visible account models in provider order`;
+`GPT-24 catalog failure does not expose token`; `CLI-11 ChatGPT model listing
+rejects extra arguments`; `GPT-42 catalog retains safe error context`. These
+use mocked HTTP or offline child processes.
+
+### GPT-10 — Refresh serializes token rotation
+The Windows refresh helper holds an exclusive local file lock while checking
+expiry, refreshing and replacing encrypted credentials with a same-directory
+move. It rejects a concurrent refresh and does not expose tokens in provider
+failure messages. A successful remote rotation followed by local save failure
+can require reauthorization; live refresh remains unverified.
+The helper honours a recognized `earliest_refresh_at` and waits until expiry
+when it is absent or unrecognized. Previously saved logins lack this field.
+
+**Tests:** `GPT-25 unexpired access token does not trigger refresh`; `GPT-25
+refresh persists rotating tokens with issued client`; `GPT-28 unknown refresh
+time waits until expiration`; `GPT-28 stored earliest refresh time prevents early
+rotation`; `GPT-28 refresh parses earliest allowed Unix timestamp`; `GPT-26 refresh failure
+preserves stored credentials without exposing secrets`; `GPT-27 concurrent
+refresh cannot reuse rotating token`; `GPT-36 terminal refresh errors direct
+user to reauthorize` (including safe status and request ID). These use mocked
+HTTP and Windows DPAPI.
+
+### GPT-12 — Sign-out preserves registration
+Sign-out retrieves OpenAI's revocation endpoint, attempts refresh-token
+revocation and clears tokens locally only on confirmed success. The client and
+subject mapping remain for later reauthorization. Unconfirmed revocation
+retains credentials for retry; local-only sign-out is not implemented.
+
+**Tests:** `GPT-34 sign-out revokes tokens and retains registration`; `GPT-35
+failed revocation retains tokens for retry`; `CLI-12 ChatGPT sign-out rejects
+extra arguments`. These use mocked HTTP and Windows DPAPI.
+
+### MOD-05 — Explicit OpenRouter model selection requires paid consent
+The free router remains the default. An explicit non-free OpenRouter model
+requires `--allow-paid`, provider selections cannot be combined, and explicit
+requests for models other than `openrouter/free` disable provider fallback.
+This does not validate current model prices or account spending limits.
+
+**Tests:** `CLI-13 paid OpenRouter model requires explicit consent`; `CLI-14
+paid OpenRouter model announces selection`; `CLI-15 explicit free OpenRouter
+model needs no paid consent`; `CLI-15 composition provider options cannot be
+combined`; `OR-01 explicit model disables routing fallback`. These use offline
+processes and mocked HTTP.
+
+### GPT-11 — ChatGPT composition is explicit and independently selected
+The opt-in composer loads and refreshes saved credentials, checks the selected
+slug against the visible account catalog and uses that model for composition.
+It does not silently fall back to OpenRouter. The default remains unchanged.
+
+**Tests:** `CLI-10 ChatGPT composition is independently selected`; `GPT-29
+saved login composes using visible selected model`; `GPT-30 unavailable model
+does not trigger composition`. These use mocked HTTP or offline processes;
+Two user-recorded live sessions exercised composition, but broad provider
+compatibility and grounding remain unverified.
+
 ## Hosting and operational tools
 
 ### HOST-01 — Interactive control returns to the shell

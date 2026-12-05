@@ -36,7 +36,7 @@ public sealed class ScryLookup : ITraceableLookup
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null) : IEntryComposer
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer
 {
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
     {
@@ -63,8 +63,10 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         });
         var body = new
         {
-            model = "openrouter/free",
-            provider = new { require_parameters = true },
+            model,
+            provider = model == "openrouter/free"
+                ? (object)new { require_parameters = true }
+                : new { require_parameters = true, allow_fallbacks = false },
             messages = new object[]
             {
                 new { role = "system", content = instructions },

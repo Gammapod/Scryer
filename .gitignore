@@ -2,6 +2,8 @@
 **/obj/
 scryer-session.log
 *.sqlite
+*.log
+scryer-local.ps1
 Contents/*
 !Contents/Example.md
 !Contents/Lipends.md
