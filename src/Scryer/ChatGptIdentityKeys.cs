@@ -1,6 +1,6 @@
 namespace Scryer;
 
-// Unwired. Production callers must use CreateClient to disable HTTP redirects.
+// Production callers must use CreateClient to disable HTTP redirects.
 public static class ChatGptIdentityKeys
 {
     private const string JwksUrl = "https://auth.openai.com/.well-known/jwks.json";

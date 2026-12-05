@@ -1,9 +1,11 @@
 # Scryer prototype
 
-An exploratory console shell. Undefined input is interpreted using OpenRouter's
-free model router. By default, Scryer compiles the Markdown vault into a temporary
-SQLite package at startup. A separate model call composes entries; speculation
-remains a placeholder.
+An exploratory console shell. By default, undefined input is interpreted using
+OpenRouter's free model router; Ollama decision parsing is opt-in. Scryer
+compiles the Markdown vault into a temporary SQLite package at startup. A
+separate model call composes entries using OpenRouter by default or an
+explicitly selected ChatGPT plan; experimental speculation can use recent
+session exchanges and an optional directed question.
 
 Requires the .NET 10 SDK.
 
@@ -14,10 +16,11 @@ See [contents and search](docs/contents.md) for the article format.
 
 Set `OPENROUTER_API_KEY` in your environment before starting the app. In
 PowerShell: `$env:OPENROUTER_API_KEY = "your-key"` (do not commit the key).
-Help and other deterministic commands remain available without a key; scry
-composition requires one. Free models may be unavailable, rate-limited, or
-vary in quality; no paid fallback is configured. Eligible source excerpts are
-sent to OpenRouter and its model providers.
+Help and other deterministic commands remain available without a key.
+OpenRouter composition requires the key; ChatGPT composition uses a separate
+opt-in login. Free models may be unavailable, rate-limited, or vary in quality;
+there is no automatic paid fallback. Selected source excerpts are sent to the
+composition provider. General evidence-eligibility rules are not implemented.
 
 ```text
 dotnet run --project src/Scryer
@@ -70,7 +73,7 @@ distributing it or using it with a provider. To use it interactively:
 dotnet run --project src/Scryer -- --knowledge scryer-vault.sqlite
 ```
 
-Matching sections may be sent to OpenRouter and its upstream providers. Without
+Matching sections may be sent to the selected composition provider. Without
 `--knowledge`, Scryer compiles the vault at startup instead. Embedding the
 database inside a single executable is not implemented.
 
@@ -102,7 +105,7 @@ The scry state flow is in `src/Scryer/ScryWorkflow.cs`; model instructions are
 in `src/Scryer/prompts/contract.md`, `scry-shallow.md`, and `scry-deep.md`.
 Rebuild after changing source prompt files so they are copied to the output.
 
-For composition troubleshooting, set `$env:SCRYER_DIAGNOSTICS = "1"` before
+For OpenRouter composition troubleshooting, set `$env:SCRYER_DIAGNOSTICS = "1"` before
 launching. The app prints the HTTP status, up to 32 KiB of the raw provider
 response, and the failure type to standard error. Diagnostics may expose
 setting details or other sensitive response data; review before sharing and do

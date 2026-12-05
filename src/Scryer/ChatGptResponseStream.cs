@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Scryer;
 
-// Internal building block for a future opt-in composer; not wired into the shell.
+// Reads the opt-in composer's bounded streaming responses.
 public static class ChatGptResponseStream
 {
     private const int MaxLine = 65536;

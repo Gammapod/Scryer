@@ -59,7 +59,7 @@ public sealed class OpenRouterDecisionParser : IIntentParser
             return answer.GetProperty("choice").GetString() switch
             {
                 "help" => new("help", ""),
-                "speculate" => new("speculate", ""),
+                "speculate" => new("speculate", input),
                 // Quote a leading dash so a classified inquiry cannot become a shell option.
                 "scry" => new("scry", input.StartsWith('-') ? $"\"{input}\"" : input),
                 _ => null

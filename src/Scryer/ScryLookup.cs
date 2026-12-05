@@ -16,7 +16,12 @@ public interface ITraceableLookup : ILookup
     string Lookup(string inquiry, bool deep, Action<string> trace);
 }
 
-public sealed class ScryLookup : ITraceableLookup
+public interface IEvidenceLookup : ITraceableLookup
+{
+    string Lookup(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence);
+}
+
+public sealed class ScryLookup : IEvidenceLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -30,15 +35,24 @@ public sealed class ScryLookup : ITraceableLookup
     public string Lookup(string inquiry, bool deep) => Lookup(inquiry, deep, _ => { });
 
     public string Lookup(string inquiry, bool deep, Action<string> trace)
+        => Lookup(inquiry, deep, trace, _ => { });
+
+    public string Lookup(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence)
     {
         search.Validate();
-        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace);
+        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence);
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer
 {
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
+        => Send(inquiry, deep, evidence, null);
+
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence)
+        => Send(query ?? "", false, evidence, history);
+
+    private string Send(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
             throw new ScryException("Set OPENROUTER_API_KEY to enable scry composition.");
@@ -46,8 +60,10 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         try
         {
             var promptDir = Path.Combine(AppContext.BaseDirectory, "prompts");
-            instructions = File.ReadAllText(Path.Combine(promptDir, "contract.md")) + "\n\n" +
-                File.ReadAllText(Path.Combine(promptDir, ScryWorkflow.PromptName(deep) + ".md"));
+            instructions = history is null
+                ? File.ReadAllText(Path.Combine(promptDir, "contract.md")) + "\n\n" +
+                    File.ReadAllText(Path.Combine(promptDir, ScryWorkflow.PromptName(deep) + ".md"))
+                : File.ReadAllText(Path.Combine(promptDir, "speculate.md"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -58,7 +74,8 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         var input = JsonSerializer.Serialize(new
         {
             inquiry,
-            profile = deep ? "deep" : "shallow",
+            profile = history is null ? (deep ? "deep" : "shallow") : "speculation",
+            history,
             evidence = evidence.Select((item, index) => new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text })
         });
         var body = new

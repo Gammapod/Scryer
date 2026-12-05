@@ -2,17 +2,18 @@ using System.Text.Json;
 
 namespace Scryer;
 
-// Request construction only: authentication and HTTP transport are not wired.
+// Builds the Responses request; authentication and transport belong to the composer.
 public static class ChatGptCompositionRequest
 {
     public static string Create(string model, string instructions, string inquiry, bool deep,
-        IReadOnlyList<CompositionEvidence> evidence)
+        IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         var input = JsonSerializer.Serialize(new
         {
             inquiry,
-            profile = deep ? "deep" : "shallow",
+            profile = history is null ? (deep ? "deep" : "shallow") : "speculation",
+            history,
             evidence = evidence.Select((item, index) =>
                 new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text })
         });

@@ -4,25 +4,29 @@ using System.Text.Json;
 
 namespace Scryer;
 
-// Not yet exposed by the application: token acquisition and model selection
-// must be implemented before this adapter can be used interactively.
-public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer
+// Used by the explicitly selected saved-login composer.
+public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer
 {
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence) =>
-        ComposeAsync(inquiry, deep, evidence).GetAwaiter().GetResult();
+        ComposeAsync(inquiry, deep, evidence, null).GetAwaiter().GetResult();
 
-    private async Task<string> ComposeAsync(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence) =>
+        ComposeAsync(query ?? "", false, evidence, history).GetAwaiter().GetResult();
+
+    private async Task<string> ComposeAsync(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history)
     {
         if (string.IsNullOrWhiteSpace(accessToken))
             throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
         try
         {
             var promptDir = Path.Combine(AppContext.BaseDirectory, "prompts");
-            var instructions = await File.ReadAllTextAsync(Path.Combine(promptDir, "contract.md")) + "\n\n" +
-                await File.ReadAllTextAsync(Path.Combine(promptDir, ScryWorkflow.PromptName(deep) + ".md"));
+            var instructions = history is null
+                ? await File.ReadAllTextAsync(Path.Combine(promptDir, "contract.md")) + "\n\n" +
+                    await File.ReadAllTextAsync(Path.Combine(promptDir, ScryWorkflow.PromptName(deep) + ".md"))
+                : await File.ReadAllTextAsync(Path.Combine(promptDir, "speculate.md"));
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, deep, evidence),
+            request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, deep, evidence, history),
                 Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);

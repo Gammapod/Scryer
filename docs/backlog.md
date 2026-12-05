@@ -12,69 +12,35 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `3a9904d` — initialized the public repository with a fresh
-history, MIT licence, example corpus and experimental Ollama decision adapter.
+**Latest commit:** `691aa82` — added ChatGPT subscription login and configurable
+composition providers.
 
 ## Now
 
-**ChatGPT plan text composition:** implement the documented
-[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source)
-flow as an opt-in alternative, independently of intent parsing. Scryer is now
-MIT-licensed and public; actual account and preview eligibility remain to be
-verified, not assumed.
+**Explore the inquiry experience.** Extend the state machine and refine search,
+commands and scry options toward the intended user experience. Start by
+reviewing the current shell and `Search → Assess → Compose → Validate` workflow
+against the proposed lifecycle in [functional specification §3](design_spec/02-functional.md#3-inquiry-lifecycle-proposed-state-machine).
+Choose the next small user-visible slice with the user before treating draft
+state names, command grammar or transitions as implemented or settled.
 
-1. Implement dynamic registration, browser consent, PKCE, ID-token and scope
-   validation, stable host identity, and protected local credential storage,
-   refresh and sign-out. Never reuse OpenCode credentials or log tokens.
-2. Add an independently selected composer using the account's available model
-   catalog and streamed Responses API. Preserve the narrow evidence boundary.
-   The [preview restrictions](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
-   require `store: false` and `stream: true` and exclude `max_output_tokens`;
-   design bounded failure and cancellation handling accordingly.
-3. Test consent, security, request shape, streaming, limits and recovery with
-   mocks first. Verify structured output and account eligibility in a separate
-   user-authorized live experiment. Treat subscription usage explicitly; never
-   silently fall back to it or to paid API calls.
-
-Checkpoint: an experimental Windows `--chatgpt-login` command connects browser
-consent, loopback callback, token exchange, identity validation and DPAPI
-credential storage. A user-reported live first login and two manual sessions
-succeeded, including shallow and deep ChatGPT composition. It
-now supports same-account reauthorization and revocation-based sign-out with
-mocked tests; those operations and non-Windows storage remain unverified or
-unimplemented respectively. Multiple account selection is not implemented.
-
-The composer, streamed-response reader and request builder
-have offline checks for bounded processing, preview request fields and evidence
-ID validation. The authorization helper prepares PKCE and validates callback
-fields. Token exchange checks the granted plan scope and the ID-token verifier
-and fixed-endpoint JWKS retrieval have local signing-key and mocked HTTP tests.
-The single-use loopback callback listener has local HTTP tests. Account-specific
-model listing, Windows token refresh and explicitly selected ChatGPT composition
-are wired with mocked tests. Two recorded sessions exercised live composition
-and structured output; live refresh, full SSE conformance and broad model
-quality remain unverified. A successful rotation
-followed by a local write failure can require reauthorization.
-
-Next for guide alignment: provide account selection and appropriate consent-declined
-handling, and evaluate live refresh/reauthorization/sign-out separately. The
-local-only sign-out fallback and token cleanup after terminal refresh errors
-remain unimplemented.
-Composition, catalog and token HTTP failures now report bounded safe status,
-recognized codes and request IDs; unknown provider messages remain private.
-
-**Cross-cutting:** select intent and composition providers independently;
-provider choice must not weaken command validation or the evidence projection.
-No silent remote, paid or subscription fallback. Handle unavailable providers
-without losing the shell. Never log secrets. Do not implement a generic
-provider framework until a second real adapter demonstrates the required seam.
+- Preserve deterministic explicit commands, validated model proposals, user
+  control, failure recovery, the evidence boundary and explicit provider choice.
+- Evaluate search and response behavior separately: use representative inquiries
+  and observable traces, and distinguish no result, weak results and provider
+  failure. Do not treat mock checks as proof of relevance or grounding.
+- Maintain the current shallow/deep distinction: retrieval count does not select
+  depth. Depth inference and search-term extraction remain Later experiments.
 
 ## Next
 
-- **OpenRouter text BYOK:** explicit model selection and paid consent are
-  implemented with mocked checks; retain the free default. Evaluate current
-  pricing, spending limits and live behavior only with user consent. Investigate
-  OpenRouter OAuth separately if a user-facing login is needed.
+- **Provider follow-up:** ChatGPT login and explicitly selected composition work
+  in initial user-reported Windows sessions. Live refresh, reauthorization and
+  sign-out remain unverified; multiple accounts, consent-declined handling and
+  non-Windows credential storage are not implemented. Preserve registration
+  recovery and never log secrets. OpenRouter supports the environment key and
+  explicit model selection with paid consent; verify pricing and live behavior
+  only with user consent. Investigate OpenRouter OAuth separately.
 - **Local intent decisions:** keep the experimental Ollama adapter opt-in.
   Initial user testing found `tev1:0.8b` fast and reasonably competent; evaluate
   routing accuracy, ambiguity, argument preservation and cold/warm latency on
@@ -96,9 +62,11 @@ provider framework until a second real adapter demonstrates the required seam.
   imply depth. Compare deterministic and model-assisted search-term selection
   while preserving the original inquiry for composition. Initial small local
   depth tests were unreliable; evaluate representative cases before wiring in.
-- **Session and speculation:** actual labeled speculation with optional user
-  direction; automatic model-initiated speculation where appropriate;
-  provenance-aware history and tests preventing hypotheses from becoming canon.
+- **Session and speculation:** evaluate the experimental labeled speculation
+  with and without direction on live sessions; compare past scry output against
+  the optional past-evidence and new-search flags. Explore opening phrases and
+  automatic speculation later. Strengthen provenance-aware history and tests
+  preventing hypotheses from becoming canon.
 - **Inquiry and navigation:** subject/aspect resolution, false premises,
   ambiguity, related-topic menus and back navigation. Allow for bounded
   model-requested operations such as following authored links; runtime

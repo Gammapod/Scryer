@@ -35,10 +35,10 @@ Options:
 | `--openrouter-model <model>` | Select an explicit OpenRouter composition model. Models other than `openrouter/free` and IDs ending in `:free` require `--allow-paid`. |
 | `--allow-paid` | Explicitly permit the selected OpenRouter model to incur charges; requires `--openrouter-model`. Verify current pricing and spending limits first. |
 
-Set `OPENROUTER_API_KEY` to use model-assisted parsing and scry composition.
-`openrouter/free` is the active default; there is no paid fallback. Matching
-vault excerpts are sent to OpenRouter and its upstream providers. Full-vault
-compilation is not an access-control mechanism.
+Set `OPENROUTER_API_KEY` to use the default model-assisted parser and
+OpenRouter scry composition. `openrouter/free` is the default; there is no
+automatic paid fallback. Matching vault excerpts are sent to the selected
+composition provider. Full-vault compilation is not an access-control mechanism.
 
 The two composition-provider options cannot be combined. Explicit OpenRouter
 models other than `openrouter/free` disable provider fallback; the free-router
@@ -104,7 +104,7 @@ omitted.
 | `scry <inquiry>` | Search the package and, if candidates exist, request a shallow generated entry. |
 | `scry --deep <inquiry>` | Request deep treatment; search-result count does not choose the profile. |
 | `scry --help` | Print scry usage. No model call. |
-| `speculate` | Print a labeled **placeholder** about the active inquiry; requires a previous lookup that returned. No model call. |
+| `speculate [question] [--past-searches] [--new-search]` | Generate labeled noncanonical conjecture from up to eight recent exchanges. Optional flags include prior scry evidence and/or search the question for new evidence. |
 | `exit` | End the session. No model call. |
 
 An unrecognized input is sent to the OpenRouter chat parser by default, which may propose
@@ -112,6 +112,26 @@ An unrecognized input is sent to the OpenRouter chat parser by default, which ma
 traced internal step, not an explicit public command. An inferred scry normally
 uses one model request for parsing and another for composition. Unsupported
 options, parser failures and lookup errors return control to the shell.
+
+Speculation uses the selected composition provider and sends it up to eight
+recent inquiries and generated responses, including earlier hypotheses, whether
+or not session logging is enabled. With no question a previous exchange is
+required. Neither flag is enabled by default:
+
+- `--past-searches` includes the projected excerpts actually sent to the scry
+  composer for scrys among those eight exchanges (up to three per scry), not
+  all search results. Repeated excerpts are deduplicated.
+- `--new-search` requires a question and includes up to three fresh excerpts.
+  A no-match still permits conjecture from the session. Both flags may be used
+  together, e.g. `speculate "why?" --past-searches --new-search`.
+
+Excerpts and recent exchanges are sent to the selected provider. Inferred
+speculation preserves the original input as its question, but does not enable
+either flag. Subsequent factual scrys do not receive speculation history.
+History and prior evidence are in memory only; a returned no-match or
+validation-failure message also counts as a scry exchange. A failed speculation
+is not recorded. There is no automatic speculation or fixed opening phrase.
+Labels and prompts do not guarantee grounding or clearly hypothetical claims.
 
 To experiment with an installed Ollama decision model:
 
@@ -122,7 +142,7 @@ dotnet run --project src/Scryer -- --ollama-decision tev1:0.8b
 Ollama must be running with a decision-capable version and the model already
 installed. The parser makes local requests to `127.0.0.1:11434`; there is no
 automatic remote fallback. It selects an intent but does not extract arbitrary
-arguments: for a scry it passes the original input as the inquiry. Explicit
+arguments: for a scry or speculation it passes the original input as the inquiry. Explicit
 commands still bypass parsing. This is experimental and may misclassify inputs.
 Scry composition uses OpenRouter and needs `OPENROUTER_API_KEY` unless
 `--chatgpt-model` is explicitly selected.
@@ -172,9 +192,10 @@ relationships are not automatically applied as search hints.
 
 ## Diagnostics and testing
 
-Set `SCRYER_DIAGNOSTICS=1` to print composition provider responses to standard
-error. This may expose setting content; review it before sharing. Disable it
-when not troubleshooting.
+Set `SCRYER_DIAGNOSTICS=1` to print OpenRouter composition provider responses
+to standard error. This does not enable raw ChatGPT response diagnostics. It
+may expose setting content; review it before sharing. Disable it when not
+troubleshooting.
 
 ```powershell
 dotnet run --project tests/Scryer.Tests

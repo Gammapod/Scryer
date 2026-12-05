@@ -5,7 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Scryer;
 
-// Unwired verifier. The caller must obtain jwksJson from OpenAI's trusted JWKS
+// The caller must obtain jwksJson from OpenAI's trusted JWKS
 // endpoint; accepting keys from a token or arbitrary URL would defeat validation.
 public static class ChatGptIdentityValidator
 {

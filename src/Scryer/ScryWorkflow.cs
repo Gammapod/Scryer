@@ -16,7 +16,7 @@ public static class ScryWorkflow
     public static string PromptName(bool deep) => deep ? "scry-deep" : "scry-shallow";
 
     public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer,
-        string inquiry, bool deep, Action<string> trace)
+        string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null)
     {
         var state = ScryState.Search;
         ScrySearchResult? search = null;
@@ -62,6 +62,7 @@ public static class ScryWorkflow
                     throw new ScryException("Invalid scry workflow state.");
             }
         }
+        captureEvidence?.Invoke(evidence);
         return answer;
     }
 }

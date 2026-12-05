@@ -49,7 +49,7 @@ public sealed class OllamaDecisionParser(HttpClient client, string model) : IInt
             return choice switch
             {
                 "help" => new("help", ""),
-                "speculate" => new("speculate", ""),
+                "speculate" => new("speculate", input),
                 "scry" => new("scry", input.StartsWith('-') ? $"\"{input}\"" : input),
                 _ => null
             };

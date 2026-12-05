@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Scryer;
 
-// Unwired. Use a redirect-disabled HTTP client; refresh tokens must never be
+// Use a redirect-disabled HTTP client; refresh tokens must never be
 // forwarded to a redirect target. Do not retry a successful rotating exchange.
 public static class ChatGptTokenRefresh
 {

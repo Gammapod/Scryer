@@ -41,9 +41,10 @@ public sealed class StubLookup : ILookup
         "[Placeholder only: no canon has been retrieved or generated.]";
 }
 
-public sealed class Shell(TextWriter output, IIntentParser parser, ILookup lookup)
+public sealed class Shell(TextWriter output, IIntentParser parser, ILookup lookup, ISpeculation? speculation = null)
 {
-    private string? activeInquiry;
+    private readonly List<SessionExchange> history = [];
+    private readonly List<IReadOnlyList<CompositionEvidence>> historyEvidence = [];
 
     public bool Execute(string input)
     {
@@ -79,10 +80,13 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
             output.WriteLine("Could not determine a permitted command. Try help.");
             return true;
         }
+        // Inferred speculation uses the original input as data, never as options.
+        if (request.Name == "speculate")
+            return Run(new("speculate", input), 1, inferredSpeculation: true);
         return Run(request, 1);
     }
 
-    private bool Run(CommandRequest request, int depth)
+    private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false)
     {
         var argument = request.Argument.Trim();
         Trace(depth, request.Name + (argument.Length == 0 ? "" : " " + argument));
@@ -90,7 +94,7 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate, exit");
+                output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search], exit");
                 break;
             case "scry":
                 if (argument == "--help")
@@ -117,9 +121,12 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
                 }
                 Trace(depth + 1, $"lookup {Quote(argument)} profile={(deep ? "deep" : "shallow")}");
                 string result;
+                IReadOnlyList<CompositionEvidence> usedEvidence = [];
                 try
                 {
-                    result = lookup is ITraceableLookup traced
+                    result = lookup is IEvidenceLookup evidenced
+                        ? evidenced.Lookup(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray())
+                        : lookup is ITraceableLookup traced
                         ? traced.Lookup(argument, deep, command => Trace(depth + 2, command))
                         : lookup.Lookup(argument, deep);
                 }
@@ -128,15 +135,45 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
                     output.WriteLine(e.Message);
                     break;
                 }
-                activeInquiry = argument;
+                history.Add(new("scry", argument, result));
+                historyEvidence.Add(usedEvidence);
                 output.WriteLine(result);
                 break;
             case "speculate":
-                if (argument.Length != 0) { output.WriteLine("Usage: speculate"); break; }
-                if (activeInquiry is null)
-                    output.WriteLine("No active inquiry. Scry a subject first.");
-                else
-                    output.WriteLine($"Noncanonical speculation about {activeInquiry}: [Placeholder only.]");
+                var question = argument;
+                var pastSearches = false;
+                var newSearch = false;
+                if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out pastSearches, out newSearch))
+                {
+                    output.WriteLine("Usage: speculate [question] [--past-searches] [--new-search] (new search requires a question).");
+                    break;
+                }
+                if (newSearch && question.Length == 0)
+                {
+                    output.WriteLine("--new-search requires a speculation question.");
+                    break;
+                }
+                if (history.Count == 0 && question.Length == 0)
+                {
+                    output.WriteLine("No active inquiry. Scry a subject or provide a question first.");
+                    break;
+                }
+                if (speculation is null)
+                {
+                    output.WriteLine("Speculation is unavailable.");
+                    break;
+                }
+                try
+                {
+                    var recent = history.TakeLast(8).ToArray();
+                    var past = pastSearches ? historyEvidence.TakeLast(8).SelectMany(items => items).ToArray() : [];
+                    var hypothesis = speculation.Speculate(question.Length == 0 ? null : question, recent, past, newSearch);
+                    output.WriteLine("Noncanonical speculation:");
+                    output.WriteLine(hypothesis);
+                    history.Add(new("speculate", question, hypothesis));
+                    historyEvidence.Add([]);
+                }
+                catch (ScryException e) { output.WriteLine(e.Message); }
                 break;
             case "exit":
                 if (argument.Length != 0) { output.WriteLine("Usage: exit"); break; }
@@ -149,4 +186,27 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
         output.WriteLine($"{new string(' ', depth * 2)}> {command}");
 
     private static string Quote(string value) => $"\"{value.Replace("\"", "\\\"")}\"";
+
+    private static bool TrySpeculationArguments(string argument, out string question, out bool pastSearches, out bool newSearch)
+    {
+        pastSearches = false;
+        newSearch = false;
+        var parts = new List<string>();
+        var matches = Regex.Matches(argument, """("[^"]*"|'[^']*'|\S+)""");
+        foreach (Match match in matches)
+        {
+            var token = match.Value;
+            if (token.StartsWith('"') || token.StartsWith('\''))
+            {
+                if (token.Length < 2 || token[^1] != token[0]) { question = ""; return false; }
+                parts.Add(token[1..^1]);
+            }
+            else if (token == "--past-searches" && !pastSearches) pastSearches = true;
+            else if (token == "--new-search" && !newSearch) newSearch = true;
+            else if (token.StartsWith("--")) { question = ""; return false; }
+            else parts.Add(token);
+        }
+        question = string.Join(" ", parts).Trim();
+        return true;
+    }
 }

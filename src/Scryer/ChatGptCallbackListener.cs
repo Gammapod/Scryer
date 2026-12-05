@@ -3,7 +3,7 @@ using System.Text;
 
 namespace Scryer;
 
-// Unwired, single-use listener. It must be started before opening the browser.
+// Single-use listener. It must be started before opening the browser.
 public sealed class ChatGptCallbackListener : IDisposable
 {
     private readonly HttpListener listener;

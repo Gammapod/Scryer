@@ -13,7 +13,8 @@ void Check(bool condition, string name)
 var output = new StringWriter();
 var parser = new RecordingParser();
 var lookup = new RecordingLookup();
-var shell = new Shell(output, parser, lookup);
+var speculationStub = new RecordingSpeculation();
+var shell = new Shell(output, parser, lookup, speculationStub);
 shell.Execute("help");
 Check(parser.Calls == 0 && output.ToString().Contains("> help"), "direct help bypasses parser");
 output.GetStringBuilder().Clear();
@@ -38,8 +39,11 @@ shell.Execute("nonsense");
 Check(output.ToString().Contains("Could not determine"), "indeterminate input returns control");
 output.GetStringBuilder().Clear();
 shell.Execute("speculate");
-Check(output.ToString().Contains("Noncanonical") && output.ToString().Contains("what is a lipend"),
-    "speculation uses active inquiry and is labeled");
+Check(output.ToString().Contains("Noncanonical") && speculationStub.History.Single().Query == "what is a lipend",
+    "speculation uses recent inquiry and is labeled");
+shell.Execute("speculate \"why?\"");
+Check(speculationStub.Query == "why?" && speculationStub.History.Count == 2 &&
+    speculationStub.History[1].Kind == "speculate", "directed speculation receives prior speculation");
 output.GetStringBuilder().Clear();
 new Shell(output, parser, lookup).Execute("speculate");
 Check(output.ToString().Contains("No active inquiry"), "speculation requires active inquiry");
@@ -182,6 +186,38 @@ new ScryLookup(contractSearch, contractComposer).Lookup("contract inquiry", fals
 Check(contractSearch.Inquiry == "contract inquiry" && contractComposer.Evidence.Count == 1 &&
     contractComposer.Evidence[0] == new CompositionEvidence(lipendSections[0].Title, lipendSections[0].Heading, lipendSections[0].Text),
     "SW-09 workflow consumes knowledge search through an implementation-independent contract");
+var speculativeSearch = new RecordingKnowledgeSearch(lipendSections[0]);
+var speculativeComposer = new RecordingSpeculationComposer();
+var speculativeWorkflow = new Speculation(speculativeSearch, speculativeComposer);
+var recentHistory = new[] { new SessionExchange("scry", "moths", "A short entry.") };
+speculativeWorkflow.Speculate(null, recentHistory, [], false);
+Check(speculativeSearch.Inquiry is null && speculativeComposer.Evidence.Count == 0 &&
+    speculativeComposer.History.Single().Response == "A short entry.", "speculation without question uses history without searching");
+speculativeWorkflow.Speculate("why lamps?", recentHistory, [], true);
+Check(speculativeSearch.Inquiry == "why lamps?" && speculativeComposer.Evidence.Count == 1 &&
+    speculativeComposer.Evidence[0].Text == lipendSections[0].Text, "directed speculation searches and projects evidence");
+speculativeWorkflow.Speculate("consider this", recentHistory, [new("Past", "Section", "Earlier text")], false);
+Check(speculativeSearch.Inquiry == "why lamps?" && speculativeComposer.Evidence.Single().Text == "Earlier text",
+    "past evidence can be supplied without a new search");
+var optionStub = new RecordingSpeculation();
+var optionOutput = new StringWriter();
+var optionShell = new Shell(optionOutput, parser, new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), new RecordingComposer()), optionStub);
+optionShell.Execute("scry lipend");
+optionShell.Execute("speculate \"why lamps?\" --past-searches --new-search");
+Check(optionStub.Query == "why lamps?" && optionStub.NewSearch && optionStub.PastEvidence.Count == 2,
+    "speculation options pass prior scry evidence and request new search");
+optionShell.Execute("speculate further");
+Check(optionStub.Query == "further" && !optionStub.NewSearch && optionStub.PastEvidence.Count == 0,
+    "speculation defaults to history without search evidence");
+optionShell.Execute("speculate --new-search");
+Check(optionOutput.ToString().Contains("--new-search requires"), "new search requires a query");
+optionShell.Execute("speculate --unknown");
+Check(optionOutput.ToString().Contains("Usage: speculate"), "unknown speculation options are rejected");
+var inferredStub = new RecordingSpeculation();
+var inferredShell = new Shell(new StringWriter(), new SpeculationParser(), lookup, inferredStub);
+inferredShell.Execute("Why are the gith militaristic?");
+Check(inferredStub.Query == "Why are the gith militaristic?" && !inferredStub.NewSearch,
+    "inferred speculation preserves original question");
 var secretSection = new KnowledgeSection("PRIVATE_RECORD_ID", "Public title", "Public heading", "Permitted evidence text.",
     "PRIVATE_SOURCE_PATH", ["PRIVATE_ALIAS"], ["PRIVATE_LINK"], "PRIVATE_FRONTMATTER");
 var evidenceBoundaryComposer = new RecordingComposer();
@@ -210,6 +246,12 @@ Check(explicitRouterHandler.Body.Contains("\"model\":\"example/model:free\"") &&
     "OR-01 explicit model disables routing fallback");
 var openRouterComposer = new OpenRouterComposer("test-key", new HttpClient(compositionHandler));
 var directEvidence = new CompositionEvidence(lipendSections[0].Title, lipendSections[0].Heading, lipendSections[0].Text);
+openRouterComposer.Speculate("why lamps?", recentHistory, [directEvidence]);
+Check(compositionHandler.Body.Contains("speculation") && compositionHandler.Body.Contains("A short entry.") &&
+    compositionHandler.Body.Contains("why lamps?"), "OpenRouter speculation sends history and question");
+var chatSpeculationRequest = ChatGptCompositionRequest.Create("test", "speculation instructions", "why lamps?", false, [directEvidence], recentHistory);
+Check(chatSpeculationRequest.Contains("speculation") && chatSpeculationRequest.Contains("A short entry."),
+    "ChatGPT speculation request includes session history");
 Check(openRouterComposer.Compose("what is a lipend", false, [directEvidence]) == "A moth." &&
     compositionHandler.Body.Contains("openrouter/free") && compositionHandler.Body.Contains("what is a lipend") &&
     !compositionHandler.Body.Contains("past transcript"),
@@ -931,6 +973,39 @@ sealed class RecordingKnowledgeSearch(KnowledgeSection section) : IKnowledgeSear
     {
         Inquiry = inquiry;
         return [new(section, 1, [])];
+    }
+}
+
+sealed class RecordingSpeculation : ISpeculation
+{
+    public string? Query { get; private set; }
+    public IReadOnlyList<SessionExchange> History { get; private set; } = [];
+    public IReadOnlyList<CompositionEvidence> PastEvidence { get; private set; } = [];
+    public bool NewSearch { get; private set; }
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch)
+    {
+        Query = query;
+        History = history;
+        PastEvidence = pastEvidence;
+        NewSearch = newSearch;
+        return "Perhaps a connection exists.";
+    }
+}
+
+sealed class SpeculationParser : IIntentParser
+{
+    public CommandRequest? Parse(string input) => new("speculate", "");
+}
+
+sealed class RecordingSpeculationComposer : ISpeculationComposer
+{
+    public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
+    public IReadOnlyList<SessionExchange> History { get; private set; } = [];
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence)
+    {
+        History = history;
+        Evidence = evidence;
+        return "Perhaps there is a connection.";
     }
 }
 

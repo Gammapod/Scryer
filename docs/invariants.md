@@ -45,12 +45,26 @@ independent of search-result count.
 profiles`; `invalid explicit option is not reinterpreted`; `SW-01 profile is
 independent of matches`. Missing-inquiry handling has **no dedicated test**.
 
-### CMD-04 — Placeholder speculation is visibly noncanonical
-The current `speculate` requires an active inquiry and prints a labeled
-placeholder; it does not generate a hypothesis.
+### CMD-04 — Speculation is labeled and uses recent exchanges
+The experimental command displays a noncanonical label and sends up to eight
+recent scry/speculation exchanges to the selected composer. Both search flags
+are off by default. `--past-searches` includes projected scry evidence from
+those exchanges; `--new-search` requires a question and adds up to three
+projected results. An undirected request requires a previous exchange.
+Factual composition does not receive history. Prompt instructions distinguish
+previous hypotheses from fact; semantic compliance is not guaranteed.
 
-**Tests:** `speculation uses active inquiry and is labeled`; `speculation
-requires active inquiry`.
+**Tests:** `speculation uses recent inquiry and is labeled`; `directed
+speculation receives prior speculation`; `speculation requires active inquiry`;
+`speculation without question uses history without searching`; `directed
+speculation searches and projects evidence`; `past evidence can be supplied
+without a new search`; `speculation options pass prior scry evidence and request
+new search`; `speculation defaults to history without search evidence`; `new
+search requires a query`; `unknown speculation options are rejected`; `inferred
+speculation preserves original question`; `OpenRouter speculation sends
+history and question`; `ChatGPT speculation request includes session history`.
+Live speculation quality and history isolation in a full mixed session are
+**untested**.
 
 ## Inquiry workflow and evidence
 
@@ -175,9 +189,11 @@ Relevance and recall across the vault are **not established**.
 ## Models and provider boundaries
 
 ### MOD-01 — Default model requests are free-only and scoped
-The active parser receives the current input rather than session history; the
-composer receives the task and selected evidence. Both use `openrouter/free`;
-there is no automatic paid fallback.
+The default parser receives the current input rather than session history; the
+default composer receives the task and selected evidence. Both use
+`openrouter/free`; there is no automatic paid fallback. Explicitly selected
+Ollama intent parsing, ChatGPT composition and OpenRouter composition models
+are covered separately below.
 
 **Tests:** `provider receives current input and free-only routing`; `A-07 K-05:
 composition sends bounded task and evidence via free router`.
@@ -233,10 +249,11 @@ details`; `GPT-40 provider errors exclude untrusted diagnostic values`;
 `GPT-41 streamed errors retain safe request context`. These mocked inputs do not establish
 live API compatibility, credential security or complete SSE conformance.
 
-### GPT-02 — Unwired ChatGPT composition request is scoped
+### GPT-02 — ChatGPT composition request is scoped
 The experimental request builder takes an explicit model and projected evidence,
 requests streamed non-stored output and omits `max_output_tokens`. It requests a
-structured entry, but live support has not been verified and it sends no HTTP.
+structured entry; the builder itself sends no HTTP. Two user-recorded sessions
+exercised live composition, but broad compatibility remains unverified.
 
 **Tests:** `GPT-04 request uses preview fields and projected evidence`;
 `GPT-04 request requires an explicit model`.

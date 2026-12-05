@@ -150,8 +150,9 @@ try
         var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         composer = new ChatGptSavedComposer(new ChatGptWindowsCredentialStore(Path.Combine(root, "Scryer")), chatGptClient, chatGptModel);
     }
+    var search = new SqliteKnowledgeSearch(package.Path);
     var shell = new Shell(output, intentParser,
-        new ScryLookup(new SqliteKnowledgeSearch(package.Path), composer));
+        new ScryLookup(search, composer), new Speculation(search, (ISpeculationComposer)composer));
     Action<string?>? recordInput = sessionOutput is null ? null : sessionOutput.RecordInput;
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }

@@ -5,7 +5,7 @@ namespace Scryer;
 
 public sealed record ChatGptModel(string Slug, string DisplayName);
 
-// Unwired until saved-token refresh and explicit provider selection are ready.
+// Lists account-visible models for explicit composition selection.
 public sealed class ChatGptModelCatalog(HttpClient client)
 {
     public async Task<IReadOnlyList<ChatGptModel>> ListAsync(string accessToken, CancellationToken cancellationToken)

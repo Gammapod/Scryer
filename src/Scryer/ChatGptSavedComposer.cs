@@ -1,9 +1,15 @@
 namespace Scryer;
 
 // Selected explicitly by the application; it never falls back to OpenRouter.
-public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, HttpClient client, string model) : IEntryComposer
+public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, HttpClient client, string model) : IEntryComposer, ISpeculationComposer
 {
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
+        => Run(composer => composer.Compose(inquiry, deep, evidence));
+
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence)
+        => Run(composer => composer.Speculate(query, history, evidence));
+
+    private string Run(Func<ChatGptComposer, string> compose)
     {
         try
         {
@@ -13,7 +19,7 @@ public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, Ht
                 .GetAwaiter().GetResult();
             if (!models.Any(item => item.Slug == model))
                 throw new ScryException("The selected model is not available to this ChatGPT account.");
-            return new ChatGptComposer(credentials.AccessToken, model, client).Compose(inquiry, deep, evidence);
+            return compose(new ChatGptComposer(credentials.AccessToken, model, client));
         }
         catch (ScryException) { throw; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or

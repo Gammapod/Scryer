@@ -15,7 +15,7 @@ public sealed class UnvalidatedChatGptTokens(
     public DateTimeOffset? EarliestRefreshAt { get; } = earliestRefreshAt;
 }
 
-// Unwired: no account is signed in and no credentials are stored.
+// Exchange returns unvalidated tokens; the login flow verifies identity before saving.
 public sealed class ChatGptTokenExchange(HttpClient client)
 {
     public async Task<UnvalidatedChatGptTokens> ExchangeAsync(
