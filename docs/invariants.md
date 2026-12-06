@@ -23,10 +23,16 @@ model evaluation. A check is evidence only for the behavior it actually tests.
 ### CMD-01 — Explicit commands bypass semantic parsing
 Recognized shell commands execute through the dispatcher without a model parse.
 Invalid explicit options are not reinterpreted as natural language.
+Without an opt-in parser, other nonempty input is a literal scry inquiry; it
+cannot inject scry options.
 
 **Tests:** `direct help bypasses parser`; `invalid explicit option is not
-reinterpreted`; `HOST-01 interactive host routes explicit commands and stops at
-exit`.
+reinterpreted`; `default input is a scry without parsing`; `default inquiry
+cannot become a scry option`; `default inquiry preserves quotation marks`;
+`default routing rejects invalid explicit scry options`; `default routing rejects
+invalid explicit speculation options`; `invalid option after deep is rejected`;
+`default routing preserves explicit exit`;
+`HOST-01 interactive host routes explicit commands and stops at exit`.
 
 ### CMD-02 — Model proposals are validated before dispatch
 Inferred commands are traced and run through the public dispatcher; an
@@ -250,9 +256,10 @@ Relevance and recall across the vault are **not established**.
 ## Models and provider boundaries
 
 ### MOD-01 — Default model requests are free-only and scoped
-The default parser receives the current input rather than session history; the
-default composer receives the task and selected evidence. Both use
-`openrouter/free`; there is no automatic paid fallback. Explicitly selected
+The default composer receives the task and selected evidence using
+`openrouter/free`; there is no automatic paid fallback. By default there is no
+model parser. The inactive OpenRouter parser adapter receives current input
+rather than session history and uses `openrouter/free`. Explicitly selected
 Ollama intent parsing, ChatGPT composition and OpenRouter composition models
 are covered separately below.
 

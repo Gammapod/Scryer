@@ -41,7 +41,7 @@ public sealed class StubLookup : ILookup
         "[Placeholder only: no canon has been retrieved or generated.]";
 }
 
-public sealed class Shell(TextWriter output, IIntentParser parser, ILookup lookup, ISpeculation? speculation = null)
+public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup lookup, ISpeculation? speculation = null)
 {
     private readonly List<SessionExchange> history = [];
     private readonly List<IReadOnlyList<CompositionEvidence>> historyEvidence = [];
@@ -55,6 +55,9 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
         if (name is "help" or "scry" or "speculate" or "exit")
             return Run(new(name, args), 0);
+
+        if (parser is null)
+            return Run(new("scry", input), 0, literalInquiry: true);
 
         Trace(0, $"parse {Quote(input)}");
         CommandRequest? request;
@@ -86,7 +89,7 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
         return Run(request, 1);
     }
 
-    private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false)
+    private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false, bool literalInquiry = false)
     {
         var argument = request.Argument.Trim();
         Trace(depth, request.Name + (argument.Length == 0 ? "" : " " + argument));
@@ -97,23 +100,28 @@ public sealed class Shell(TextWriter output, IIntentParser parser, ILookup looku
                 output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], exit");
                 break;
             case "scry":
-                if (argument == "--help")
+                if (!literalInquiry && argument == "--help")
                 {
                     output.WriteLine("Usage: scry [--deep] <inquiry>");
                     break;
                 }
                 var deep = false;
-                if (argument.StartsWith("--deep ", StringComparison.Ordinal))
+                if (!literalInquiry && argument.StartsWith("--deep ", StringComparison.Ordinal))
                 {
                     deep = true;
                     argument = argument[7..].Trim();
+                    if (argument.StartsWith('-'))
+                    {
+                        output.WriteLine("Unknown option. Try scry --help.");
+                        break;
+                    }
                 }
-                else if (argument.StartsWith('-'))
+                else if (!literalInquiry && argument.StartsWith('-'))
                 {
                     output.WriteLine("Unknown option. Try scry --help.");
                     break;
                 }
-                argument = argument.Trim('"', '\'');
+                if (!literalInquiry) argument = argument.Trim('"', '\'');
                 if (string.IsNullOrWhiteSpace(argument))
                 {
                     output.WriteLine("An inquiry is required. Try scry --help.");

@@ -6,9 +6,9 @@ when_to_update: "When provider setup, authentication, model selection, or limita
 
 # Provider setup
 
-Scryer selects a parser and a composer independently. By default both use
-OpenRouter; explicit commands such as `scry` bypass the parser. Ollama can
-replace the parser, and a ChatGPT plan can replace the composer. See the
+By default, Scryer treats unrecognized input as a scry without a parser and
+uses OpenRouter for composition. Ollama can provide an optional intent parser,
+and a ChatGPT plan can replace the composer. Explicit commands bypass parsing. See the
 [manual](manual.md) for commands and workflows.
 
 Selected vault excerpts or full article bodies are sent to the composition
@@ -65,8 +65,8 @@ dotnet run --project src/Scryer -- --chatgpt-model <model-slug>
 
 ChatGPT composition sends the inquiry and selected evidence to OpenAI and uses
 your plan; there is no automatic provider fallback. The default composer remains
-OpenRouter. Unless `--ollama-decision` is selected, natural-language parsing
-still uses OpenRouter and requires its key.
+OpenRouter. Plain questions do not require OpenRouter when ChatGPT composition
+is selected.
 
 To sign out and revoke the renewable session:
 

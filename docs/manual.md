@@ -56,10 +56,11 @@ provider. Full-vault compilation is not an access-control mechanism.
 | `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
 | `exit` | End the session. No model call. |
 
-An unrecognized input is sent to the OpenRouter chat parser by default, which may propose
-`help`, `scry` or `speculate`; the shell validates the proposal. `parse` is a
-traced internal step, not an explicit public command. An inferred scry normally
-uses one model request for parsing and another for composition. Unsupported
+By default, unrecognized input is treated as a literal scry inquiry without a
+parser model call. Recognized commands with invalid options report an error
+instead. With the optional Ollama decision parser, unrecognized input is parsed
+to propose `help`, `scry` or `speculate`; the shell validates the proposal.
+`parse` is a traced internal step, not an explicit public command. Unsupported
 options, parser failures and lookup errors return control to the shell.
 
 Speculation uses the selected composition provider and sends it up to eight

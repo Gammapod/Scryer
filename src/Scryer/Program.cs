@@ -124,7 +124,7 @@ try
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
     output.WriteLine("SCRYER ONLINE — SQLite prototype");
-    output.WriteLine("Type help for commands. Selected excerpts or full article bodies may be sent to the model provider.");
+    output.WriteLine("Ask a question or type help for commands. Selected excerpts or full article bodies may be sent to the model provider.");
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
     using var decisionClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
@@ -133,8 +133,8 @@ try
     var diagnostics = Environment.GetEnvironmentVariable("SCRYER_DIAGNOSTICS") == "1" ? Console.Error : null;
     if (diagnostics is not null)
         diagnostics.WriteLine("WARNING: composition diagnostics may expose model output and sensitive setting data.");
-    IIntentParser intentParser = ollamaDecisionModel is null
-        ? new OpenRouterParser(key, client)
+    IIntentParser? intentParser = ollamaDecisionModel is null
+        ? null
         : new OllamaDecisionParser(decisionClient, ollamaDecisionModel);
     if (ollamaDecisionModel is not null)
         output.WriteLine(chatGptModel is null

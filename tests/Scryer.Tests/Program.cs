@@ -14,6 +14,29 @@ var output = new StringWriter();
 var parser = new RecordingParser();
 var lookup = new RecordingLookup();
 var speculationStub = new RecordingSpeculation();
+var defaultOutput = new StringWriter();
+var defaultLookup = new RecordingLookup();
+var defaultShell = new Shell(defaultOutput, null, defaultLookup);
+defaultShell.Execute("what is a lipend?");
+Check(defaultLookup.Task == "what is a lipend?" && !defaultOutput.ToString().Contains("> parse"),
+    "default input is a scry without parsing");
+defaultShell.Execute("--deep lipend");
+Check(defaultLookup.Task == "--deep lipend" && !defaultLookup.Deep,
+    "default inquiry cannot become a scry option");
+defaultShell.Execute("\"quoted inquiry\"");
+Check(defaultLookup.Task == "\"quoted inquiry\"", "default inquiry preserves quotation marks");
+defaultOutput.GetStringBuilder().Clear();
+defaultShell.Execute("scry --bad foo");
+Check(defaultLookup.Task == "\"quoted inquiry\"" && defaultOutput.ToString().Contains("Unknown option"),
+    "default routing rejects invalid explicit scry options");
+defaultOutput.GetStringBuilder().Clear();
+defaultShell.Execute("scry --deep --bad foo");
+Check(defaultLookup.Task == "\"quoted inquiry\"" && defaultOutput.ToString().Contains("Unknown option"),
+    "invalid option after deep is rejected");
+defaultShell.Execute("speculate --bad");
+Check(defaultLookup.Task == "\"quoted inquiry\"" && defaultOutput.ToString().Contains("Usage: speculate"),
+    "default routing rejects invalid explicit speculation options");
+Check(!defaultShell.Execute("exit"), "default routing preserves explicit exit");
 var shell = new Shell(output, parser, lookup, speculationStub);
 shell.Execute("help");
 Check(parser.Calls == 0 && output.ToString().Contains("> help"), "direct help bypasses parser");
