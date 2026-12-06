@@ -9,6 +9,8 @@ when_to_update: "When an implemented command, option, state, transition, or oper
 This document describes **implemented prototype behavior**, not the planned
 product. For required behavior and test coverage see
 [invariants](invariants.md); for future work see [backlog](backlog.md).
+For provider setup, model selection, authentication, and provider-specific
+limitations see the [provider setup guide](provider-setup.md).
 
 ## Launch
 
@@ -35,66 +37,13 @@ Options:
 | `--openrouter-model <model>` | Select an explicit OpenRouter composition model. Models other than `openrouter/free` and IDs ending in `:free` require `--allow-paid`. |
 | `--allow-paid` | Explicitly permit the selected OpenRouter model to incur charges; requires `--openrouter-model`. Verify current pricing and spending limits first. |
 
-Set `OPENROUTER_API_KEY` to use the default model-assisted parser and
-OpenRouter scry composition. `openrouter/free` is the default; there is no
-automatic paid fallback. Selected vault excerpts or full article bodies are sent to the selected
-composition provider. Full-vault compilation is not an access-control mechanism.
+Logging is off by default. To record a session, launch with
+`dotnet run --project src/Scryer -- --session-log`. Each logged launch replaces
+the previous log; review it before sharing.
 
-The two composition-provider options cannot be combined. Explicit OpenRouter
-models other than `openrouter/free` disable provider fallback; the free-router
-default is unchanged.
-The API key is read from `OPENROUTER_API_KEY`; no key is saved by Scryer.
-
-## Experimental ChatGPT sign-in
-
-On Windows, from the repository root, first-time sign-in can be attempted with:
-
-```powershell
-dotnet run --project src/Scryer -- --chatgpt-login
-```
-
-This opens the system browser and asks for ChatGPT plan-use consent. Scryer
-checks the returned identity and plan scope, then saves credentials encrypted
-with Windows DPAPI for the current Windows user under `%LOCALAPPDATA%\Scryer`.
-A stable host ID is stored there separately. Running the command again
-reauthorizes the saved registration and replaces credentials only after the
-same account identity is verified. Non-Windows storage and multiple account
-selection are not implemented. A successful
-login can be used for experimental ChatGPT composition; one user-reported live
-first login and manual shallow/deep composition sessions succeeded; live
-refresh remains unverified.
-
-List visible account models and then opt into one:
-
-```powershell
-dotnet run --project src/Scryer -- --chatgpt-models
-dotnet run --project src/Scryer -- --ollama-decision tev1:0.8b --chatgpt-model <model-slug>
-```
-
-To sign out and revoke the renewable session:
-
-```powershell
-dotnet run --project src/Scryer -- --chatgpt-logout
-```
-
-The command retains the account registration and host ID for a later sign-in.
-If revocation cannot be confirmed, it retains credentials and reports failure;
-you may retry or disconnect the app in ChatGPT settings. Sign-out and
-reauthorization have mocked tests but have not been tested live.
-
-Model listing and composition may refresh the stored login, including rotating
-the refresh token. A successful remote rotation followed by a failed local
-save can require reauthorization. ChatGPT
-composition sends the inquiry and selected evidence to OpenAI and uses your
-plan; there is no automatic provider fallback. The default composer remains
-OpenRouter. Without `--ollama-decision`, natural-language parsing still uses
-OpenRouter. Explicit commands bypass that parser. Structured output and live
-composition compatibility beyond the initial sessions remain unverified.
-Composition, model-catalog and token HTTP failures may show a status,
-recognized error code and bounded request ID for troubleshooting. Composition
-may also show an allowlisted parameter name. Arbitrary provider messages are
-not printed; unknown codes and request IDs outside the accepted format are
-omitted.
+Startup fails if compilation fails rather than falling back to another corpus.
+Selected vault excerpts or full article bodies are sent to the composition
+provider. Full-vault compilation is not an access-control mechanism.
 
 ## Interactive commands
 
@@ -136,20 +85,6 @@ History and prior evidence are in memory only; a returned no-match or
 validation-failure message also counts as a scry exchange. A failed speculation
 is not recorded. There is no automatic speculation or randomly selected opening.
 Labels and prompts do not guarantee grounding or clearly hypothetical claims.
-
-To experiment with an installed Ollama decision model:
-
-```powershell
-dotnet run --project src/Scryer -- --ollama-decision tev1:0.8b
-```
-
-Ollama must be running with a decision-capable version and the model already
-installed. The parser makes local requests to `127.0.0.1:11434`; there is no
-automatic remote fallback. It selects an intent but does not extract arbitrary
-arguments: for a scry or speculation it passes the original input as the inquiry. Explicit
-commands still bypass parsing. This is experimental and may misclassify inputs.
-Scry composition uses OpenRouter and needs `OPENROUTER_API_KEY` unless
-`--chatgpt-model` is explicitly selected.
 
 ## Current scry workflow
 
@@ -200,6 +135,19 @@ path identities; duplicate IDs are reported but not resolved. Inspection prints
 matching section metadata and scores, not a generated entry. Neither command
 requires a model connection.
 
+The inventory includes every Markdown file under the vault, including unreviewed
+content. It retains full Markdown and frontmatter, splits searchable fragments at
+headings, and records IDs, titles, headings, aliases, links and source paths.
+Original files are not changed; non-Markdown files and filesystem reparse points
+are ignored. Packages may contain author-facing notes: review them before
+distribution or use with a provider. To use a package interactively:
+
+```powershell
+dotnet run --project src/Scryer -- --knowledge scryer-vault.sqlite
+```
+
+Embedding the database inside a single executable is not implemented.
+
 `--inspect-inquiry` reports the best matching section per article from the
 existing search's up to 50 section hits, with its score, authored scalar
 `salience`, and incoming/outgoing counts of distinct other linked documents.
@@ -229,20 +177,26 @@ packages remain searchable but must be rebuilt for graph inspection. Scrys do
 not use the graph, and no publication or access filtering is implemented.
 
 SQLite FTS5 uses stemming, experimental field weights and weak-match heuristics.
-Its scores are not probabilities. Title/alias-only siblings are filtered when a
-note has direct matches; metadata-only matches are a fallback. The glossary's
-relationships are not automatically applied as search hints.
+Its scores are not probabilities. Search downweights repeated titles and aliases
+and prefers matching section headings and text. Title/alias-only siblings are
+filtered when a note has direct section matches; frontmatter-only matches are a
+fallback when no title, alias, heading or body matches exist. Common question
+words are ignored, as is `like` in multiword searches. These heuristics can miss
+relevant sections or metadata. The glossary's relationships are not
+automatically applied as search hints.
 
 ## Diagnostics and testing
 
-Set `SCRYER_DIAGNOSTICS=1` to print OpenRouter composition provider responses
-to standard error. This does not enable raw ChatGPT response diagnostics. It
-may expose setting content; review it before sharing. Disable it when not
-troubleshooting.
+See [provider setup](provider-setup.md#openrouter) for OpenRouter diagnostics.
+Those diagnostics do not enable raw ChatGPT response logging.
 
 ```powershell
 dotnet run --project tests/Scryer.Tests
 ```
 
 The tests are offline; they do not prove live-model quality. A single-file
-publish target has not yet been verified.
+publish target has not yet been verified. For example, to publish for Windows x64:
+
+```powershell
+dotnet publish src/Scryer -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+```
