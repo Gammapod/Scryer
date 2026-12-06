@@ -6,13 +6,25 @@ using YamlDotNet.RepresentationModel;
 
 namespace Scryer;
 
-public sealed record VaultDocument(string Path, string RecordId, string Markdown);
+public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false);
 public sealed record VaultCompilation(IReadOnlyList<VaultDocument> Documents,
-    IReadOnlyList<KnowledgeSection> Sections, IReadOnlyList<string> Warnings);
+    IReadOnlyList<KnowledgeSection> Sections, IReadOnlyList<string> Warnings,
+    IReadOnlyList<ResolvedLink>? Links = null);
 
 // Full-vault development inventory. Raw files are retained even if metadata is invalid.
 public static class VaultCompiler
 {
+    private const string FrontmatterPattern = @"\A\uFEFF?---[ \t]*\r?\n(?<yaml>[\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)";
+
+    public static string ArticleBody(string markdown)
+    {
+        var front = Regex.Match(markdown, FrontmatterPattern);
+        if (front.Success) return markdown[front.Length..];
+        if (Regex.IsMatch(markdown, @"\A\uFEFF?---[ \t]*\r?\n"))
+            throw new ScryException("Cannot use an article with unterminated frontmatter as full evidence.");
+        return markdown;
+    }
+
     public static VaultCompilation Compile(string root)
     {
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Vault directory not found: {root}");
@@ -31,8 +43,10 @@ public static class VaultCompiler
             var body = markdown;
             var frontmatter = "";
             string? id = null;
+            string? salience = null;
+            var invalidSalience = false;
             string[] aliases = [];
-            var front = Regex.Match(markdown, @"\A\uFEFF?---[ \t]*\r?\n(?<yaml>[\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)");
+            var front = Regex.Match(markdown, FrontmatterPattern);
             if (front.Success)
             {
                 frontmatter = front.Groups["yaml"].Value;
@@ -56,6 +70,16 @@ public static class VaultCompiler
                                 aliases = [scalar.Value];
                             else warnings.Add($"{relative}: unsupported aliases; raw metadata retained");
                         }
+                        if (map.Children.TryGetValue(new YamlScalarNode("salience"), out var salienceNode))
+                        {
+                            if (salienceNode is YamlScalarNode salienceScalar && !string.IsNullOrWhiteSpace(salienceScalar.Value))
+                                salience = salienceScalar.Value.Trim();
+                            else
+                            {
+                                invalidSalience = true;
+                                warnings.Add($"{relative}: empty or non-scalar salience; raw metadata retained");
+                            }
+                        }
                     }
                     else if (yaml.Documents.Count > 0)
                         warnings.Add($"{relative}: frontmatter is not a mapping");
@@ -71,7 +95,7 @@ public static class VaultCompiler
             }
             else if (!ids.TryAdd(id, relative))
                 warnings.Add($"{relative}: duplicate id '{id}' also used by {ids[id]}; identities are ambiguous");
-            documents.Add(new(relative, id, markdown));
+            documents.Add(new(relative, id, markdown, salience, invalidSalience));
             var title = Path.GetFileNameWithoutExtension(path);
             var headings = Markdown.Parse(body).OfType<HeadingBlock>().ToArray();
             var starts = headings.Select(h => h.Span.Start).ToArray();
@@ -85,7 +109,8 @@ public static class VaultCompiler
                 AddSection(sections, id, title, heading, body[starts[i]..end], relative, aliases, frontmatter);
             }
         }
-        return new(documents, sections, warnings);
+        var links = LinkResolver.Resolve(documents, sections, warnings);
+        return new(documents, sections, warnings, links);
     }
 
     private static void AddSection(List<KnowledgeSection> sections, string id, string title, string heading,

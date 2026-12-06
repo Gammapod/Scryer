@@ -9,8 +9,10 @@ private content. Git ignore rules do not protect previously tracked files.
 The compiler discovers Markdown recursively and splits articles into searchable
 sections at headings. YAML frontmatter can supply an `id` and `aliases`; missing
 or duplicate IDs produce warnings, not rejected articles. Markdown and
-frontmatter are retained in the local package. Authored links are recorded but
-not resolved. Non-Markdown files and filesystem reparse points are ignored.
+frontmatter are retained in the local package. Authored wiki links are recorded
+and uniquely resolved links form an experimental directed graph; unresolved or
+ambiguous links produce warnings. See `--inspect-links` in the manual.
+Non-Markdown files and filesystem reparse points are ignored.
 
 Search uses SQLite full-text indexing with English stemming and experimental
 ranking. It can use headings, text, titles, aliases and frontmatter; it does

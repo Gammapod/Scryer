@@ -118,13 +118,13 @@ try
     if (packagePath is null)
     {
         package = KnowledgePackageLease.Compile(vaultPath);
-        output.WriteLine($"Compiled {package.DocumentCount} Markdown files ({package.SectionCount} sections, {package.WarningCount} metadata warnings).");
+        output.WriteLine($"Compiled {package.DocumentCount} Markdown files ({package.SectionCount} sections, {package.WarningCount} warnings).");
         if (package.WarningCount > 0)
-            output.WriteLine("Use --compile-vault to inspect metadata warnings.");
+            output.WriteLine("Use --compile-vault to inspect warnings.");
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
     output.WriteLine("SCRYER ONLINE — SQLite prototype");
-    output.WriteLine("Type help for commands. Matching excerpts may be sent to the model provider.");
+    output.WriteLine("Type help for commands. Selected excerpts or full article bodies may be sent to the model provider.");
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
     using var decisionClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
@@ -146,7 +146,7 @@ try
             (allowPaid ? " (paid calls explicitly enabled; verify pricing and account limits)." : " (free model selected)."));
     if (chatGptModel is not null)
     {
-        output.WriteLine($"ChatGPT composition: {chatGptModel} (uses your ChatGPT plan; matching excerpts are sent to OpenAI).");
+        output.WriteLine($"ChatGPT composition: {chatGptModel} (uses your ChatGPT plan; selected excerpts or article bodies are sent to OpenAI).");
         var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         composer = new ChatGptSavedComposer(new ChatGptWindowsCredentialStore(Path.Combine(root, "Scryer")), chatGptClient, chatGptModel);
     }

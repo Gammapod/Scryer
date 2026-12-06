@@ -37,7 +37,7 @@ Options:
 
 Set `OPENROUTER_API_KEY` to use the default model-assisted parser and
 OpenRouter scry composition. `openrouter/free` is the default; there is no
-automatic paid fallback. Matching vault excerpts are sent to the selected
+automatic paid fallback. Selected vault excerpts or full article bodies are sent to the selected
 composition provider. Full-vault compilation is not an access-control mechanism.
 
 The two composition-provider options cannot be combined. Explicit OpenRouter
@@ -101,8 +101,8 @@ omitted.
 | Command | Implemented behavior |
 | --- | --- |
 | `help` | Print available commands. No model call. |
-| `scry <inquiry>` | Search the package and, if candidates exist, request a shallow generated entry. |
-| `scry --deep <inquiry>` | Request deep treatment; search-result count does not choose the profile. |
+| `scry <inquiry>` | Search the package and automatically select shallow or deep treatment using the rule below. |
+| `scry --deep <inquiry>` | Force deep treatment, regardless of the automatic profile. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
 | `exit` | End the session. No model call. |
@@ -118,8 +118,8 @@ recent inquiries and generated responses, including earlier hypotheses, whether
 or not session logging is enabled. With no question a previous exchange is
 required. Neither flag is enabled by default:
 
-- `--past-searches` includes the projected excerpts actually sent to the scry
-  composer for scrys among those eight exchanges (up to three per scry), not
+- `--past-searches` includes the projected sections or full article bodies actually sent to the scry
+  composer for scrys among those eight exchanges (up to three items per scry), not
   all search results. Repeated excerpts are deduplicated.
 - `--new-search` requires a question and includes up to three fresh excerpts.
   A no-match still permits conjecture from the session. Both flags may be used
@@ -166,12 +166,21 @@ flowchart TD
     DONE --> READY
 ```
 
-Assessment reports candidate and link counts and top score, then selects up to
-three ranked sections and projects their title, heading and text into the
-composition context. Retrieval-only metadata is not passed to the composer.
-It does not resolve subject/aspect independently, use a
-confidence threshold or select depth based on match count. Validation checks
-length and complete verbatim section reproduction; the composer checks
+Assessment selects up to three ranked sections. If two or more come from the
+same article, it selects deep treatment and sends that article body without
+frontmatter, plus any selected section from another article. Otherwise, if all
+selected sections have `high` salience it selects deep; other combinations use
+shallow. `--deep` overrides the profile but not evidence selection. No matches
+skip composition. Older v1–v3 packages lack indexed salience and therefore
+cannot trigger the all-high rule; rebuild to use salience.
+
+A full body over 24,000 UTF-16 characters, or one with unterminated
+frontmatter, causes an error before composition rather than truncation. Full
+article bodies may include author-facing material, and are sent to the selected
+provider; there is no publication or access filter. Retrieval-only metadata is
+not passed to the composer. Assessment does not resolve subject/aspect
+independently or use a confidence threshold. Validation checks
+length and complete verbatim selected-section reproduction; the composer checks
 evidence IDs. These checks do not guarantee grounding, semantic scope or
 confidentiality. A returned no-match or validation-failure message still
 updates the active inquiry; a thrown lookup error does not.
@@ -181,13 +190,43 @@ updates the active inquiry; a thrown lookup error does not.
 ```powershell
 dotnet run --project src/Scryer -- --compile-vault Contents scryer-vault.sqlite
 dotnet run --project src/Scryer -- --inspect-sqlite scryer-vault.sqlite "lighthouse"
+dotnet run --project src/Scryer -- --inspect-links scryer-vault.sqlite
+dotnet run --project src/Scryer -- --inspect-inquiry scryer-vault.sqlite "luxon"
 ```
 
 Compilation creates a new package and refuses to overwrite an existing file.
-It reports included files and metadata warnings. Missing IDs receive provisional
+It reports included files and metadata/link warnings. Missing IDs receive provisional
 path identities; duplicate IDs are reported but not resolved. Inspection prints
 matching section metadata and scores, not a generated entry. Neither command
 requires a model connection.
+
+`--inspect-inquiry` reports the best matching section per article from the
+existing search's up to 50 section hits, with its score, authored scalar
+`salience`, and incoming/outgoing counts of distinct other linked documents.
+Repeated and self-links do not increase those counts. Missing and non-scalar
+salience are reported separately; unfamiliar scalar values are retained rather
+than ranked. The report requires a freshly compiled v4 package, uses no model,
+and may expose setting paths, headings and metadata. Search scores are ranking
+signals, not probabilities; unresolved links are absent from counts. It does
+does not itself execute a scry. The report also shows the automatic depth decision
+and the exact top three search sections used to calculate it. Two or more
+sections from one article propose deep and that article's full body without
+frontmatter, plus any section from another article. Otherwise, one or more
+sections all marked high propose deep; other salience combinations propose
+shallow. No matches propose no composition. The report lists the proposed
+evidence but does not send it. The explicit `--deep` override and oversized-article
+failure are not included in this report's prediction. A full body may
+include author-facing material and there is no access filter.
+
+The experimental graph resolves wiki links by vault path, unique filename or
+alias, including unique heading targets. Unresolved or ambiguous links are
+reported rather than added as edges. `--inspect-links` lists directed edges and
+reports weakly connected components, including isolated documents. It exposes
+setting paths and link labels and is a development tool, not a public
+interface. Links are extracted by regex, including possible code or embeds;
+Obsidian block links and complex heading paths are not resolved. Existing v1/v2
+packages remain searchable but must be rebuilt for graph inspection. Scrys do
+not use the graph, and no publication or access filtering is implemented.
 
 SQLite FTS5 uses stemming, experimental field weights and weak-match heuristics.
 Its scores are not probabilities. Title/alias-only siblings are filtered when a

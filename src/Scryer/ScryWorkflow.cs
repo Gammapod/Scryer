@@ -13,6 +13,7 @@ public sealed record ScrySearchResult(IReadOnlyList<SearchHit> Candidates)
 public static class ScryWorkflow
 {
     public const int EvidenceLimit = 3;
+    public const int ArticleCharacterLimit = 24000;
     public static string PromptName(bool deep) => deep ? "scry-deep" : "scry-shallow";
 
     public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer,
@@ -40,8 +41,14 @@ public static class ScryWorkflow
                     }
                     else
                     {
-                        evidence = search.Candidates.Take(EvidenceLimit)
-                            .Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text))
+                        var selected = search.Candidates.Take(EvidenceLimit).ToArray();
+                        var proposal = DepthExperiment.Evaluate(selected.Select(hit =>
+                            new InquirySection(hit.Section.Path, hit.Section.Heading, hit.Score, hit.Salience, hit.InvalidSalience)).ToArray());
+                        deep = deep || proposal.Profile == "deep";
+                        evidence = proposal.Evidence.Select(item => item.Heading is null
+                            ? searchKnowledge.GetArticle(item.Path)
+                            : selected.Where(hit => hit.Section.Path == item.Path && hit.Section.Heading == item.Heading)
+                                .Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).First())
                             .ToArray();
                         state = ScryState.Compose;
                     }
@@ -54,7 +61,9 @@ public static class ScryWorkflow
                 case ScryState.Validate:
                     trace("state=validate");
                     if (answer.Length == 0 || answer.Length > (deep ? 3000 : 1200) ||
-                        evidence.Any(s => s.Text.Length > 0 && answer.Contains(s.Text, StringComparison.OrdinalIgnoreCase)))
+                        evidence.Any(s => s.Text.Length > 0 && answer.Contains(s.Text, StringComparison.OrdinalIgnoreCase)) ||
+                        search!.Candidates.Take(EvidenceLimit).Any(hit => hit.Section.Text.Trim().Length > 0 &&
+                            answer.Contains(hit.Section.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
                         answer = "The scry could not produce an acceptable entry. Please try again.";
                     state = ScryState.Done;
                     break;

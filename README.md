@@ -19,7 +19,7 @@ PowerShell: `$env:OPENROUTER_API_KEY = "your-key"` (do not commit the key).
 Help and other deterministic commands remain available without a key.
 OpenRouter composition requires the key; ChatGPT composition uses a separate
 opt-in login. Free models may be unavailable, rate-limited, or vary in quality;
-there is no automatic paid fallback. Selected source excerpts are sent to the
+there is no automatic paid fallback. Selected source excerpts or article bodies are sent to the
 composition provider. General evidence-eligibility rules are not implemented.
 
 ```text
@@ -73,7 +73,7 @@ distributing it or using it with a provider. To use it interactively:
 dotnet run --project src/Scryer -- --knowledge scryer-vault.sqlite
 ```
 
-Matching sections may be sent to the selected composition provider. Without
+Matching sections or a full article body may be sent to the selected composition provider. Without
 `--knowledge`, Scryer compiles the vault at startup instead. Embedding the
 database inside a single executable is not implemented.
 

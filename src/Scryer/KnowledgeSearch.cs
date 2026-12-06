@@ -5,9 +5,12 @@ public interface IKnowledgeSearch
 {
     void Validate() { }
     IReadOnlyList<SearchHit> Search(string inquiry);
+    CompositionEvidence GetArticle(string path) =>
+        throw new ScryException("Full article retrieval is unavailable for this knowledge source.");
 }
 
 public sealed class SqliteKnowledgeSearch(string packagePath) : IKnowledgeSearch
 {
     public IReadOnlyList<SearchHit> Search(string inquiry) => SqliteKnowledgePackage.SearchEvidence(packagePath, inquiry);
+    public CompositionEvidence GetArticle(string path) => SqliteKnowledgePackage.ReadArticleBody(packagePath, path);
 }

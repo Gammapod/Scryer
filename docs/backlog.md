@@ -29,8 +29,13 @@ state names, command grammar or transitions as implemented or settled.
 - Evaluate search and response behavior separately: use representative inquiries
   and observable traces, and distinguish no result, weak results and provider
   failure. Do not treat mock checks as proof of relevance or grounding.
-- Maintain the current shallow/deep distinction: retrieval count does not select
-  depth. Depth inference and search-term extraction remain Later experiments.
+- Evaluate the new automatic depth and full-article selection on representative
+  inquiries. This explicitly overrides the draft's match-count-independent
+  depth policy; do not treat the experimental rule as verified model quality.
+- Review the experimental compiled topic graph and its unresolved-link warnings
+  against the vault before designing bounded model-requested link following.
+- Review full-article evidence size, author-facing content and disclosure risks
+  before broader use; no publication or eligibility policy is implemented.
 
 ## Next
 

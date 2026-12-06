@@ -75,6 +75,149 @@ try
         "example corpus compiles with aliases and authored links");
 }
 finally { Directory.Delete(exampleDir, true); }
+InquirySection DepthSection(string path, string? salience, bool invalid = false) => new(path, "heading", 1, salience, invalid);
+var repeatedProposal = DepthExperiment.Evaluate([DepthSection("one", "low"), DepthSection("two", "high"), DepthSection("one", "low")]);
+Check(repeatedProposal.Profile == "deep" && repeatedProposal.Evidence.SequenceEqual([new("one", null), new("two", "heading")]),
+    "depth experiment proposes full article for repeated sections and retains other section");
+Check(DepthExperiment.Evaluate([DepthSection("a", "high"), DepthSection("b", "HIGH")]).Profile == "deep" &&
+    DepthExperiment.Evaluate([DepthSection("a", "high")]).Profile == "deep",
+    "depth experiment proposes deep for one or more unique high sections");
+Check(DepthExperiment.Evaluate([DepthSection("a", "low"), DepthSection("b", "low"), DepthSection("c", "low")]).Profile == "shallow",
+    "depth experiment proposes shallow for three low sections");
+Check(DepthExperiment.Evaluate([DepthSection("a", "high"), DepthSection("b", "low"), DepthSection("c", "high")]).Profile == "shallow",
+    "depth experiment falls back for high low mixture");
+Check(new[] { (string?)null, "mixed", "unknown" }.All(value =>
+        DepthExperiment.Evaluate([DepthSection("a", "high"), DepthSection("b", "high"), DepthSection("c", value)]).Profile == "shallow") &&
+    DepthExperiment.Evaluate([DepthSection("a", "high"), DepthSection("b", "high"), DepthSection("c", "high", true)]).Profile == "shallow",
+    "depth experiment falls back for invalid or unrecognized salience");
+Check(DepthExperiment.Evaluate([]) is { Profile: "none", Evidence.Count: 0 },
+    "depth experiment does not compose on no match");
+var graphDir = Path.Combine(Path.GetTempPath(), $"scryer-graph-{Guid.NewGuid():N}");
+Directory.CreateDirectory(graphDir);
+try
+{
+    Directory.CreateDirectory(Path.Combine(graphDir, "a"));
+    Directory.CreateDirectory(Path.Combine(graphDir, "b"));
+    File.WriteAllText(Path.Combine(graphDir, "Start.md"),
+        "# Intro\n[[a/Shared|display]] [[Unique#Details]] [[Nickname]] [[Missing]] [[Shared]] [[Unique#Absent]] [[#Intro]]");
+    File.WriteAllText(Path.Combine(graphDir, "Unique.md"), "---\nid: duplicate\naliases: [Nickname]\nsalience: high\n---\n# Details\nSome text.");
+    File.WriteAllText(Path.Combine(graphDir, "a", "Shared.md"), "---\nid: duplicate\nsalience: experimental\n---\n# One\nText.");
+    File.WriteAllText(Path.Combine(graphDir, "b", "Shared.md"), "---\nsalience: [high, low]\n---\n# Two\nText.");
+    var graphCorpus = VaultCompiler.Compile(graphDir);
+    Check(graphCorpus.Links!.Count == 4 && graphCorpus.Links.Any(l => l.AuthoredLink == "[[a/Shared|display]]" && l.TargetPath == "a/Shared.md") &&
+        graphCorpus.Links.Any(l => l.AuthoredLink == "[[Unique#Details]]" && l.TargetSectionIndex is not null) &&
+        graphCorpus.Links.Any(l => l.AuthoredLink == "[[Nickname]]" && l.TargetPath == "Unique.md") &&
+        graphCorpus.Links.Any(l => l.AuthoredLink == "[[#Intro]]" && l.TargetPath == "Start.md"),
+        "graph resolves paths aliases headings and same-note links");
+    Check(graphCorpus.Warnings.Any(w => w.Contains("unresolved link [[Missing]]")) &&
+        graphCorpus.Warnings.Any(w => w.Contains("ambiguous link [[Shared]]")) &&
+        graphCorpus.Warnings.Any(w => w.Contains("unresolved link heading [[Unique#Absent]]")),
+        "graph reports unresolved and ambiguous links");
+    var graphPackage = Path.Combine(graphDir, "graph.sqlite");
+    SqliteKnowledgePackage.Create(graphPackage, graphCorpus);
+    var graph = SqliteKnowledgePackage.ReadGraph(graphPackage);
+    Check(graph.Topics.Count == 4 && graph.Edges.Count == 4 &&
+        graph.Edges.Any(e => e.SourcePath == "Start.md" && e.SourceHeading == "Intro" &&
+            e.TargetPath == "Unique.md" && e.TargetHeading == "Details"),
+        "SQLite graph preserves directed links and heading targets");
+    var graphCli = CliProcess.Run("--inspect-links", graphPackage);
+    Check(graphCli.ExitCode == 0 && graphCli.Output.Contains("4 topics, 4 directed links, 2 weakly connected components") &&
+        graphCli.Output.Contains("[[a/Shared|display]] -> a/Shared.md"),
+        "graph inspection reports connectivity and links");
+    var inquiry = SqliteKnowledgePackage.InspectInquiry(graphPackage, "Unique");
+    var unique = inquiry.Single(a => a.Path == "Unique.md");
+    Check(unique.Salience == "high" && unique.Incoming == 1 && unique.Outgoing == 0 &&
+        unique.Heading == "Details" && unique.Score > 0,
+        "inquiry report combines best matching section with distinct topic links and salience");
+    var shared = SqliteKnowledgePackage.InspectInquiry(graphPackage, "Shared");
+    Check(shared.Any(a => a.Path == "a/Shared.md" && a.Salience == "experimental") &&
+        shared.Any(a => a.Path == "b/Shared.md" && a.InvalidSalience) &&
+        graphCorpus.Warnings.Any(w => w.Contains("non-scalar salience")),
+        "inquiry report preserves unfamiliar salience and marks invalid metadata");
+    var reportCli = CliProcess.Run("--inspect-inquiry", graphPackage, "Unique");
+    Check(reportCli.ExitCode == 0 && reportCli.Output.Contains("salience: \"high\"") &&
+        reportCli.Output.Contains("incoming topics: 1") && reportCli.Output.Contains("EXPERIMENTAL DEPTH PROPOSAL:") &&
+        reportCli.Output.Contains("1. ") && !reportCli.Output.Contains("Some text.") &&
+        !reportCli.Output.Contains("SCRY >"), "inquiry report runs offline without source text");
+    var noInquiry = CliProcess.Run("--inspect-inquiry", graphPackage, "zzzxxyynonexistent");
+    Check(noInquiry.ExitCode == 0 && noInquiry.Output.Contains("No matching articles"),
+        "inquiry report distinguishes no matches");
+    var badInquiry = CliProcess.Run("--inspect-inquiry", Path.Combine(graphDir, "missing.sqlite"), "Unique");
+    Check(badInquiry.ExitCode != 0 && badInquiry.Error.Contains("Rebuild"),
+        "inquiry report rejects unavailable package");
+    var sectionPackage = Path.Combine(graphDir, "sections.sqlite");
+    var sectionCorpus = new VaultCompilation(
+        [new("one.md", "one", "", "high")],
+        [new("one", "One", "A", "quasar alpha", "one.md", [], []),
+         new("one", "One", "B", "quasar beta", "one.md", [], []),
+         new("one", "One", "C", "quasar gamma", "one.md", [], [])], []);
+    SqliteKnowledgePackage.Create(sectionPackage, sectionCorpus);
+    var sectionHits = SqliteKnowledgePackage.SearchEvidence(sectionPackage, "quasar");
+    SqliteKnowledgePackage.InspectInquiry(sectionPackage, "quasar", out var reportSections);
+    Check(reportSections.Count == 3 && reportSections.Select(s => (s.Path, s.Heading))
+        .SequenceEqual(sectionHits.Take(3).Select(h => (h.Section.Path, h.Section.Heading))) &&
+        DepthExperiment.Evaluate(reportSections) is { Profile: "deep", Evidence.Count: 1 } &&
+        DepthExperiment.Evaluate(reportSections).Evidence[0].Heading is null,
+        "depth report uses exact top three search sections before grouping articles");
+    var repeatedCli = CliProcess.Run("--inspect-inquiry", sectionPackage, "quasar");
+    Check(repeatedCli.Output.Contains("WOULD SEND article body (without frontmatter): one.md") &&
+        repeatedCli.Output.Contains("Explicit overrides") && !repeatedCli.Output.Contains("quasar alpha"),
+        "depth report identifies proposed full article without revealing its contents");
+}
+finally { Directory.Delete(graphDir, true); }
+var autoDir = Path.Combine(Path.GetTempPath(), $"scryer-auto-{Guid.NewGuid():N}");
+Directory.CreateDirectory(autoDir);
+try
+{
+    File.WriteAllText(Path.Combine(autoDir, "Repeat.md"), "---\nid: repeat\nsalience: low\nsecret: hidden-frontmatter\n---\n# First\nquasar nebula.\n# Second\nquasar comet.\n# Extra\nUnmatched article body.");
+    File.WriteAllText(Path.Combine(autoDir, "Other.md"), "---\nid: other\nsalience: low\n---\n# Third\nquasar planet.");
+    File.WriteAllText(Path.Combine(autoDir, "High.md"), "---\nid: high\nsalience: high\n---\n# Specific\nxylophonic solitary evidence.");
+    File.WriteAllText(Path.Combine(autoDir, "Low.md"), "---\nid: low\nsalience: low\n---\n# Specific\nzephyronic solitary evidence.");
+    var autoPackage = Path.Combine(autoDir, "auto.sqlite");
+    SqliteKnowledgePackage.Create(autoPackage, VaultCompiler.Compile(autoDir));
+    var autoComposer = new RecordingComposer();
+    var autoLookup = new ScryLookup(new SqliteKnowledgeSearch(autoPackage), autoComposer);
+    autoLookup.Lookup("quasar", false);
+    Check(autoComposer.Deep && autoComposer.Evidence.Count == 2 &&
+        autoComposer.Evidence.Any(e => e.Title == "Repeat" && e.Text.Contains("Unmatched article body.") &&
+            !e.Text.Contains("hidden-frontmatter")) &&
+        autoComposer.Evidence.Any(e => e.Title == "Other" && e.Text.Contains("quasar planet")),
+        "AUTO-01 repeated article sends body without frontmatter and retains other section");
+    autoLookup.Lookup("xylophonic", false);
+    Check(autoComposer.Deep && autoComposer.Evidence.Count == 1 && autoComposer.Evidence[0].Heading == "Specific",
+        "AUTO-02 single high salience selects deep section");
+    autoLookup.Lookup("zephyronic", false);
+    Check(!autoComposer.Deep, "AUTO-03 low salience selects shallow");
+    autoLookup.Lookup("zephyronic", true);
+    Check(autoComposer.Deep, "AUTO-03 explicit deep remains an override");
+    autoComposer.Reply = "# First\nquasar nebula.\n";
+    Check(autoLookup.Lookup("quasar", false).Contains("could not produce"),
+        "AUTO-05 full-article scry rejects complete selected section reproduction");
+    autoComposer.Reply = "A concise answer.";
+    var hugeDir = Path.Combine(autoDir, "huge");
+    Directory.CreateDirectory(hugeDir);
+    File.WriteAllText(Path.Combine(hugeDir, "Huge.md"), "# First\noversizeword\n# Second\noversizeword\n# Third\n" + new string('X', 30000));
+    var hugePackage = Path.Combine(autoDir, "huge.sqlite");
+    SqliteKnowledgePackage.Create(hugePackage, VaultCompiler.Compile(hugeDir));
+    autoComposer.Calls = 0;
+    var hugeOutput = new StringWriter();
+    var hugeShell = new Shell(hugeOutput, parser, new ScryLookup(new SqliteKnowledgeSearch(hugePackage), autoComposer));
+    hugeShell.Execute("scry oversizeword");
+    hugeShell.Execute("help");
+    Check(autoComposer.Calls == 0 && hugeOutput.ToString().Contains("too large") && hugeOutput.ToString().Contains("> help"),
+        "AUTO-04 oversized article skips provider and returns shell control");
+    var malformedDir = Path.Combine(autoDir, "malformed");
+    Directory.CreateDirectory(malformedDir);
+    File.WriteAllText(Path.Combine(malformedDir, "Malformed.md"), "---\nsalience: high\nsecret: hidden\n# First\nunclosedquery\n# Second\nunclosedquery");
+    var malformedPackage = Path.Combine(autoDir, "malformed.sqlite");
+    SqliteKnowledgePackage.Create(malformedPackage, VaultCompiler.Compile(malformedDir));
+    var malformedShell = new Shell(hugeOutput, parser, new ScryLookup(new SqliteKnowledgeSearch(malformedPackage), autoComposer));
+    autoComposer.Calls = 0;
+    malformedShell.Execute("scry unclosedquery");
+    Check(autoComposer.Calls == 0 && hugeOutput.ToString().Contains("unterminated frontmatter"),
+        "AUTO-06 unterminated frontmatter is not sent as full article evidence");
+}
+finally { Directory.Delete(autoDir, true); }
 var cliTestDir = Path.Combine(Path.GetTempPath(), $"scryer-cli-{Guid.NewGuid():N}");
 Directory.CreateDirectory(cliTestDir);
 try

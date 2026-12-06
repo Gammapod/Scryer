@@ -38,12 +38,13 @@ dispatcher`; `indeterminate input returns control`. The allowlist rejection
 itself has **no dedicated direct test**.
 
 ### CMD-03 — Scry dispatch validates inquiry and explicit profile (SW-01)
-`scry` requires an inquiry; `--deep` selects deep treatment. Profile choice is
-independent of search-result count.
+`scry` requires an inquiry; `--deep` overrides automatic selection to deep.
+Automatic selection follows AUTO-01/02 below; this intentionally supersedes
+the draft's match-count-independent profile policy.
 
 **Tests:** `lookup receives validated inquiry`; `SW-01 direct and deep command
-profiles`; `invalid explicit option is not reinterpreted`; `SW-01 profile is
-independent of matches`. Missing-inquiry handling has **no dedicated test**.
+profiles`; `invalid explicit option is not reinterpreted`; `AUTO-03 explicit
+deep remains an override`. Missing-inquiry handling has **no dedicated test**.
 
 ### CMD-04 — Speculation is labeled and uses recent exchanges
 The experimental command defaults to the `Uncorroborated speculation:` label,
@@ -79,7 +80,8 @@ Vault metadata warnings do not currently block package creation.
 
 ### SW-03 — Composition context is bounded
 Composition receives the inquiry, profile and at most three projected evidence
-items; parser exchanges and session history are not automatically included.
+items, including potentially a full article body of at most 24,000 UTF-16
+characters; parser exchanges and session history are not automatically included.
 
 **Tests:** `F-04 K-05 K-13: shallow composition receives bounded selected
 evidence`; `SW-07 SQLite scry composes from ranked bounded package evidence`;
@@ -112,8 +114,9 @@ not establish semantic grounding, prevent paraphrased leakage, or prove every
 error path safe.
 
 ### SW-07 — SQLite retrieval is used by interactive scry
-The application ranks package sections and supplies at most three to
-composition. No-match does not invoke the composer.
+The application ranks package sections and supplies at most three projected
+items, potentially including an article body, to composition. No-match does not
+invoke the composer.
 
 **Tests:** `SW-07 SQLite scry composes from ranked bounded package evidence`;
 `SW-07 SQLite no-match skips composition`.
@@ -130,6 +133,22 @@ assembly selects the storage adapter.
 
 **Test:** `SW-09 workflow consumes knowledge search through an
 implementation-independent contract`.
+
+### AUTO-01 — Automatic depth and article selection
+Two or more of the top three sections from one path select deep and replace
+those sections with the complete article body without frontmatter; an unrelated
+selected section remains. Otherwise nonempty all-high selection selects deep;
+other salience combinations select shallow. Explicit deep overrides the profile.
+An oversized article or unterminated frontmatter fails before composition.
+This does not guarantee grounding, disclosure control or editorial quality.
+
+**Tests:** `AUTO-01 repeated article sends body without frontmatter and retains
+other section`; `AUTO-02 single high salience selects deep section`; `AUTO-03
+low salience selects shallow`; `AUTO-03 explicit deep remains an override`;
+`AUTO-04 oversized article skips provider and returns shell control`; `AUTO-05
+full-article scry rejects complete selected section reproduction`. Unterminated
+frontmatter: `AUTO-06 unterminated frontmatter is not sent as full article
+evidence`. Live quality remains unverified.
 
 ### EVID-01 — Model-facing evidence must be narrowly projected
 The workflow projects search candidates into `CompositionEvidence` before
@@ -162,7 +181,46 @@ and does not treat fenced-code headings as section headings.
 
 **Tests:** `vault compiler retains aliases and authored links`; `vault compiler
 preserves preambles and ignores headings in fenced code`; `example corpus
-compiles with aliases and authored links`. Links are not resolved.
+compiles with aliases and authored links`.
+
+### KB-06 — Experimental authored-link graph
+The compiler resolves uniquely matched wiki links to document paths and,
+when specified and unique, headings. Ambiguous or unresolved links produce
+warnings and no edge. The v3/v4 package stores directed edges with source section
+and authored link; development inspection reads the graph and reports weak
+connectivity. Paths distinguish documents even when authored IDs collide.
+The regex extractor is not a complete Obsidian parser and may include code or
+embeds; resolution and access eligibility are not guaranteed.
+
+**Tests:** `graph resolves paths aliases headings and same-note links`; `graph
+reports unresolved and ambiguous links`; `SQLite graph preserves directed links
+and heading targets`; `graph inspection reports connectivity and links`.
+
+### KB-07 — Offline inquiry signal report
+Compilation preserves scalar salience as authored; missing and non-scalar values
+remain distinct, with a warning for invalid values. The v4 package report groups
+the existing bounded section search by source path and shows each article's
+best score, salience and distinct incoming/outgoing linked-document counts,
+excluding self-links. It is diagnostic only and does not select depth.
+The report also proposes a profile and evidence using the actual first three
+ranked sections. Repeated article paths propose deep and a full article body;
+otherwise a nonempty all-high selection proposes deep and other selections
+propose shallow. No matches propose no composition. The report itself does not
+compose or account for explicit overrides and article-size failures.
+
+**Tests:** `inquiry report combines best matching section with distinct topic
+links and salience`; `inquiry report preserves unfamiliar salience and marks
+invalid metadata`; `inquiry report runs offline without source text`; `inquiry
+report distinguishes no matches`; `inquiry report rejects unavailable package`;
+`depth experiment proposes full article for repeated sections and retains other section`;
+`depth experiment proposes deep for one or more unique high sections`;
+`depth experiment proposes shallow for three low sections`; `depth experiment
+falls back for high low mixture`; `depth experiment falls back for invalid or
+unrecognized salience`; `depth experiment does not compose on no match`;
+`depth report uses exact top three search sections before grouping articles`;
+`depth report identifies proposed full article without revealing its contents`.
+Relevance, completeness of graph connectivity and usefulness for depth
+selection are not established.
 
 ### KB-03 — Package construction does not overwrite existing files
 A package is created at a new destination; attempting to recreate it does not
