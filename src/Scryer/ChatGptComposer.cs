@@ -19,11 +19,10 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
         try
         {
-            var promptDir = Path.Combine(AppContext.BaseDirectory, "prompts");
             var instructions = history is null
-                ? await File.ReadAllTextAsync(Path.Combine(promptDir, "contract.md")) + "\n\n" +
-                    await File.ReadAllTextAsync(Path.Combine(promptDir, ScryWorkflow.PromptName(deep) + ".md"))
-                : await File.ReadAllTextAsync(Path.Combine(promptDir, "speculate.md"));
+                ? PromptFiles.Read("contract.md") + "\n\n" +
+                    PromptFiles.Read(ScryWorkflow.PromptName(deep) + ".md")
+                : PromptFiles.Read("speculate.md");
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, deep, evidence, history, startLabel),

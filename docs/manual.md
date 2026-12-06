@@ -24,6 +24,8 @@ By default, startup compiles every `.md` file under `Contents` into a
 temporary SQLite package. Warnings do not block compilation; the temporary
 package is removed on normal exit, but may remain after forced termination.
 Non-Markdown files and filesystem reparse points are ignored.
+Packaged feedback builds instead use their embedded package by default; see
+the [feedback build guide](feedback-build.md).
 
 Options:
 
@@ -203,9 +205,6 @@ Those diagnostics do not enable raw ChatGPT response logging.
 dotnet run --project tests/Scryer.Tests
 ```
 
-The tests are offline; they do not prove live-model quality. A single-file
-publish target has not yet been verified. For example, to publish for Windows x64:
-
-```powershell
-dotnet publish src/Scryer -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
-```
+The tests are offline; they do not prove live-model quality. See the
+[feedback build guide](feedback-build.md) for the single-file packaging
+prototype and its verification limits.

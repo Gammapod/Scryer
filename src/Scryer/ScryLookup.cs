@@ -61,11 +61,10 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         string instructions;
         try
         {
-            var promptDir = Path.Combine(AppContext.BaseDirectory, "prompts");
             instructions = history is null
-                ? File.ReadAllText(Path.Combine(promptDir, "contract.md")) + "\n\n" +
-                    File.ReadAllText(Path.Combine(promptDir, ScryWorkflow.PromptName(deep) + ".md"))
-                : File.ReadAllText(Path.Combine(promptDir, "speculate.md"));
+                ? PromptFiles.Read("contract.md") + "\n\n" +
+                    PromptFiles.Read(ScryWorkflow.PromptName(deep) + ".md")
+                : PromptFiles.Read("speculate.md");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

@@ -8,7 +8,7 @@ See the [provider setup guide](docs/provider-setup.md) for OpenRouter, ChatGPT
 and Ollama configuration, and the [command and workflow manual](docs/manual.md)
 for commands, options and current behavior. See also
 [contents and search](docs/contents.md), the [invariants and test trace](docs/invariants.md),
-and the [backlog](docs/backlog.md).
+the [backlog](docs/backlog.md), and the [feedback build guide](docs/feedback-build.md).
 
 ## Quick start
 

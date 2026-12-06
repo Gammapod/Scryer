@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Content Include="prompts/*.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="prompts/*.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(BundledKnowledgePath)' == ''" />
+    <EmbeddedResource Include="prompts/*.md" LogicalName="Scryer.Prompts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(BundledKnowledgePath)" LogicalName="Scryer.BundledKnowledge.sqlite" Condition="'$(BundledKnowledgePath)' != ''" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Markdig" Version="1.6.0" />

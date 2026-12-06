@@ -270,7 +270,7 @@ try
     Check(interactiveCli.ExitCode == 0 && interactiveCli.Output.Contains("Compiled 1 Markdown files") &&
         interactiveCli.Output.Contains("SCRY >"),
         "CLI-05 interactive options still start the shell with a compiled vault");
-    var localCli = CliProcess.Run("--vault", cliVault, "--ollama-decision", "tev1:0.8b");
+    var localCli = CliProcess.Run("--vault", cliVault, "--ollama-decision", "tev1:0.8b", "--openrouter-model", "openrouter/free");
     Check(localCli.ExitCode == 0 && localCli.Output.Contains("Intent parser: local Ollama (tev1:0.8b)") &&
         localCli.Output.Contains("scry composition still uses OpenRouter"),
         "CLI-07 Ollama selection is explicit and independent of composition");

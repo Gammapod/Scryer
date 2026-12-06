@@ -138,10 +138,15 @@ try
     TextWriter output = sessionOutput ?? terminal;
     if (packagePath is null)
     {
-        package = KnowledgePackageLease.Compile(vaultPath);
-        output.WriteLine($"Compiled {package.DocumentCount} Markdown files ({package.SectionCount} sections, {package.WarningCount} warnings).");
-        if (package.WarningCount > 0)
-            output.WriteLine("Use --compile-vault to inspect warnings.");
+        package = vaultSelected ? null : KnowledgePackageLease.UseBundled();
+        if (package is null)
+        {
+            package = KnowledgePackageLease.Compile(vaultPath);
+            output.WriteLine($"Compiled {package.DocumentCount} Markdown files ({package.SectionCount} sections, {package.WarningCount} warnings).");
+            if (package.WarningCount > 0)
+                output.WriteLine("Use --compile-vault to inspect warnings.");
+        }
+        else output.WriteLine("Using bundled knowledge package.");
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
     output.WriteLine("SCRYER ONLINE — SQLite prototype");
@@ -203,10 +208,14 @@ try
     if (openRouterModel is not null)
         output.WriteLine($"OpenRouter composition: {openRouterModel}" +
             (allowPaid ? " (paid calls explicitly enabled; verify pricing and account limits)." : " (free model selected)."));
-    if (selection.Provider == "chatgpt" && selection.ChatGptModel is not null && chatStore is not null)
+    if (selection.Provider == "chatgpt" && selection.ChatGptModel is not null)
     {
-        output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (uses your ChatGPT plan; selected excerpts or article bodies are sent to OpenAI).");
-        selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, selection.ChatGptModel);
+        if (chatStore is not null)
+        {
+            output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (uses your ChatGPT plan; selected excerpts or article bodies are sent to OpenAI).");
+            selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, selection.ChatGptModel);
+        }
+        else output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (currently unavailable on this platform).");
     }
     var search = new SqliteKnowledgeSearch(package.Path);
     string ManageProvider(string action, string provider, bool forget)

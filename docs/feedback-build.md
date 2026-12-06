@@ -1,0 +1,38 @@
+# Feedback build prototype
+
+The build script compiles every Markdown file in the supplied vault and embeds
+the resulting SQLite package and prompts in a self-contained executable. The
+package contains complete notes, including frontmatter and author-facing content.
+Anyone receiving the executable can extract it; it is not encrypted.
+
+Requires the SDK version in `global.json` and PowerShell (PowerShell 7 on macOS).
+From the repository root:
+
+```powershell
+./scripts/build-feedback.ps1 -Runtime win-x64
+./scripts/smoke-feedback.ps1 -Executable artifacts/win-x64/Scryer.exe
+```
+
+Use `osx-x64` for Intel Mac or `osx-arm64` for Apple Silicon. The Mac executable
+is named `Scryer`; run the smoke test on a machine matching its target. Builds
+default to the local `Contents` directory; `-Vault <path>` chooses another
+vault and `-Output <new-directory>` chooses the output location. The script
+refuses to overwrite an existing output directory. The compiler prints included
+paths and warnings; review those logs before sharing.
+
+At runtime the package is extracted to a temporary file and removed on normal
+exit. Temporary files may remain after forced termination. `--vault` or
+`--knowledge` overrides the bundled package. Native .NET components can also
+be extracted to disk. This is a packaging prototype, not an encrypted archive.
+
+The GitHub Actions workflow deliberately uses `tests/fixtures/example`, **not
+the private local vault**, and its artifacts contain only that example corpus.
+The private contents are ignored by Git and are not available to hosted
+runners. The workflow builds and smoke-tests each target on its matching OS
+architecture; it does not make live provider calls. CI artifacts are
+downloadable archives, not signed or notarized releases.
+
+Before distributing a real feedback build, arrange an authorized build path for
+the full vault, review bundled dependency/license notices, test on clean
+machines, and resolve macOS credential storage and signing/notarization. Guided
+provider sign-in currently supports Windows only.
