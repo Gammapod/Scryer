@@ -46,6 +46,7 @@ public sealed class ScryLookup : IEvidenceLookup
 
 public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer
 {
+    public string? ApiKey { get; set; } = apiKey;
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
         => Send(inquiry, deep, evidence, null, null);
 
@@ -54,8 +55,9 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
 
     private string Send(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history, string? startLabel)
     {
+        var apiKey = ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
-            throw new ScryException("Set OPENROUTER_API_KEY to enable scry composition.");
+            throw new ScryException("Connect OpenRouter with connect openrouter or set OPENROUTER_API_KEY to enable scry composition.");
         string instructions;
         try
         {

@@ -17,14 +17,32 @@ not an access-control mechanism; review sensitive material before use.
 
 ## OpenRouter
 
-Set `OPENROUTER_API_KEY` before starting Scryer. In PowerShell:
+On Windows, if no key is configured, an interactive launch offers to open
+OpenRouter in your browser. Sign in and authorize Scryer, and review the key's
+credit limit. Scryer saves the key encrypted for the current Windows user under
+`%LOCALAPPDATA%\Scryer`. To start the flow separately:
+
+```powershell
+dotnet run --project src/Scryer -- --openrouter-login
+```
+
+In an interactive session, `disconnect openrouter` stops using OpenRouter but
+retains its saved key; `connect openrouter` reuses it. To remove the local key,
+use `disconnect openrouter --forget`. This does **not** revoke the key:
+revoke it separately in OpenRouter's key settings. Other already-running Scryer
+sessions may retain their loaded key until they exit. To use a different key,
+forget the old one, then run `connect openrouter`. A failed connection does not
+restore the removed key. Guided sign-in on macOS and Linux is not implemented yet. Alternatively,
+set `OPENROUTER_API_KEY` before starting Scryer. In PowerShell:
 
 ```powershell
 $env:OPENROUTER_API_KEY = "your-key"
 ```
 
-Do not commit the key. Scryer reads it from the environment and does not save
-it. Help and other deterministic commands remain available without it.
+Do not commit the key. The environment variable takes precedence over the saved
+key and is not itself saved. Disconnecting does not remove the environment
+variable; it is used again if OpenRouter is selected. Help and other deterministic commands remain
+available without a key.
 `openrouter/free` is the default composer; free models may be unavailable,
 rate-limited, or vary in quality, and there is no automatic paid fallback.
 
@@ -41,6 +59,12 @@ enable them for ordinary users. Scryer does not intentionally log the API key
 or request body. Disable with `Remove-Item Env:SCRYER_DIAGNOSTICS`.
 
 ## Experimental ChatGPT plan sign-in
+
+On Windows, `connect chatgpt` selects ChatGPT, signs in if necessary, and asks
+for a model when needed. `disconnect chatgpt` stops using it but retains the
+login; `disconnect chatgpt --forget` attempts remote revocation and retains
+credentials if revocation cannot be confirmed. Disconnecting the active
+provider does not automatically select another. The commands are experimental.
 
 On Windows, from the repository root, attempt first-time sign-in with:
 

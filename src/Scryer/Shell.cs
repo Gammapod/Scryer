@@ -41,7 +41,8 @@ public sealed class StubLookup : ILookup
         "[Placeholder only: no canon has been retrieved or generated.]";
 }
 
-public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup lookup, ISpeculation? speculation = null)
+public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup lookup, ISpeculation? speculation = null,
+    Func<string, string, bool, string>? providerConnection = null)
 {
     private readonly List<SessionExchange> history = [];
     private readonly List<IReadOnlyList<CompositionEvidence>> historyEvidence = [];
@@ -53,7 +54,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         var split = input.IndexOf(' ');
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
-        if (name is "help" or "scry" or "speculate" or "exit")
+        if (name is "help" or "scry" or "speculate" or "exit" or "connect" or "disconnect")
             return Run(new(name, args), 0);
 
         if (parser is null)
@@ -97,7 +98,17 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], exit");
+                output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                break;
+            case "connect":
+            case "disconnect":
+                var connectionArgs = argument.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (connectionArgs.Length is < 1 or > 2 ||
+                    connectionArgs[0] is not ("openrouter" or "chatgpt") ||
+                    (connectionArgs.Length == 2 && (request.Name != "disconnect" || connectionArgs[1] != "--forget")))
+                    output.WriteLine($"Usage: {request.Name} <openrouter|chatgpt>" + (request.Name == "disconnect" ? " [--forget]" : ""));
+                else
+                    output.WriteLine(providerConnection?.Invoke(request.Name, connectionArgs[0], connectionArgs.Length == 2) ?? "Provider connection management is unavailable.");
                 break;
             case "scry":
                 if (!literalInquiry && argument == "--help")

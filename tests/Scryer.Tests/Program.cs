@@ -1089,7 +1089,93 @@ Check(oversizedStreamRejected, "GPT-03 streamed events are bounded");
 new Shell(modelTrace, new ModelReportingParser(), new StubLookup()).Execute("anything");
 Check(modelTrace.ToString().Contains("[model: test/adapter]"),
     "A-07 parser model trace works through an adapter-independent contract");
+var routerAttempt = new OpenRouterLoginAttempt(1475);
+var routerAttempt2 = new OpenRouterLoginAttempt(1475);
+Check(routerAttempt.State != routerAttempt2.State && routerAttempt.Verifier != routerAttempt2.Verifier &&
+    routerAttempt.AuthorizationUri.Host == "openrouter.ai" &&
+    !routerAttempt.AuthorizationUri.AbsoluteUri.Contains(routerAttempt.Verifier),
+    "OpenRouter login uses fresh state and private PKCE verifier");
+Check(routerAttempt.ValidateCallback($"?state={routerAttempt.State}&code=example") == "example",
+    "OpenRouter login accepts matching callback");
+var routerCallbackRejected = false;
+try { routerAttempt.ValidateCallback("?state=wrong&code=example"); }
+catch (InvalidOperationException) { routerCallbackRejected = true; }
+Check(routerCallbackRejected, "OpenRouter login rejects mismatched callback");
+var routerHandler = new OpenRouterExchangeHandler();
+var routerKey = OpenRouterLogin.ExchangeAsync(new HttpClient(routerHandler), routerAttempt, "example",
+    CancellationToken.None).GetAwaiter().GetResult();
+Check(routerKey == "test-secret-key" && routerHandler.Body.Contains(routerAttempt.Verifier) &&
+    routerHandler.Uri == "https://openrouter.ai/api/v1/auth/keys",
+    "OpenRouter login exchanges callback with PKCE");
+var connectionOutput = new StringWriter();
+var connectionCalls = new List<string>();
+var connectionShell = new Shell(connectionOutput, new RecordingParser(), new StubLookup(), providerConnection: (action, provider, forget) =>
+{
+    connectionCalls.Add($"{action}:{provider}:{forget}");
+    return "Connection updated.";
+});
+connectionShell.Execute("disconnect --bad");
+Check(connectionCalls.Count == 0 && connectionOutput.ToString().Contains("Usage: disconnect"),
+    "provider connection rejects invalid options without dispatch");
+connectionShell.Execute("disconnect openrouter --forget");
+connectionShell.Execute("connect chatgpt");
+Check(connectionCalls.SequenceEqual(["disconnect:openrouter:True", "connect:chatgpt:False"]) &&
+    connectionOutput.ToString().Contains("Connection updated."),
+    "provider connection commands dispatch explicitly");
+var mutableComposer = new OpenRouterComposer("previous-key", new HttpClient(new FakeHandler()));
+mutableComposer.ApiKey = null;
+var disconnectedRejected = false;
+try { mutableComposer.Compose("question", false, []); }
+catch (ScryException e) { disconnectedRejected = e.Message.Contains("connect openrouter"); }
+Check(disconnectedRejected, "disconnected composer requires reconnection before a request");
+var selected = new SelectedComposer();
+var noProviderRejected = false;
+try { selected.Compose("question", false, []); }
+catch (ScryException e) { noProviderRejected = e.Message.Contains("No provider connected"); }
+Check(noProviderRejected, "disconnected selection does not silently fall back");
+var selectionDir = Path.Combine(Path.GetTempPath(), $"scryer-selection-{Guid.NewGuid():N}");
+try
+{
+    var selections = new ProviderSelectionStore(selectionDir);
+    Check(selections.Load().Provider == "openrouter", "provider selection defaults to OpenRouter");
+    selections.Save(new(null, "model-a"));
+    Check(selections.Load() == new ProviderSelection(null, "model-a"), "disconnected provider selection persists");
+    selections.Save(new("chatgpt", "model-a"));
+    Check(selections.Load() == new ProviderSelection("chatgpt", "model-a"), "selected provider and model persist");
+}
+finally { if (Directory.Exists(selectionDir)) Directory.Delete(selectionDir, true); }
+if (OperatingSystem.IsWindows())
+{
+    var routerDir = Path.Combine(Path.GetTempPath(), $"scryer-router-{Guid.NewGuid():N}");
+    try
+    {
+        var routerStore = new OpenRouterWindowsKeyStore(routerDir);
+        routerStore.SaveNew(routerKey);
+        var duplicateRejected = false;
+        try { routerStore.SaveNew("replacement"); } catch (IOException) { duplicateRejected = true; }
+        Check(routerStore.Load() == routerKey && duplicateRejected &&
+            !System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(routerDir, "openrouter-key.bin"))).Contains(routerKey),
+            "OpenRouter key is encrypted and existing key is not replaced");
+        Check(routerStore.Delete() && !routerStore.HasKey && !routerStore.Delete(),
+            "OpenRouter disconnect removes saved key and handles absence");
+    }
+    finally { if (Directory.Exists(routerDir)) Directory.Delete(routerDir, true); }
+}
 Console.WriteLine($"{checks} checks passed.");
+
+sealed class OpenRouterExchangeHandler : HttpMessageHandler
+{
+    public string Body { get; private set; } = "";
+    public string Uri { get; private set; } = "";
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Uri = request.RequestUri!.AbsoluteUri;
+        Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) {
+            Content = new StringContent("""{"key":"test-secret-key"}""")
+        };
+    }
+}
 
 static class CliProcess
 {

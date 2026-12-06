@@ -1,0 +1,48 @@
+using System.Text.Json;
+
+namespace Scryer;
+
+public sealed record ProviderSelection(string? Provider, string? ChatGptModel);
+
+// A missing file means the legacy OpenRouter default. A persisted null provider
+// explicitly means disconnected, and must not fall back on restart.
+public sealed class ProviderSelectionStore(string directory)
+{
+    private string PathName => Path.Combine(directory, "provider-selection.json");
+
+    public ProviderSelection Load()
+    {
+        if (!File.Exists(PathName)) return new("openrouter", null);
+        var selection = JsonSerializer.Deserialize<ProviderSelection>(File.ReadAllText(PathName))
+            ?? throw new InvalidOperationException("Provider selection is invalid.");
+        if (selection.Provider is not (null or "openrouter" or "chatgpt") ||
+            (selection.Provider == "chatgpt" && string.IsNullOrWhiteSpace(selection.ChatGptModel)))
+            throw new InvalidOperationException("Provider selection is invalid.");
+        return selection;
+    }
+
+    public void Save(ProviderSelection selection)
+    {
+        Directory.CreateDirectory(directory);
+        var temporary = Path.Combine(directory, $"provider-{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(selection));
+            File.Move(temporary, PathName, overwrite: true);
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+}
+
+public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer
+{
+    public IEntryComposer? Current { get; set; }
+
+    public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence) =>
+        (Current ?? throw new ScryException("No provider connected. Use connect openrouter or connect chatgpt."))
+        .Compose(inquiry, deep, evidence);
+
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
+        (Current as ISpeculationComposer ?? throw new ScryException("No provider connected. Use connect openrouter or connect chatgpt."))
+        .Speculate(query, history, evidence, startLabel);
+}
