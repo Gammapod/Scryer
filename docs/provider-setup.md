@@ -17,10 +17,12 @@ not an access-control mechanism; review sensitive material before use.
 
 ## OpenRouter
 
-On Windows, if no key is configured, an interactive launch offers to open
+On Windows and macOS, if no key is configured, an interactive launch offers to open
 OpenRouter in your browser. Sign in and authorize Scryer, and review the key's
-credit limit. Scryer saves the key encrypted for the current Windows user under
-`%LOCALAPPDATA%\Scryer`. To start the flow separately:
+credit limit. Windows saves the key encrypted for the current user under
+`%LOCALAPPDATA%\Scryer`; macOS saves it in the user's default Keychain. macOS
+may ask permission to access the Keychain. The macOS flow has not yet been
+verified on a real Mac. To start the flow separately:
 
 ```powershell
 dotnet run --project src/Scryer -- --openrouter-login
@@ -32,7 +34,7 @@ use `disconnect openrouter --forget`. This does **not** revoke the key:
 revoke it separately in OpenRouter's key settings. Other already-running Scryer
 sessions may retain their loaded key until they exit. To use a different key,
 forget the old one, then run `connect openrouter`. A failed connection does not
-restore the removed key. Guided sign-in on macOS and Linux is not implemented yet. Alternatively,
+restore the removed key. Guided sign-in on Linux is not implemented yet. Alternatively,
 set `OPENROUTER_API_KEY` before starting Scryer. In PowerShell:
 
 ```powershell

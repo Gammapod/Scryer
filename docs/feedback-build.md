@@ -34,5 +34,6 @@ downloadable archives, not signed or notarized releases.
 
 Before distributing a real feedback build, arrange an authorized build path for
 the full vault, review bundled dependency/license notices, test on clean
-machines, and resolve macOS credential storage and signing/notarization. Guided
-provider sign-in currently supports Windows only.
+machines, and resolve macOS signing/notarization. Experimental OpenRouter
+sign-in uses the macOS Keychain but still needs live Mac testing; ChatGPT
+sign-in currently supports Windows only.

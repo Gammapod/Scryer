@@ -34,7 +34,7 @@ Options:
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
-| `--openrouter-login` | Start the experimental Windows browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
+| `--openrouter-login` | Start the experimental Windows or macOS browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
 | `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
 | `--openrouter-model <model>` | Select an explicit OpenRouter composition model. Models other than `openrouter/free` and IDs ending in `:free` require `--allow-paid`. |
@@ -57,8 +57,8 @@ provider. Full-vault compilation is not an access-control mechanism.
 | `scry --deep <inquiry>` | Force deep treatment, regardless of the automatic profile. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
-| `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in (Windows only). ChatGPT prompts for a model when needed. |
-| `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified (Windows only). |
+| `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
+| `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
 | `exit` | End the session. No model call. |
 
 By default, unrecognized input is treated as a literal scry inquiry without a

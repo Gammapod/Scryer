@@ -1107,6 +1107,21 @@ var routerKey = OpenRouterLogin.ExchangeAsync(new HttpClient(routerHandler), rou
 Check(routerKey == "test-secret-key" && routerHandler.Body.Contains(routerAttempt.Verifier) &&
     routerHandler.Uri == "https://openrouter.ai/api/v1/auth/keys",
     "OpenRouter login exchanges callback with PKCE");
+if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+{
+    var existingStore = new ExistingOpenRouterKeyStore();
+    var loginError = new StringWriter();
+    var connected = OpenRouterLogin.ConnectAsync(existingStore, new StringWriter(), loginError).GetAwaiter().GetResult();
+    Check(!connected && existingStore.SaveCalls == 0 && loginError.ToString().Contains("already saved"),
+        "OpenRouter login preserves an existing key through the storage interface");
+}
+if (!OperatingSystem.IsMacOS())
+{
+    var rejectedMacStore = false;
+    try { _ = new OpenRouterMacKeyStore().HasKey; }
+    catch (PlatformNotSupportedException) { rejectedMacStore = true; }
+    Check(rejectedMacStore, "macOS keychain store rejects unsupported platforms");
+}
 var connectionOutput = new StringWriter();
 var connectionCalls = new List<string>();
 var connectionShell = new Shell(connectionOutput, new RecordingParser(), new StubLookup(), providerConnection: (action, provider, forget) =>
@@ -1162,6 +1177,15 @@ if (OperatingSystem.IsWindows())
     finally { if (Directory.Exists(routerDir)) Directory.Delete(routerDir, true); }
 }
 Console.WriteLine($"{checks} checks passed.");
+
+sealed class ExistingOpenRouterKeyStore : IOpenRouterKeyStore
+{
+    public bool HasKey => true;
+    public int SaveCalls { get; private set; }
+    public void SaveNew(string key) => SaveCalls++;
+    public string Load() => "existing";
+    public bool Delete() => true;
+}
 
 sealed class OpenRouterExchangeHandler : HttpMessageHandler
 {

@@ -15,8 +15,18 @@ if (args.Length > 0 && args[0] == "--openrouter-login")
             Console.Error.WriteLine("Could not locate the local application-data directory.");
             Environment.ExitCode = 1;
         }
-        else Environment.ExitCode = await OpenRouterLogin.ConnectAsync(
-            new OpenRouterWindowsKeyStore(Path.Combine(root, "Scryer")), Console.Out, Console.Error) ? 0 : 1;
+        else
+        {
+            IOpenRouterKeyStore? store = OperatingSystem.IsWindows()
+                ? new OpenRouterWindowsKeyStore(Path.Combine(root, "Scryer"))
+                : OperatingSystem.IsMacOS() ? new OpenRouterMacKeyStore() : null;
+            if (store is null)
+            {
+                Console.Error.WriteLine("Guided OpenRouter sign-in currently supports Windows and macOS only.");
+                Environment.ExitCode = 1;
+            }
+            else Environment.ExitCode = await OpenRouterLogin.ConnectAsync(store, Console.Out, Console.Error) ? 0 : 1;
+        }
     }
     return;
 }
@@ -168,8 +178,9 @@ try
     }
     if (chatGptModel is not null) selection = new("chatgpt", chatGptModel);
     else if (openRouterModel is not null) selection = selection with { Provider = "openrouter" };
-    OpenRouterWindowsKeyStore? openRouterStore = OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(localRoot)
-        ? new OpenRouterWindowsKeyStore(Path.Combine(localRoot, "Scryer")) : null;
+    IOpenRouterKeyStore? openRouterStore = OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(localRoot)
+        ? new OpenRouterWindowsKeyStore(Path.Combine(localRoot, "Scryer"))
+        : OperatingSystem.IsMacOS() ? new OpenRouterMacKeyStore() : null;
     if (string.IsNullOrWhiteSpace(key) && openRouterStore is not null)
     {
         try
@@ -187,7 +198,7 @@ try
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or
             System.Security.Cryptography.CryptographicException or InvalidOperationException)
         {
-            Console.Error.WriteLine("Could not read the saved OpenRouter key. Check your Windows account and local credentials.");
+            Console.Error.WriteLine("Could not read the saved OpenRouter key. Check your account and credential store.");
         }
     }
     var diagnostics = Environment.GetEnvironmentVariable("SCRYER_DIAGNOSTICS") == "1" ? Console.Error : null;
@@ -221,7 +232,10 @@ try
     string ManageProvider(string action, string provider, bool forget)
     {
         if (selectionStore is null) return "Could not locate the local application-data directory.";
-        if (openRouterStore is null || chatStore is null) return "Guided provider connection management currently supports Windows only.";
+        if (provider == "openrouter" && openRouterStore is null)
+            return "Guided OpenRouter connection management currently supports Windows and macOS only.";
+        if (provider == "chatgpt" && chatStore is null)
+            return "Guided ChatGPT connection management currently supports Windows only.";
         var environmentKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
         try
         {
@@ -237,13 +251,13 @@ try
                 if (!forget) return $"{provider} disconnected if selected; saved credentials retained.";
                 if (provider == "openrouter")
                 {
-                    var removed = openRouterStore.Delete();
+                    var removed = openRouterStore!.Delete();
                     routerComposer.ApiKey = null;
                     return (removed ? "Saved OpenRouter key removed from this device." : "No saved OpenRouter key found.") +
                         " This does not revoke the key; revoke it at https://openrouter.ai/keys." +
                         (!string.IsNullOrWhiteSpace(environmentKey) ? " OPENROUTER_API_KEY remains set separately." : "");
                 }
-                if (!chatStore.HasCredentials) return "No saved ChatGPT login found.";
+                if (!chatStore!.HasCredentials) return "No saved ChatGPT login found.";
                 var result = ChatGptLogoutCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult();
                 return result == 0 ? "ChatGPT signed out; account registration retained." :
                     "ChatGPT revocation was not confirmed; credentials were retained for retry.";
@@ -255,7 +269,7 @@ try
                 var nextKey = environmentKey;
                 if (string.IsNullOrWhiteSpace(nextKey))
                 {
-                    if (!openRouterStore.HasKey &&
+                    if (!openRouterStore!.HasKey &&
                         !OpenRouterLogin.ConnectAsync(openRouterStore, output, Console.Error).GetAwaiter().GetResult())
                         return "OpenRouter was not connected; the current provider was unchanged.";
                     nextKey = openRouterStore.Load();
@@ -266,7 +280,7 @@ try
             }
             else
             {
-                if (!chatStore.HasCredentials || string.IsNullOrWhiteSpace(chatStore.Load().RefreshToken))
+                if (!chatStore!.HasCredentials || string.IsNullOrWhiteSpace(chatStore.Load().RefreshToken))
                     if (ChatGptLoginCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult() != 0)
                         return "ChatGPT was not connected; the current provider was unchanged.";
                 var credentials = ChatGptTokenRefresh.EnsureFreshAsync(chatStore, chatGptClient, DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();

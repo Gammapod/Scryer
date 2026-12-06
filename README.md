@@ -26,3 +26,20 @@ The default vault is `Contents`; the [manual](docs/manual.md) describes how to
 choose another vault and use other commands. Selected excerpts or full article
 bodies are sent to the composition provider. Responses are experimental and may
 be inaccurate; validation does not guarantee grounding or confidentiality.
+
+## Build a feedback executable
+
+With the .NET SDK version in `global.json` and PowerShell installed, run from
+the repository root:
+
+```powershell
+./scripts/build-feedback.ps1 -Runtime win-x64    # Windows x64
+./scripts/build-feedback.ps1 -Runtime osx-x64    # Intel Mac
+./scripts/build-feedback.ps1 -Runtime osx-arm64  # Apple Silicon Mac
+```
+
+Each build embeds the complete local `Contents` vault and writes to
+`artifacts/<runtime>`. It refuses to overwrite an existing output directory;
+use `-Output <new-directory>` for another build. The embedded vault is not
+encrypted. See the [feedback build guide](docs/feedback-build.md) for using a
+different vault, smoke testing, and current distribution limitations.

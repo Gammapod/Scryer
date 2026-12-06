@@ -39,7 +39,15 @@ public sealed class OpenRouterLoginAttempt
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
 
-public sealed class OpenRouterWindowsKeyStore(string directory)
+public interface IOpenRouterKeyStore
+{
+    bool HasKey { get; }
+    void SaveNew(string key);
+    string Load();
+    bool Delete();
+}
+
+public sealed class OpenRouterWindowsKeyStore(string directory) : IOpenRouterKeyStore
 {
     private string KeyPath => Path.Combine(directory, "openrouter-key.bin");
     public bool HasKey => File.Exists(KeyPath);
@@ -113,20 +121,20 @@ public static class OpenRouterLogin
         return value.GetString()!;
     }
 
-    public static async Task<bool> ConnectAsync(OpenRouterWindowsKeyStore store, TextWriter output, TextWriter error)
+    public static async Task<bool> ConnectAsync(IOpenRouterKeyStore store, TextWriter output, TextWriter error)
     {
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS())
         {
-            error.WriteLine("Guided OpenRouter sign-in currently supports Windows only.");
-            return false;
-        }
-        if (store.HasKey)
-        {
-            error.WriteLine("An OpenRouter key is already saved; it was not replaced.");
+            error.WriteLine("Guided OpenRouter sign-in currently supports Windows and macOS only.");
             return false;
         }
         try
         {
+            if (store.HasKey)
+            {
+                error.WriteLine("An OpenRouter key is already saved; it was not replaced.");
+                return false;
+            }
             for (var port = 1475; port <= 1494; port++)
             {
                 var attempt = new OpenRouterLoginAttempt(port);
@@ -160,7 +168,7 @@ public static class OpenRouterLogin
                 using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
                 var key = await ExchangeAsync(client, attempt, code, deadline.Token);
                 store.SaveNew(key);
-                output.WriteLine("OpenRouter connected for this Windows user.");
+                output.WriteLine("OpenRouter connected for this user.");
                 return true;
             }
             throw new InvalidOperationException("No local sign-in port was available.");
