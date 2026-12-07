@@ -12,26 +12,40 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `4b36d2f` — updated the edge-walk trace and shared prompt
-composition.
+**Latest commit:** `7218a0b` — backlog update.
 
 ## Now
 
-**Explore the inquiry experience.** Extend the state machine and refine search,
-commands and scry options toward the intended user experience. Start by
-reviewing the current shell and `Search → Assess → Compose → Validate` workflow
-against the proposed lifecycle in [functional specification §3](design_spec/02-functional.md#3-inquiry-lifecycle-proposed-state-machine).
-Choose the next small user-visible slice with the user before treating draft
-state names, command grammar or transitions as implemented or settled.
+**Explore editorial investigation.** The user endorsed a working conceptual
+flow: Ready → Scry (Search → Research → Compose → Present) → Ready. Search
+finds starting evidence; bounded research may request more; composition
+editorializes to suit the inquiry, with contextual speculation and creative
+color whose status remains clear. This replaces shallow/deep as the intended
+direction, conflicting with the draft profiles in
+[functional specification §3–4](design_spec/02-functional.md#3-inquiry-lifecycle-proposed-state-machine);
+the current implementation still uses them until changed. The conceptual
+states are not a claim of implemented transitions.
 
 - Preserve deterministic explicit commands, validated model proposals, user
   control, failure recovery, the evidence boundary and explicit provider choice.
 - Evaluate search and response behavior separately: use representative inquiries
   and observable traces, and distinguish no result, weak results and provider
   failure. Do not treat mock checks as proof of relevance or grounding.
-- Evaluate the new automatic depth and full-article selection on representative
-  inquiries. This explicitly overrides the draft's match-count-independent
-  depth policy; do not treat the experimental rule as verified model quality.
+- **Prioritize starting search.** Compare top-three ranking with the experimental
+  opt-in provider selection from 20 candidate titles/headings on labeled
+  inquiries; retain the original inquiry and assess retrieval separately. The
+  user favors provider-selected starts as the future default; four user-run
+  paired cases were promising, but selection relevance and broad provider
+  compatibility are not yet established. The current default is unchanged.
+  Compare hand-selected search phrases offline too. Include multiple subjects,
+  aspect-sensitive questions and missing or ambiguous subjects. Hold changes
+  to editorial prompts and judgments of model research quality until starting
+  search is more consistent. Live selector evaluation requires user consent.
+- An offline scripted trace observes the production edge-walk loop; the opt-in
+  provider-decision trace is mock-tested but needs a separately authorized live
+  evaluation. Scripted choices are not evidence of model behavior.
+- Replace current automatic depth and full-article selection only in a chosen
+  experiment; they remain implemented, not the intended final policy.
 - Review full-article evidence size, author-facing content and disclosure risks
   before broader use; no publication or eligibility policy is implemented.
 
@@ -55,19 +69,17 @@ state names, command grammar or transitions as implemented or settled.
   Shared contract assembly across both providers and all composition modes is
   mock-tested; evaluate actual compliance and speculation grounding separately
   with consent, without assuming prompt instructions enforce either.
-- Define a small labeled retrieval evaluation set, including weak matches,
-  aliases, multiple subjects, ambiguity and no result. Assess SQLite ranking
-  independently from generated-answer quality.
+- Expand the starting-search evaluation set with weak matches, aliases,
+  multiple subjects, ambiguity and no result. Assess SQLite ranking independently
+  from generated-answer quality.
 - Continue the incremental v2 architectural cleanup where concrete tests and
   responsibilities justify it. Avoid a generic workflow or agent framework.
 
 ## Later
 
-- **Scry depth and retrieval arguments:** experiment with choosing shallow or
-  deep treatment from natural language, including whether specificity should
-  imply depth. Compare deterministic and model-assisted search-term selection
-  while preserving the original inquiry for composition. Initial small local
-  depth tests were unreliable; evaluate representative cases before wiring in.
+- **Retrieval arguments:** compare deterministic and model-assisted search-term
+  selection while preserving the original inquiry for composition. Evaluate
+  subject-only versus aspect-aware searches before wiring either in.
 - **Session and speculation:** evaluate the experimental labeled speculation
   with and without direction on live sessions; compare past scry output against
   the optional past-evidence, new-search and custom-opening options. Explore
@@ -78,15 +90,17 @@ state names, command grammar or transitions as implemented or settled.
   ambiguity, related-topic menus and back navigation. Allow for bounded
   model-requested operations such as following authored links; runtime
   validation and state remain application-owned.
-- **Typed relationships and edge walk:** pause further experimentation for now.
+- **Typed relationships and edge walk:** use for bounded research experiments.
   The v5 package compiles distributed relationship sidecars separately from
   wiki links; offline reports and scripted navigation can inspect them. The
   opt-in `scry ... --edge-walk` starts with up to three ranked sections and
   permits two model-requested hops. One user-reported ChatGPT session exercised
   this workflow; mocks and that session do not establish broad provider
-  compatibility, retrieval quality, grounding or disclosure safety. When work
-  resumes, review relationship and link warnings, source eligibility and
+  compatibility, retrieval quality, grounding or disclosure safety. Review
+  relationship and link warnings, source eligibility and
   disclosure, and compare initial-result and offer budgets on labeled queries.
+  Future experiments may compare multiple handles per decision, more hops, and
+  bounded model-requested searches; these are ideas, not implemented behavior.
   Conduct live evaluations only with user consent.
 - **Knowledge and policy:** stable identities, heading context, link resolution,
   diagnostics policy and contextual glossary handling. Compile Markdown and

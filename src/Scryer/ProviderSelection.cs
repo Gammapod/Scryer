@@ -34,9 +34,13 @@ public sealed class ProviderSelectionStore(string directory)
     }
 }
 
-public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer
+public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer, IStartSelector
 {
     public IEntryComposer? Current { get; set; }
+
+    public IReadOnlyList<string> Select(StartSelectionRequest request) =>
+        (Current as IStartSelector ?? throw new ScryException("Start selection is unavailable for the selected provider."))
+        .Select(request);
 
     public EdgeWalkResponse Decide(EdgeWalkRequest request) =>
         (Current as IEdgeWalkComposer ?? throw new ScryException("Edge walk is unavailable for the selected provider."))

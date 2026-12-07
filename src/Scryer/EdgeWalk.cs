@@ -20,7 +20,20 @@ public static class EdgeWalk
     public static EdgeWalkResult Run(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> initial,
         IReadOnlyList<string> selectedPaths, Func<string, CompositionEvidence> read,
         Func<string, IReadOnlyList<EdgeWalkLink>> edges, Func<EdgeWalkRequest, EdgeWalkResponse> decide, Action<string>? trace = null,
-        Func<string, string?>? articleId = null)
+        Func<string, string?>? articleId = null, Action<string>? researchTrace = null)
+    {
+        try { return RunCore(inquiry, deep, initial, selectedPaths, read, edges, decide, trace, articleId, researchTrace); }
+        catch
+        {
+            researchTrace?.Invoke("research stop=failure");
+            throw;
+        }
+    }
+
+    private static EdgeWalkResult RunCore(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> initial,
+        IReadOnlyList<string> selectedPaths, Func<string, CompositionEvidence> read,
+        Func<string, IReadOnlyList<EdgeWalkLink>> edges, Func<EdgeWalkRequest, EdgeWalkResponse> decide, Action<string>? trace,
+        Func<string, string?>? articleId, Action<string>? researchTrace)
     {
         if (inquiry.Length > MaxInquiry) throw new ScryException("Edge walk inquiry exceeds the 2,000 character limit.");
         var evidence = initial.ToList();
@@ -46,12 +59,17 @@ public static class EdgeWalk
                 inquiry.Length + evidence.Sum(e => (long)e.Title.Length + e.Heading.Length + e.Text.Length) +
                 choices.Sum(c => (long)c.Offer.Handle.Length + c.Offer.Subject.Length + c.Offer.Predicate.Length + c.Offer.Object.Length + (c.Offer.Time?.Length ?? 0)) > MaxContext)
                 throw new ScryException("Edge walk evidence or context exceeds the limit.");
+            researchTrace?.Invoke($"research decision={call}/{MaxCalls} hops={call - 1}/{MaxHops} evidence={evidence.Count} offers={choices.Count}");
+            if (researchTrace is not null)
+                foreach (var (offer, _) in choices)
+                    researchTrace($"research offer={offer.Handle} subject={System.Text.Json.JsonSerializer.Serialize(offer.Subject)} predicate={System.Text.Json.JsonSerializer.Serialize(offer.Predicate)} object={System.Text.Json.JsonSerializer.Serialize(offer.Object)} time={System.Text.Json.JsonSerializer.Serialize(offer.Time)}");
             var response = decide(new(inquiry, deep, evidence.ToArray(), choices.Select(c => c.Offer).ToArray()));
             if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > evidence.Count))
                 throw new ScryException("Edge walk provider returned invalid evidence IDs.");
             if (response.Handle is null)
             {
                 if (response.Entry is null) throw new ScryException("Edge walk provider returned an invalid answer.");
+                researchTrace?.Invoke($"research stop=finished hops={call - 1}/{MaxHops} decisions={call}/{MaxCalls} hop-budget-exhausted={(call > MaxHops ? "yes" : "no")}");
                 return new(response.Entry, evidence.ToArray());
             }
             if (response.Entry is not null || response.EvidenceIds.Count != 0)
@@ -59,11 +77,14 @@ public static class EdgeWalk
             var choice = choices.FirstOrDefault(c => c.Offer.Handle == response.Handle);
             if (choice.Offer is null || !visited.Add(choice.Target))
                 throw new ScryException("Edge walk provider requested an unavailable or stale handle.");
+            researchTrace?.Invoke($"research request={choice.Offer.Handle}");
             var article = read(choice.Target);
             if (article.Text.Length > ScryWorkflow.ArticleCharacterLimit)
                 throw new ScryException("Edge walk article exceeds the 24,000 character limit.");
             evidence.Add(article);
             paths.Add(choice.Target);
+            if (researchTrace is not null)
+                researchTrace($"research read article-id={SafeId(articleId?.Invoke(choice.Target)) ?? "unavailable"} hops={call}/{MaxHops}");
             if (trace is not null)
                 trace($"edge-walk followed article-id={SafeId(articleId?.Invoke(choice.Target)) ?? "unavailable"}");
         }

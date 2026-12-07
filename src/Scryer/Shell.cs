@@ -42,7 +42,7 @@ public sealed class StubLookup : ILookup
 }
 
 public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup lookup, ISpeculation? speculation = null,
-    Func<string, string, bool, string>? providerConnection = null)
+    Func<string, string, bool, string>? providerConnection = null, Action<string>? researchTrace = null)
 {
     private readonly List<SessionExchange> history = [];
     private readonly List<IReadOnlyList<CompositionEvidence>> historyEvidence = [];
@@ -98,7 +98,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--deep] <inquiry> [--edge-walk], scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry [--deep] <inquiry> [--edge-walk [--select-starts]], scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "connect":
             case "disconnect":
@@ -113,15 +113,26 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             case "scry":
                 if (!literalInquiry && argument == "--help")
                 {
-                    output.WriteLine("Usage: scry [--deep] <inquiry> [--edge-walk]");
+                    output.WriteLine("Usage: scry [--deep] <inquiry> [--edge-walk [--select-starts]]");
                     break;
                 }
                 var deep = false;
                 var edgeWalk = false;
+                var selectStarts = false;
+                if (!literalInquiry && depth == 0 && argument.EndsWith(" --select-starts", StringComparison.Ordinal))
+                {
+                    selectStarts = true;
+                    argument = argument[..^16].TrimEnd();
+                }
                 if (!literalInquiry && depth == 0 && argument.EndsWith(" --edge-walk", StringComparison.Ordinal))
                 {
                     edgeWalk = true;
                     argument = argument[..^12].TrimEnd();
+                }
+                if (selectStarts && !edgeWalk)
+                {
+                    output.WriteLine("--select-starts requires --edge-walk. Try scry --help.");
+                    break;
                 }
                 if (!literalInquiry && argument.StartsWith("--deep ", StringComparison.Ordinal))
                 {
@@ -149,9 +160,12 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 IReadOnlyList<CompositionEvidence> usedEvidence = [];
                 try
                 {
-                    result = edgeWalk
+                    result = selectStarts
+                        ? (lookup as IStartSelectionLookup ?? throw new ScryException("Starting selection is unavailable for this knowledge source."))
+                            .LookupSelectedEdgeWalk(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
+                        : edgeWalk
                         ? (lookup as IEdgeWalkLookup ?? throw new ScryException("Edge walk is unavailable for this knowledge source."))
-                            .LookupEdgeWalk(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray())
+                            .LookupEdgeWalk(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
                         : lookup is IEvidenceLookup evidenced
                         ? evidenced.Lookup(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray())
                         : lookup is ITraceableLookup traced

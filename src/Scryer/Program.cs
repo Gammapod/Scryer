@@ -74,6 +74,7 @@ string? packagePath = null;
 var vaultPath = "Contents";
 var vaultSelected = false;
 var logEnabled = false;
+var researchTraceEnabled = false;
 string? ollamaDecisionModel = null;
 string? chatGptModel = null;
 string? openRouterModel = null;
@@ -89,6 +90,8 @@ for (var i = 0; i < args.Length; i++)
     }
     else if (args[i] == "--session-log" && !logEnabled)
         logEnabled = true;
+    else if (args[i] == "--dev-research-trace" && !researchTraceEnabled)
+        researchTraceEnabled = true;
     else if (args[i] == "--ollama-decision" && i + 1 < args.Length && ollamaDecisionModel is null &&
              !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-') &&
              !args[i + 1].EndsWith(":cloud", StringComparison.OrdinalIgnoreCase))
@@ -103,7 +106,7 @@ for (var i = 0; i < args.Length; i++)
         allowPaid = true;
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
@@ -162,6 +165,7 @@ try
     output.WriteLine("SCRYER ONLINE — SQLite prototype");
     output.WriteLine("Ask a question or type help for commands. Selected excerpts or full article bodies may be sent to the model provider.");
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
+    if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace may expose sensitive relationship metadata.");
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
     using var decisionClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
     using var chatGptClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
@@ -314,7 +318,8 @@ try
         }
     }
     var shell = new Shell(output, intentParser,
-        new ScryLookup(search, selectedComposer), new Speculation(search, selectedComposer), ManageProvider);
+        new ScryLookup(search, selectedComposer), new Speculation(search, selectedComposer), ManageProvider,
+        researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null);
     Action<string?>? recordInput = sessionOutput is null ? null : sessionOutput.RecordInput;
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }

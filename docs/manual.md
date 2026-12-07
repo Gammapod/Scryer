@@ -35,6 +35,7 @@ Options:
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
+| `--dev-research-trace` | Print opt-in edge-walk research diagnostics to standard error; see the privacy warning below. |
 | `--openrouter-login` | Start the experimental Windows or macOS browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
 | `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
@@ -57,6 +58,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | `scry <inquiry>` | Search the package and automatically select shallow or deep treatment using the rule below. |
 | `scry --deep <inquiry>` | Force deep treatment, regardless of the automatic profile. |
 | `scry <inquiry> --edge-walk` | Opt into experimental bounded model-directed semantic-relationship navigation. |
+| `scry <inquiry> --edge-walk --select-starts` | Experimentally let the selected model choose starting sections from up to 20 search candidates before edge walk. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
@@ -122,7 +124,39 @@ No match skips the provider. Failures return control to the shell. The trace nam
 the edge-walk prompt and reports the retrieved article's authored ID after each
 successful hop, not its handle or path. Missing, ambiguous, or unsafe-to-print
 IDs appear as `unavailable`; dotted IDs with nonempty safe segments are supported.
-Relationship metadata and source text are not traced.
+Relationship metadata and source text are not included in the ordinary trace.
+
+With startup option `--dev-research-trace`, explicit edge-walk scrys additionally
+print development diagnostics to standard error: decision and hop budgets,
+offered handles and relationship fields, validated requests, successful reads
+by safe authored ID, and completion or failure. This is actual provider-directed
+behavior, not the offline scripted trace. The diagnostics omit article bodies
+and provider response text but include potentially sensitive relationship titles,
+predicates, times and IDs; treat captured standard error as sensitive. They are
+not included by `--session-log`, which records normal output only. Untrusted
+relationship fields are JSON-escaped. The option does not turn on edge walk or
+change its budgets, prompt, provider selection, or requests. No-match scrys
+report no match without a provider call. Diagnostics do not prove relevance,
+grounding or safe disclosure.
+
+The further opt-in `scry <inquiry> --edge-walk --select-starts` first sends
+the selected provider the original inquiry and up to 20 ranked section
+handles, article titles and section headings. It does not send section bodies,
+paths, IDs, scores, aliases or links for this decision. The model can select
+zero to three distinct offered handles; the application validates them and
+supplies those sections as initial evidence for the ordinary bounded edge walk.
+An empty selection reports that no suitable starting material was selected and
+skips the walk; no search candidates skip selection. Invalid handles, oversized
+candidate labels or provider failure return an error rather than falling back.
+Each candidate title and heading is limited to 256 UTF-16 characters and the
+inquiry to 2,000. This adds one provider call before the existing up-to-three
+edge-walk decisions. The automatic shallow/deep rule still runs on the chosen
+sections, with `--deep` overriding it. `--select-starts` requires `--edge-walk`
+and must follow it; literal and inferred inquiries cannot enable either option.
+With `--dev-research-trace`, candidate labels and validated selections are also
+shown on standard error. Even the selection call transmits setting metadata;
+there is no eligibility filter, and live provider compatibility and selection
+quality are not established.
 
 Offers contain only a request-local handle, subject title, predicate, object
 title, and optional authored time. Time is a deliberate safety-motivated addition
@@ -173,10 +207,33 @@ dotnet run --project src/Scryer -- --compile-vault Contents scryer-vault.sqlite
 dotnet run --project src/Scryer -- --inspect-sqlite scryer-vault.sqlite "lighthouse"
 dotnet run --project src/Scryer -- --inspect-links scryer-vault.sqlite
 dotnet run --project src/Scryer -- --inspect-inquiry scryer-vault.sqlite "luxon"
+dotnet run --project src/Scryer -- --compare-search scryer-vault.sqlite "What is a lighthouse?" "lighthouse"
+dotnet run --project src/Scryer -- --trace-research scryer-vault.sqlite "lighthouse"
 dotnet run --project src/Scryer -- --inspect-relationships scryer-vault.sqlite "luxon"
 dotnet run --project src/Scryer -- --experiment-navigation
 dotnet run --project src/Scryer -- --experiment-package-navigation scryer-vault.sqlite "luxon"
 ```
+
+`--compare-search` runs two to eight separately quoted queries independently
+against the existing search and prints up to three ranked section paths, headings
+and scores for each. It distinguishes no matches, makes no provider call, and
+does not print section bodies, change interactive scry, explain match reasons,
+or perform research. Scores are ranking signals, not probabilities; the
+comparison does not assess relevance. This development output includes queries,
+paths and headings, which may expose setting information.
+
+`--trace-research` is an offline development experiment using the production
+edge-walk loop and the same top three starting sections as edge-walk scry. A
+script always requests the first offered handle and finishes when none are
+available or the two-hop budget is reached; it does not judge relevance or
+simulate a model. The trace shows starting section metadata, budgets, each
+offer's handle and relationship fields, scripted requests, successful reads by
+safe authored ID, and the stop reason. It reads full endpoint bodies but does not
+print them, generate an answer, or call a provider. It requires a v5 package,
+does not follow wiki links or automatically read relationship sources, and
+does not change interactive scry or show real provider decisions. Paths, titles,
+headings, predicates and time can expose setting information; this trace is not
+an access-control boundary.
 
 `--experiment-navigation` is a standalone, fixed synthetic demonstration: a
 script follows a Beacon-to-Harbor outgoing relationship, then an incoming

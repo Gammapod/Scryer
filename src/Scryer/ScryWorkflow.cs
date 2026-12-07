@@ -18,13 +18,15 @@ public static class ScryWorkflow
 
     public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer,
         string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null,
-        SqliteKnowledgeSearch? edgeSearch = null, IEdgeWalkComposer? edgeComposer = null)
+        SqliteKnowledgeSearch? edgeSearch = null, IEdgeWalkComposer? edgeComposer = null, Action<string>? researchTrace = null,
+        IStartSelector? startSelector = null)
     {
         var state = ScryState.Search;
         ScrySearchResult? search = null;
         CompositionEvidence[] evidence = [];
         string answer = "";
         string[] selectedPaths = [];
+        SearchHit[] selectedHits = [];
         while (state != ScryState.Done)
         {
             switch (state)
@@ -38,12 +40,25 @@ public static class ScryWorkflow
                     trace($"state=assess candidates={search!.Count} links={search.LinkCount} top-score={(search.TopScore?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "none")}");
                     if (search.Count == 0)
                     {
+                        if (edgeSearch is not null && edgeComposer is not null)
+                            researchTrace?.Invoke("research stop=no-match");
                         answer = "No matching material was found in the experimental corpus.";
                         state = ScryState.Done;
                     }
                     else
                     {
-                        var selected = search.Candidates.Take(EvidenceLimit).ToArray();
+                        if (startSelector is not null)
+                            trace($"state=select-starts candidates={Math.Min(search.Count, StartSelection.CandidateLimit)}");
+                        var selected = startSelector is null ? search.Candidates.Take(EvidenceLimit).ToArray() :
+                            StartSelection.Choose(inquiry, search.Candidates, startSelector, researchTrace);
+                        if (selected.Length == 0)
+                        {
+                            researchTrace?.Invoke("research stop=no-selected-starts");
+                            answer = "No suitable starting material was selected for this inquiry.";
+                            state = ScryState.Done;
+                            break;
+                        }
+                        selectedHits = selected;
                         selectedPaths = selected.Select(hit => hit.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
                         var proposal = DepthExperiment.Evaluate(selected.Select(hit =>
                             new InquirySection(hit.Section.Path, hit.Section.Heading, hit.Score, hit.Salience, hit.InvalidSalience)).ToArray());
@@ -62,7 +77,7 @@ public static class ScryWorkflow
                     trace($"state=compose prompt={(edgeSearch is not null && edgeComposer is not null ? "scry-edge-walk" : PromptName(deep))} evidence={evidence.Length} profile={(deep ? "deep" : "shallow")}");
                     if (edgeSearch is not null && edgeComposer is not null)
                     {
-                        var result = EdgeWalk.Run(inquiry, deep, evidence, selectedPaths, edgeSearch.GetArticle, edgeSearch.GetEdges, edgeComposer.Decide, trace, edgeSearch.GetArticleId);
+                        var result = EdgeWalk.Run(inquiry, deep, evidence, selectedPaths, edgeSearch.GetArticle, edgeSearch.GetEdges, edgeComposer.Decide, trace, edgeSearch.GetArticleId, researchTrace);
                         evidence = result.Evidence.ToArray();
                         answer = result.Entry.Trim();
                     }
@@ -73,7 +88,7 @@ public static class ScryWorkflow
                     trace("state=validate");
                     if (answer.Length == 0 || answer.Length > (deep ? 3000 : 1200) ||
                         evidence.Any(s => s.Text.Length > 0 && answer.Contains(s.Text, StringComparison.OrdinalIgnoreCase)) ||
-                        search!.Candidates.Take(EvidenceLimit).Any(hit => hit.Section.Text.Trim().Length > 0 &&
+                        selectedHits.Any(hit => hit.Section.Text.Trim().Length > 0 &&
                             answer.Contains(hit.Section.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
                         answer = "The scry could not produce an acceptable entry. Please try again.";
                     state = ScryState.Done;

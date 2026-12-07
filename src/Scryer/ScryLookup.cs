@@ -24,9 +24,11 @@ public interface IEvidenceLookup : ITraceableLookup
 public interface IEdgeWalkLookup
 {
     string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence);
+    string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence,
+        Action<string>? researchTrace) => LookupEdgeWalk(inquiry, deep, trace, captureEvidence);
 }
 
-public sealed class ScryLookup : IEvidenceLookup, IEdgeWalkLookup
+public sealed class ScryLookup : IEvidenceLookup, IEdgeWalkLookup, IStartSelectionLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -49,19 +51,73 @@ public sealed class ScryLookup : IEvidenceLookup, IEdgeWalkLookup
     }
 
     public string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence)
+        => LookupEdgeWalk(inquiry, deep, trace, captureEvidence, null);
+
+    public string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence,
+        Action<string>? researchTrace)
     {
         search.Validate();
         if (search is not SqliteKnowledgeSearch sqlite)
             throw new ScryException("Edge walk requires a v5 SQLite knowledge package.");
         if (composer is not IEdgeWalkComposer walker)
             throw new ScryException("Edge walk is unavailable for the selected provider.");
-        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence, sqlite, walker);
+        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence, sqlite, walker, researchTrace);
+    }
+
+    public string LookupSelectedEdgeWalk(string inquiry, bool deep, Action<string> trace,
+        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace)
+    {
+        search.Validate();
+        if (search is not SqliteKnowledgeSearch sqlite)
+            throw new ScryException("Edge walk requires a v5 SQLite knowledge package.");
+        if (composer is not IEdgeWalkComposer walker || composer is not IStartSelector selector)
+            throw new ScryException("Start selection is unavailable for the selected provider.");
+        _ = sqlite.GetEdges("");
+        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence, sqlite, walker, researchTrace, selector);
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer, IStartSelector
 {
     public string? ApiKey { get; set; } = apiKey;
+    public IReadOnlyList<string> Select(StartSelectionRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(ApiKey))
+            throw new ScryException("Connect OpenRouter with connect openrouter or set OPENROUTER_API_KEY to enable scry composition.");
+        try
+        {
+            var body = new {
+                model,
+                provider = model == "openrouter/free"
+                    ? (object)new { require_parameters = true }
+                    : new { require_parameters = true, allow_fallbacks = false },
+                messages = new[] {
+                    new { role = "system", content = StartSelectionProtocol.Instructions },
+                    new { role = "user", content = StartSelectionProtocol.Input(request) }
+                },
+                response_format = new { type = "json_schema", json_schema = new {
+                    name = "start_selection", strict = true, schema = StartSelectionProtocol.Schema
+                } },
+                max_tokens = 1024
+            };
+            using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
+            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var response = client.SendAsync(message).GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode) throw new ScryException($"Start selection unavailable (HTTP {(int)response.StatusCode}).");
+            response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
+            using var envelope = JsonDocument.Parse(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            var choice = envelope.RootElement.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var finish) && finish.GetString() == "length") throw new JsonException();
+            return StartSelectionProtocol.Parse(choice.GetProperty("message").GetProperty("content").GetString() ?? "");
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or
+            UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
+        {
+            throw new ScryException("OpenRouter start selection unavailable or returned an invalid response.");
+        }
+    }
     public EdgeWalkResponse Decide(EdgeWalkRequest walk)
     {
         if (string.IsNullOrWhiteSpace(ApiKey))

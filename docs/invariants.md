@@ -203,7 +203,7 @@ title, predicate, object title and optional authored time (a safety-motivated
 addition to the minimal fields); IDs, paths and source metadata stay local.
 Time, evidence and relationship text are untrusted, and edges are navigation
 clues, not evidence. Inquiry, fields, article and combined context are bounded.
-The trace identifies the edge-walk prompt and each retrieved article's authored
+The ordinary trace identifies the edge-walk prompt and each retrieved article's authored
 ID, not its handle or path; dotted IDs with nonempty safe segments are supported.
 Missing, ambiguous or unsafe-to-print IDs are `unavailable`. It excludes source
 text and relationship metadata. The selected provider is used without fallback. Ordinary and literal scrys
@@ -224,6 +224,66 @@ within hop limit`; `EW-15 missing or ambiguous authored ID is unavailable`;
 `EW-16 dotted authored ID is traced locally but not exposed in offers`;
 `EW-17 unsafe trace IDs fail closed`.
 These checks do not cover every limit or error path.
+
+### EW-18 — Offline scripted research trace
+The development trace runs the production `EdgeWalk.Run` against the exact top
+three search sections, choosing the first offered handle until no offer or the
+two-hop limit. It reports starting section metadata, offered relationships,
+scripted requests, successful safe-ID reads, budgets and stop reason, but not
+article bodies. It requires a v5 package, performs no provider call and does
+not change interactive trace or decisions. Relationship metadata is untrusted
+and its inclusion can expose setting information. It is not a model evaluation.
+
+**Tests:** `research trace follows production edge walk offline without evidence
+text`; `research trace handles no match and missing package`; `research trace
+stops when no relationship offers are available`. These synthetic tests do not
+establish relevance, live-provider behavior, or disclosure eligibility.
+
+### EW-19 — Opt-in interactive research diagnostics
+The explicit startup option `--dev-research-trace` routes a separate diagnostic
+callback to explicit edge-walk scrys. It shows actual offered handles and
+JSON-escaped relationship fields, budget counts, validated handle requests,
+successful safe-ID reads, and model finish or fixed failure. No-match is
+reported without a provider decision. It does not emit article bodies, raw
+provider responses or invalid handle text, change the ordinary trace or alter
+requests, budgets or provider selection. Relationship metadata is sensitive;
+diagnostics go to standard error, outside session-log output. It is off by
+default and does not prove provider compatibility, grounding or disclosure.
+
+**Tests:** `EW-18 opt-in research trace escapes offers and records validated walk
+without evidence or answer`; `EW-19 rejected handles produce a fixed research
+failure without untrusted response`; `EW-20 shell forwards opt-in research trace
+to the actual edge walk separately from normal output`; `EW-21 no-match trace
+makes no provider decision`; `EW-22 research diagnostics require explicit startup
+option`; `EW-23 failed reads do not trace a successful read or exception text`.
+These use offline synthetic fixtures and scripted decisions; live behavior is
+untested.
+
+### START-01 — Optional provider-selected starting sections
+Only explicit `scry ... --edge-walk --select-starts` enables this experiment.
+Up to 20 ranked section candidates are projected to request-local handles,
+titles and headings, with no paths, body text, scores or aliases. The selected
+provider receives the original inquiry and returns zero to three distinct
+currently offered handles; the application rejects unknown, duplicate and excess
+handles without fallback. The inquiry is bounded to 2,000 and each label to 256
+UTF-16 characters before the selector call. No candidates skip the selector;
+empty selection skips edge walk. Selected sections become initial evidence and
+their paths seed the existing edge walk; profile selection uses those sections
+and validation checks their text. One selection call is additional to the
+existing edge-walk budget. Optional development diagnostics expose candidate
+labels and selected handles. There is no publication or eligibility policy.
+
+**Tests:** `START-01 selector receives bounded projected candidates and selects
+original sections`; `START-02 selector rejects unknown duplicate and excess
+handles but allows no selection`; `START-03 oversized labels stop before
+provider selection`; `START-04 workflow selects starts before existing edge
+walk`; `START-05 no selected starts or no candidates skips edge walk`;
+`START-06 both provider mocks send scoped candidate labels with selected model`;
+`START-07 malformed provider selection fails closed`; `START-08 explicit shell
+option selects starts before edge walk`; `START-09 selected starts require
+explicit edge walk`; `START-10 selection can supply a section below the original
+top three`. These offline synthetic and mocked checks do not establish
+live provider compatibility, selection relevance, grounding or disclosure.
 
 ### NAV-01 — Offline synthetic navigation experiment
 The standalone experiment starts at a built-in synthetic article, offers
@@ -381,6 +441,17 @@ ignored. Scores are ranking signals, not probabilities.
 matches`; `SQLite ignores common question words when ranking candidates`;
 `SQLite falls back to searchable frontmatter when no content matches`.
 Relevance and recall across the vault are **not established**.
+
+### KB-09 — Offline search comparison
+The development command independently runs two to eight explicitly supplied
+queries through the existing package search and prints up to three ranked
+sections per query, or a no-match message. It prints queries, paths, headings
+and scores but not section bodies, makes no provider call and does not change
+interactive scry. It does not explain match reasons or establish relevance.
+
+**Tests:** `search comparison shows independent ranked results offline without
+source text`; `search comparison rejects invalid arguments and missing package`.
+These are offline synthetic checks, not retrieval-quality evaluation.
 
 ## Models and provider boundaries
 

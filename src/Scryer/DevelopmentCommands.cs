@@ -156,6 +156,43 @@ public static class DevelopmentCommands
                 }
                 return true;
 
+            case "--trace-research":
+                if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
+                {
+                    error.WriteLine("Usage: --trace-research <package-path> <query>");
+                    exitCode = 1;
+                    return true;
+                }
+                try { ResearchTrace.Run(args[1], string.Join(" ", args[2..]), output); }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                return true;
+
+            case "--compare-search":
+                if (args.Length < 4 || args.Length > 10 || args[2..].Any(string.IsNullOrWhiteSpace))
+                {
+                    error.WriteLine("Usage: --compare-search <package-path> <quoted-query> <quoted-query> [more-quoted-queries]");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    output.WriteLine("OFFLINE SEARCH COMPARISON: independent searches; top three sections per query; no provider or answer.");
+                    output.WriteLine("Scores are ranking signals, not probabilities; comparisons do not establish relevance. No research is performed.");
+                    for (var queryIndex = 2; queryIndex < args.Length; queryIndex++)
+                    {
+                        var hits = SqliteKnowledgePackage.SearchEvidence(args[1], args[queryIndex]);
+                        output.WriteLine($"SEARCH {queryIndex - 1}: {System.Text.Json.JsonSerializer.Serialize(args[queryIndex])}");
+                        if (hits.Count == 0) output.WriteLine("  No matching sections.");
+                        for (var i = 0; i < Math.Min(hits.Count, ScryWorkflow.EvidenceLimit); i++)
+                        {
+                            var hit = hits[i];
+                            output.WriteLine($"  {i + 1}. {hit.Section.Path} | section: {hit.Section.Heading} | score: {hit.Score.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)}");
+                        }
+                    }
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                return true;
+
             case "--inspect-inquiry":
                 if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
                 {
