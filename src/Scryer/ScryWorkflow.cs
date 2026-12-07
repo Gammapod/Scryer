@@ -14,12 +14,9 @@ public static class ScryWorkflow
 {
     public const int EvidenceLimit = 3;
     public const int ArticleCharacterLimit = 24000;
-    public static string PromptName(bool deep) => deep ? "scry-deep" : "scry-shallow";
-
-    public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer,
-        string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null,
-        SqliteKnowledgeSearch? edgeSearch = null, IEdgeWalkComposer? edgeComposer = null, Action<string>? researchTrace = null,
-        IStartSelector? startSelector = null)
+    public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer, IEdgeWalkGraph graph,
+        string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null,
+        Action<string>? researchTrace = null)
     {
         var state = ScryState.Search;
         ScrySearchResult? search = null;
@@ -40,17 +37,14 @@ public static class ScryWorkflow
                     trace($"state=assess candidates={search!.Count} links={search.LinkCount} top-score={(search.TopScore?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "none")}");
                     if (search.Count == 0)
                     {
-                        if (edgeSearch is not null && edgeComposer is not null)
-                            researchTrace?.Invoke("research stop=no-match");
+                        researchTrace?.Invoke("research stop=no-match");
                         answer = "No matching material was found in the experimental corpus.";
                         state = ScryState.Done;
                     }
                     else
                     {
-                        if (startSelector is not null)
-                            trace($"state=select-starts candidates={Math.Min(search.Count, StartSelection.CandidateLimit)}");
-                        var selected = startSelector is null ? search.Candidates.Take(EvidenceLimit).ToArray() :
-                            StartSelection.Choose(inquiry, search.Candidates, startSelector, researchTrace);
+                        trace($"state=select-starts candidates={Math.Min(search.Count, StartSelection.CandidateLimit)}");
+                        var selected = StartSelection.Choose(inquiry, search.Candidates, composer, researchTrace);
                         if (selected.Length == 0)
                         {
                             researchTrace?.Invoke("research stop=no-selected-starts");
@@ -60,33 +54,22 @@ public static class ScryWorkflow
                         }
                         selectedHits = selected;
                         selectedPaths = selected.Select(hit => hit.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
-                        var proposal = DepthExperiment.Evaluate(selected.Select(hit =>
-                            new InquirySection(hit.Section.Path, hit.Section.Heading, hit.Score, hit.Salience, hit.InvalidSalience)).ToArray());
-                        deep = deep || proposal.Profile == "deep";
-                        evidence = edgeSearch is not null && edgeComposer is not null
-                            ? selected.Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).ToArray()
-                            : proposal.Evidence.Select(item => item.Heading is null
-                            ? searchKnowledge.GetArticle(item.Path)
-                            : selected.Where(hit => hit.Section.Path == item.Path && hit.Section.Heading == item.Heading)
-                                .Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).First())
-                            .ToArray();
+                        evidence = selected.Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).ToArray();
                         state = ScryState.Compose;
                     }
                     break;
                 case ScryState.Compose:
-                    trace($"state=compose prompt={(edgeSearch is not null && edgeComposer is not null ? "scry-edge-walk" : PromptName(deep))} evidence={evidence.Length} profile={(deep ? "deep" : "shallow")}");
-                    if (edgeSearch is not null && edgeComposer is not null)
+                    trace($"state=compose prompt=scry-edge-walk evidence={evidence.Length}");
                     {
-                        var result = EdgeWalk.Run(inquiry, deep, evidence, selectedPaths, edgeSearch.GetArticle, edgeSearch.GetEdges, edgeComposer.Decide, trace, edgeSearch.GetArticleId, researchTrace);
+                        var result = EdgeWalk.Run(inquiry, evidence, selectedPaths, graph.GetArticle, graph.GetEdges, composer.Decide, trace, graph.GetArticleId, researchTrace);
                         evidence = result.Evidence.ToArray();
                         answer = result.Entry.Trim();
                     }
-                    else answer = composer.Compose(inquiry, deep, evidence).Trim();
                     state = ScryState.Validate;
                     break;
                 case ScryState.Validate:
                     trace("state=validate");
-                    if (answer.Length == 0 || answer.Length > (deep ? 3000 : 1200) ||
+                    if (answer.Length == 0 || answer.Length > 3000 ||
                         evidence.Any(s => s.Text.Length > 0 && answer.Contains(s.Text, StringComparison.OrdinalIgnoreCase)) ||
                         selectedHits.Any(hit => hit.Section.Text.Trim().Length > 0 &&
                             answer.Contains(hit.Section.Text.Trim(), StringComparison.OrdinalIgnoreCase)))

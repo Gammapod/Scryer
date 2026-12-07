@@ -8,12 +8,6 @@ public interface IStartSelector
     IReadOnlyList<string> Select(StartSelectionRequest request);
 }
 
-public interface IStartSelectionLookup
-{
-    string LookupSelectedEdgeWalk(string inquiry, bool deep, Action<string> trace,
-        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace);
-}
-
 public static class StartSelection
 {
     public const int CandidateLimit = 20;

@@ -46,10 +46,6 @@ public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IEd
         (Current as IEdgeWalkComposer ?? throw new ScryException("Edge walk is unavailable for the selected provider."))
         .Decide(request);
 
-    public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence) =>
-        (Current ?? throw new ScryException("No provider connected. Use connect openrouter or connect chatgpt."))
-        .Compose(inquiry, deep, evidence);
-
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
         (Current as ISpeculationComposer ?? throw new ScryException("No provider connected. Use connect openrouter or connect chatgpt."))
         .Speculate(query, history, evidence, startLabel);

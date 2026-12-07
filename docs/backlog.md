@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `7218a0b` — backlog update.
+**Latest commit:** `80bbc09` — allowing the LLM to choose its starting evidences.
 
 ## Now
 
@@ -20,10 +20,10 @@ broader product-intent reference. Ideas below are not all approved designs.
 flow: Ready → Scry (Search → Research → Compose → Present) → Ready. Search
 finds starting evidence; bounded research may request more; composition
 editorializes to suit the inquiry, with contextual speculation and creative
-color whose status remains clear. This replaces shallow/deep as the intended
-direction, conflicting with the draft profiles in
+color whose status remains clear. This replaces shallow/deep, conflicting with
+the draft profiles in
 [functional specification §3–4](design_spec/02-functional.md#3-inquiry-lifecycle-proposed-state-machine);
-the current implementation still uses them until changed. The conceptual
+the current implementation no longer selects those profiles. The conceptual
 states are not a claim of implemented transitions.
 
 - Preserve deterministic explicit commands, validated model proposals, user
@@ -31,21 +31,18 @@ states are not a claim of implemented transitions.
 - Evaluate search and response behavior separately: use representative inquiries
   and observable traces, and distinguish no result, weak results and provider
   failure. Do not treat mock checks as proof of relevance or grounding.
-- **Prioritize starting search.** Compare top-three ranking with the experimental
-  opt-in provider selection from 20 candidate titles/headings on labeled
-  inquiries; retain the original inquiry and assess retrieval separately. The
-  user favors provider-selected starts as the future default; four user-run
-  paired cases were promising, but selection relevance and broad provider
-  compatibility are not yet established. The current default is unchanged.
+- **Prioritize starting search.** Standard scry now uses provider selection from
+  up to 20 candidate titles/headings before bounded research. Four user-run
+  paired cases of the earlier opt-in selector were promising, but selection
+  relevance and broad provider compatibility are not yet established.
   Compare hand-selected search phrases offline too. Include multiple subjects,
-  aspect-sensitive questions and missing or ambiguous subjects. Hold changes
-  to editorial prompts and judgments of model research quality until starting
+  aspect-sensitive questions and missing or ambiguous subjects. The retired
+  shallow/deep prompts were consolidated for the new workflow; hold further
+  editorial prompt tuning and judgments of model research quality until starting
   search is more consistent. Live selector evaluation requires user consent.
 - An offline scripted trace observes the production edge-walk loop; the opt-in
   provider-decision trace is mock-tested but needs a separately authorized live
   evaluation. Scripted choices are not evidence of model behavior.
-- Replace current automatic depth and full-article selection only in a chosen
-  experiment; they remain implemented, not the intended final policy.
 - Review full-article evidence size, author-facing content and disclosure risks
   before broader use; no publication or eligibility policy is implemented.
 
@@ -93,8 +90,8 @@ states are not a claim of implemented transitions.
 - **Typed relationships and edge walk:** use for bounded research experiments.
   The v5 package compiles distributed relationship sidecars separately from
   wiki links; offline reports and scripted navigation can inspect them. The
-  opt-in `scry ... --edge-walk` starts with up to three ranked sections and
-  permits two model-requested hops. One user-reported ChatGPT session exercised
+  standard `scry` starts with up to three model-selected sections and permits
+  two model-requested hops. One user-reported ChatGPT session exercised
   this workflow; mocks and that session do not establish broad provider
   compatibility, retrieval quality, grounding or disclosure safety. Review
   relationship and link warnings, source eligibility and

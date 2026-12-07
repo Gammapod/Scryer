@@ -30,7 +30,7 @@ cannot inject scry options.
 reinterpreted`; `default input is a scry without parsing`; `default inquiry
 cannot become a scry option`; `default inquiry preserves quotation marks`;
 `default routing rejects invalid explicit scry options`; `default routing rejects
-invalid explicit speculation options`; `invalid option after deep is rejected`;
+invalid explicit speculation options`;
 `default routing preserves explicit exit`;
 `HOST-01 interactive host routes explicit commands and stops at exit`.
 
@@ -43,14 +43,21 @@ indeterminate proposal returns control. Only the public `help`, `scry` and
 dispatcher`; `indeterminate input returns control`. The allowlist rejection
 itself has **no dedicated direct test**.
 
-### CMD-03 — Scry dispatch validates inquiry and explicit profile (SW-01)
-`scry` requires an inquiry; `--deep` overrides automatic selection to deep.
-Automatic selection follows AUTO-01/02 below; this intentionally supersedes
-the draft's match-count-independent profile policy.
+### CMD-03 — Scry dispatch validates the inquiry
+`scry` requires an inquiry. Retired explicit `--deep`, `--edge-walk` and
+`--select-starts` options are rejected; they cannot select a different workflow.
+Literal and inferred inquiries remain data.
 
-**Tests:** `lookup receives validated inquiry`; `SW-01 direct and deep command
-profiles`; `invalid explicit option is not reinterpreted`; `AUTO-03 explicit
-deep remains an override`. Missing-inquiry handling has **no dedicated test**.
+**Tests:** `lookup receives validated inquiry`; `invalid explicit option is not
+reinterpreted`; `START-11 explicit scry rejects retired option --deep`;
+`START-11 explicit scry rejects retired option --edge-walk`;
+`START-11 explicit scry rejects retired option --select-starts`;
+`START-13 explicit scry rejects trailing retired option --deep`;
+`START-13 explicit scry rejects trailing retired option --edge-walk`;
+`START-13 explicit scry rejects trailing retired option --select-starts`;
+`START-14 explicit scry rejects unknown trailing option`. See the
+explicit, literal and inferred checks under START-01.
+Missing-inquiry handling has **no dedicated test**.
 
 ### CMD-04 — Speculation is labeled and uses recent exchanges
 The experimental command defaults to the `Uncorroborated speculation:` label,
@@ -85,39 +92,32 @@ Vault metadata warnings do not currently block package creation.
 **Test:** `SW-02 search validation failure stops workflow`.
 
 ### SW-03 — Composition context is bounded
-Ordinary composition receives the inquiry, profile and at most three projected evidence
-items, including potentially a full article body of at most 24,000 UTF-16
-characters; parser exchanges and session history are not automatically included.
+Composition starts with at most three provider-selected projected sections and
+may add two full endpoint articles; each body is capped at 24,000 UTF-16
+characters and combined context at 80,000. Factual scry does not include
+session history. These bounds do not prove grounding or an access policy.
 
-**Tests:** `F-04 K-05 K-13: shallow composition receives bounded selected
-evidence`; `SW-07 SQLite scry composes from ranked bounded package evidence`;
-`A-07 K-05: composition sends bounded task and evidence via free router`.
-These names reference specification requirements but do **not** prove semantic
-grounding or a general access policy.
+**Tests:** `START-04 workflow selects starts before existing edge walk`;
+`EW-14 two requests follow newly retrieved offers within hop limit`;
+`SW-07 SQLite scry composes from ranked bounded package evidence`.
 
-### SW-04 — Composition uses the selected editorial prompt
-Both profiles use the shared contract and their own prompt.
-
-**Tests:** `shallow composition selects its prompt`; `deep composition selects
-its prompt`.
+### SW-04 — Composition uses the editorial research prompt
+Scry uses a shared contract, factual instructions and the edge-walk protocol.
+**Tests:** `PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
+`PROMPT-01 ChatGPT edge-walk request assembles contract and task`.
 
 ### PROMPT-01 — Shared composition instructions
-OpenRouter and ChatGPT prepend `contract.md` to shallow, deep, edge-walk and
-speculation text-composition requests. Factual scry modes also receive the
-evidence-only grounding instruction; edge offers are navigation clues, not
-evidence. Ordinary scry and speculation receive the entry/evidence-ID output
-instruction; edge walk instead retains its handle-or-entry protocol. Speculation
+OpenRouter and ChatGPT prepend `contract.md` to scry and speculation
+text-composition requests. Scry receives the evidence-only grounding instruction;
+edge offers are navigation clues, not evidence. Speculation receives the
+entry/evidence-ID output instruction; scry uses the handle-or-entry protocol. Speculation
 asks for hypothetical inferences without treating history as established fact.
 Inquiry, evidence, history, opening and offers are untrusted data. These are
 prompt instructions, not enforced semantic guarantees. Intent parsers are
 separate structured command requests, not text composition.
 
-**Tests:** `PROMPT-01 OpenRouter shallow request assembles contract and task`;
-`PROMPT-01 OpenRouter deep request assembles contract and task`;
-`PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
+**Tests:** `PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
 `PROMPT-01 OpenRouter speculate request assembles contract and task`;
-`PROMPT-01 ChatGPT shallow request assembles contract and task`;
-`PROMPT-01 ChatGPT deep request assembles contract and task`;
 `PROMPT-01 ChatGPT edge-walk request assembles contract and task`;
 `PROMPT-01 ChatGPT speculate request assembles contract and task`.
 These mocked requests establish assembly, not provider compliance or grounding.
@@ -127,8 +127,7 @@ No candidates skips composition and reports no match in the experimental
 corpus. Workflow trace does not include selected section text.
 
 **Tests:** `F-07 K-13: no match does not invoke composition or claim
-nonexistence`; `SW-05 no-match trace`; `F-04 K-05 K-13: shallow composition
-receives bounded selected evidence`; `SW-07 SQLite no-match skips composition`.
+nonexistence`; `SW-05 no-match trace`; `SW-07 SQLite no-match skips composition`.
 
 ### SW-06 — Failure and response validation return safely
 Provider failure returns control; empty, oversized or complete verbatim-section
@@ -141,9 +140,9 @@ not establish semantic grounding, prevent paraphrased leakage, or prove every
 error path safe.
 
 ### SW-07 — SQLite retrieval is used by interactive scry
-The application ranks package sections and supplies at most three projected
-items, potentially including an article body, to composition. No-match does not
-invoke the composer.
+The application ranks package sections, allows selection of up to three
+projected sections and permits bounded endpoint reads. No-match does not invoke
+the composer.
 
 **Tests:** `SW-07 SQLite scry composes from ranked bounded package evidence`;
 `SW-07 SQLite no-match skips composition`.
@@ -161,21 +160,13 @@ assembly selects the storage adapter.
 **Test:** `SW-09 workflow consumes knowledge search through an
 implementation-independent contract`.
 
-### AUTO-01 — Automatic depth and article selection
-Two or more of the top three sections from one path select deep and replace
-those sections with the complete article body without frontmatter; an unrelated
-selected section remains. Otherwise nonempty all-high selection selects deep;
-other salience combinations select shallow. Explicit deep overrides the profile.
-An oversized article or unterminated frontmatter fails before composition.
-This does not guarantee grounding, disclosure control or editorial quality.
+### AUTO-01 — No automatic depth or full-article substitution
+Salience and repeated section matches do not select a profile or replace
+selected sections with a full article. Endpoint reads remain explicitly requested
+through the research loop and bounded separately.
 
-**Tests:** `AUTO-01 repeated article sends body without frontmatter and retains
-other section`; `AUTO-02 single high salience selects deep section`; `AUTO-03
-low salience selects shallow`; `AUTO-03 explicit deep remains an override`;
-`AUTO-04 oversized article skips provider and returns shell control`; `AUTO-05
-full-article scry rejects complete selected section reproduction`. Unterminated
-frontmatter: `AUTO-06 unterminated frontmatter is not sent as full article
-evidence`. Live quality remains unverified.
+**Test:** `AUTO-01 repeated matches and high salience do not expand starting
+evidence to full article`.
 
 ### EVID-01 — Model-facing evidence must be narrowly projected
 The workflow projects search candidates into `CompositionEvidence` before
@@ -192,10 +183,9 @@ access policy is implemented.
 
 ## Knowledge compilation and search
 
-### EW-01 — Opt-in provider edge walk
-Explicit edge walk begins with the exact top three ranked sections as evidence,
-without ordinary scry's repeated-path full-body substitution. The ordinary
-automatic profile and explicit deep override still apply. It offers
+### EW-01 — Bounded provider research
+Scry begins with provider-selected sections without match-count-driven full-body
+substitution. It offers
 directed semantic relationships from every selected and subsequently visited
 article. A current request-local handle selects an unvisited other endpoint;
 at most two hops and three calls are allowed. Offers carry only handle, subject
@@ -206,8 +196,8 @@ clues, not evidence. Inquiry, fields, article and combined context are bounded.
 The ordinary trace identifies the edge-walk prompt and each retrieved article's authored
 ID, not its handle or path; dotted IDs with nonempty safe segments are supported.
 Missing, ambiguous or unsafe-to-print IDs are `unavailable`. It excludes source
-text and relationship metadata. The selected provider is used without fallback. Ordinary and literal scrys
-remain unchanged. No live model quality, provider compatibility, eligibility or
+text and relationship metadata. The selected provider is used without fallback.
+No live model quality, provider compatibility, eligibility or
 grounding is established.
 
 **Tests:** `EW-01 package preserves authored time in edge offers`; `EW-02
@@ -215,14 +205,14 @@ requested other endpoint adds evidence and offers incoming edges`; `EW-03 stale
 handles fail closed`; `EW-04 OpenRouter mock uses selected model and projected
 timed offers`; `EW-05 ChatGPT mock uses projected timed offers`; `EW-06 malformed
 provider response fails safely`; `EW-07 evidence IDs and inquiry budget are
-enforced`; `EW-08 no match skips edge walk provider`; `EW-09 only explicit scry
-enables edge walk`; `EW-10 followed edge trace contains retrieved authored ID only`;
-`EW-11 edge walk starts with exact top three sections and preserves automatic
-profile`; `EW-12 edge walk trace names actual prompt`; `EW-13 explicit deep
-overrides edge walk profile`; `EW-14 two requests follow newly retrieved offers
+enforced`; `EW-08 no match skips edge walk provider`;
+`EW-10 followed edge trace contains retrieved authored ID only`;
+`EW-14 two requests follow newly retrieved offers
 within hop limit`; `EW-15 missing or ambiguous authored ID is unavailable`;
 `EW-16 dotted authored ID is traced locally but not exposed in offers`;
-`EW-17 unsafe trace IDs fail closed`.
+`EW-17 unsafe trace IDs fail closed`; `EW-24 oversized endpoint stops before
+another decision`; `EW-25 unterminated endpoint frontmatter stops before another
+decision`.
 These checks do not cover every limit or error path.
 
 ### EW-18 — Offline scripted research trace
@@ -241,7 +231,7 @@ establish relevance, live-provider behavior, or disclosure eligibility.
 
 ### EW-19 — Opt-in interactive research diagnostics
 The explicit startup option `--dev-research-trace` routes a separate diagnostic
-callback to explicit edge-walk scrys. It shows actual offered handles and
+callback to scrys. It shows actual offered handles and
 JSON-escaped relationship fields, budget counts, validated handle requests,
 successful safe-ID reads, and model finish or fixed failure. No-match is
 reported without a provider decision. It does not emit article bodies, raw
@@ -259,8 +249,8 @@ option`; `EW-23 failed reads do not trace a successful read or exception text`.
 These use offline synthetic fixtures and scripted decisions; live behavior is
 untested.
 
-### START-01 — Optional provider-selected starting sections
-Only explicit `scry ... --edge-walk --select-starts` enables this experiment.
+### START-01 — Provider-selected starting sections
+Explicit, literal and inferred scrys use this workflow.
 Up to 20 ranked section candidates are projected to request-local handles,
 titles and headings, with no paths, body text, scores or aliases. The selected
 provider receives the original inquiry and returns zero to three distinct
@@ -268,8 +258,8 @@ currently offered handles; the application rejects unknown, duplicate and excess
 handles without fallback. The inquiry is bounded to 2,000 and each label to 256
 UTF-16 characters before the selector call. No candidates skip the selector;
 empty selection skips edge walk. Selected sections become initial evidence and
-their paths seed the existing edge walk; profile selection uses those sections
-and validation checks their text. One selection call is additional to the
+their paths seed the existing edge walk and validation checks their text.
+One selection call is additional to the
 existing edge-walk budget. Optional development diagnostics expose candidate
 labels and selected handles. There is no publication or eligibility policy.
 
@@ -279,10 +269,11 @@ handles but allows no selection`; `START-03 oversized labels stop before
 provider selection`; `START-04 workflow selects starts before existing edge
 walk`; `START-05 no selected starts or no candidates skips edge walk`;
 `START-06 both provider mocks send scoped candidate labels with selected model`;
-`START-07 malformed provider selection fails closed`; `START-08 explicit shell
-option selects starts before edge walk`; `START-09 selected starts require
-explicit edge walk`; `START-10 selection can supply a section below the original
-top three`. These offline synthetic and mocked checks do not establish
+`START-07 malformed provider selection fails closed`; `START-08 explicit and
+literal scry select starts and walk edges`; `START-09 inferred scry selects starts
+and walks edges`; `START-10 selection can supply a section below the original
+top three`; `START-12 invalid selected handle fails closed and shell recovers`.
+These offline synthetic and mocked checks do not establish
 live provider compatibility, selection relevance, grounding or disclosure.
 
 ### NAV-01 — Offline synthetic navigation experiment
@@ -310,7 +301,7 @@ stale and unoffered handles`; `NAV-02 navigation rejects fabricated handle`;
 oversized article before decision`; `NAV-04 navigation bounds cumulative
 evidence context`; `NAV-04 navigation bounds offers before decision`; `NAV-05
 navigation experiment runs offline as standalone command`; `NAV-04 navigation bounds
-relationship fields before decision`; `NAV-05
+relationship fields before decision`; `NAV-05 navigation
 experiment rejects arguments`. These do not prove model quality or provider support.
 
 ### NAV-06 — Offline package navigation experiment
@@ -396,26 +387,14 @@ Compilation preserves scalar salience as authored; missing and non-scalar values
 remain distinct, with a warning for invalid values. The v4 package report groups
 the existing bounded section search by source path and shows each article's
 best score, salience and distinct incoming/outgoing linked-document counts,
-excluding self-links. It is diagnostic only and does not select depth.
-The report also proposes a profile and evidence using the actual first three
-ranked sections. Repeated article paths propose deep and a full article body;
-otherwise a nonempty all-high selection proposes deep and other selections
-propose shallow. No matches propose no composition. The report itself does not
-compose or account for explicit overrides and article-size failures.
+excluding self-links. It is diagnostic only; it also shows the top three ranked
+sections but does not predict provider-selected starting evidence.
 
 **Tests:** `inquiry report combines best matching section with distinct topic
 links and salience`; `inquiry report preserves unfamiliar salience and marks
 invalid metadata`; `inquiry report runs offline without source text`; `inquiry
-report distinguishes no matches`; `inquiry report rejects unavailable package`;
-`depth experiment proposes full article for repeated sections and retains other section`;
-`depth experiment proposes deep for one or more unique high sections`;
-`depth experiment proposes shallow for three low sections`; `depth experiment
-falls back for high low mixture`; `depth experiment falls back for invalid or
-unrecognized salience`; `depth experiment does not compose on no match`;
-`depth report uses exact top three search sections before grouping articles`;
-`depth report identifies proposed full article without revealing its contents`.
-Relevance, completeness of graph connectivity and usefulness for depth
-selection are not established.
+report distinguishes no matches`; `inquiry report rejects unavailable package`.
+Relevance and completeness of graph connectivity are not established.
 
 ### KB-03 — Package construction does not overwrite existing files
 A package is created at a new destination; attempting to recreate it does not

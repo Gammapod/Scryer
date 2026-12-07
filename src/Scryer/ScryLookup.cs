@@ -6,74 +6,53 @@ namespace Scryer;
 
 public sealed class ScryException(string message) : Exception(message);
 
-public interface IEntryComposer
+public interface IEntryComposer : IStartSelector, IEdgeWalkComposer { }
+
+public interface IEvidenceLookup : ILookup
 {
-    string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence);
+    string Lookup(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence,
+        Action<string>? researchTrace = null);
 }
 
-public interface ITraceableLookup : ILookup
+public interface IEdgeWalkGraph
 {
-    string Lookup(string inquiry, bool deep, Action<string> trace);
+    void Validate() { }
+    CompositionEvidence GetArticle(string path);
+    IReadOnlyList<EdgeWalkLink> GetEdges(string path);
+    string? GetArticleId(string path) => null;
 }
 
-public interface IEvidenceLookup : ITraceableLookup
-{
-    string Lookup(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence);
-}
-
-public interface IEdgeWalkLookup
-{
-    string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence);
-    string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence,
-        Action<string>? researchTrace) => LookupEdgeWalk(inquiry, deep, trace, captureEvidence);
-}
-
-public sealed class ScryLookup : IEvidenceLookup, IEdgeWalkLookup, IStartSelectionLookup
+public sealed class ScryLookup : IEvidenceLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
+    private readonly IEdgeWalkGraph? graph;
 
-    public ScryLookup(IKnowledgeSearch search, IEntryComposer composer)
+    public ScryLookup(IKnowledgeSearch search, IEntryComposer composer, IEdgeWalkGraph? graph = null)
     {
         this.search = search;
         this.composer = composer;
+        this.graph = graph ?? search as IEdgeWalkGraph ??
+            (search is SqliteKnowledgeSearch sqlite ? new SqliteEdgeWalkGraph(sqlite) : null);
     }
 
-    public string Lookup(string inquiry, bool deep) => Lookup(inquiry, deep, _ => { });
+    public string Lookup(string inquiry) => Lookup(inquiry, _ => { }, _ => { });
 
-    public string Lookup(string inquiry, bool deep, Action<string> trace)
-        => Lookup(inquiry, deep, trace, _ => { });
-
-    public string Lookup(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence)
+    public string Lookup(string inquiry, Action<string> trace,
+        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
     {
         search.Validate();
-        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence);
+        var activeGraph = graph ?? throw new ScryException("Edge walk is unavailable for this knowledge source.");
+        activeGraph.Validate();
+        return ScryWorkflow.Execute(search, composer, activeGraph, inquiry, trace, captureEvidence, researchTrace);
     }
 
-    public string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence)
-        => LookupEdgeWalk(inquiry, deep, trace, captureEvidence, null);
-
-    public string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence,
-        Action<string>? researchTrace)
+    private sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
     {
-        search.Validate();
-        if (search is not SqliteKnowledgeSearch sqlite)
-            throw new ScryException("Edge walk requires a v5 SQLite knowledge package.");
-        if (composer is not IEdgeWalkComposer walker)
-            throw new ScryException("Edge walk is unavailable for the selected provider.");
-        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence, sqlite, walker, researchTrace);
-    }
-
-    public string LookupSelectedEdgeWalk(string inquiry, bool deep, Action<string> trace,
-        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace)
-    {
-        search.Validate();
-        if (search is not SqliteKnowledgeSearch sqlite)
-            throw new ScryException("Edge walk requires a v5 SQLite knowledge package.");
-        if (composer is not IEdgeWalkComposer walker || composer is not IStartSelector selector)
-            throw new ScryException("Start selection is unavailable for the selected provider.");
-        _ = sqlite.GetEdges("");
-        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence, sqlite, walker, researchTrace, selector);
+        public void Validate() => _ = search.GetEdges("");
+        public CompositionEvidence GetArticle(string path) => search.GetArticle(path);
+        public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => search.GetEdges(path);
+        public string? GetArticleId(string path) => search.GetArticleId(path);
     }
 }
 
@@ -125,7 +104,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         try
         {
             var input = JsonSerializer.Serialize(new {
-                inquiry = walk.Inquiry, profile = walk.Deep ? "deep" : "shallow",
+                inquiry = walk.Inquiry,
                 evidence = walk.Evidence.Select((e, i) => new { id = i + 1, title = e.Title, heading = e.Heading, text = e.Text }),
                 offers = walk.Offers.Select(o => new { handle = o.Handle, subject = o.Subject, predicate = o.Predicate, @object = o.Object, time = o.Time })
             });
@@ -137,7 +116,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
                         handle = new { type = new[] { "string", "null" } }, entry = new { type = new[] { "string", "null" } },
                         evidence_ids = new { type = "array", items = new { type = "integer" } }
                     }, required = new[] { "handle", "entry", "evidence_ids" }, additionalProperties = false } } },
-                max_tokens = walk.Deep ? 3072 : 2048
+                max_tokens = 3072
             };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
@@ -164,13 +143,10 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
             throw new ScryException("OpenRouter edge walk unavailable or returned an invalid response.");
         }
     }
-    public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
-        => Send(inquiry, deep, evidence, null, null);
-
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
-        => Send(query ?? "", false, evidence, history, startLabel);
+        => Send(query ?? "", evidence, history, startLabel);
 
-    private string Send(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history, string? startLabel)
+    private string Send(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {
         var apiKey = ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -178,7 +154,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         string instructions;
         try
         {
-            instructions = PromptFiles.Instructions(history is null ? ScryWorkflow.PromptName(deep) : "speculate");
+            instructions = PromptFiles.Instructions("speculate");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -189,7 +165,6 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         var input = JsonSerializer.Serialize(new
         {
             inquiry,
-            profile = history is null ? (deep ? "deep" : "shallow") : "speculation",
             history,
             start_label = startLabel,
             evidence = evidence.Select((item, index) => new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text })
@@ -222,7 +197,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
                 }
             },
             // Reasoning tokens share this budget with the final structured output.
-            max_tokens = deep ? 3072 : 2048
+            max_tokens = 2048
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);

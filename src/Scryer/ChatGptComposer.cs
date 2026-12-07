@@ -47,7 +47,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
     {
         var input = JsonSerializer.Serialize(new
         {
-            inquiry = request.Inquiry, profile = request.Deep ? "deep" : "shallow",
+            inquiry = request.Inquiry,
             evidence = request.Evidence.Select((e, i) => new { id = i + 1, title = e.Title, heading = e.Heading, text = e.Text }),
             offers = request.Offers.Select(o => new { handle = o.Handle, subject = o.Subject, predicate = o.Predicate, @object = o.Object, time = o.Time })
         });
@@ -94,22 +94,19 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             throw new ScryException("ChatGPT edge walk unavailable or returned an invalid response.");
         }
     }
-    public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence) =>
-        ComposeAsync(inquiry, deep, evidence, null, null).GetAwaiter().GetResult();
-
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
-        ComposeAsync(query ?? "", false, evidence, history, startLabel).GetAwaiter().GetResult();
+        SpeculateAsync(query ?? "", evidence, history, startLabel).GetAwaiter().GetResult();
 
-    private async Task<string> ComposeAsync(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history, string? startLabel)
+    private async Task<string> SpeculateAsync(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {
         if (string.IsNullOrWhiteSpace(accessToken))
             throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
         try
         {
-            var instructions = PromptFiles.Instructions(history is null ? ScryWorkflow.PromptName(deep) : "speculate");
+            var instructions = PromptFiles.Instructions("speculate");
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, deep, evidence, history, startLabel),
+            request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, evidence, history, startLabel),
                 Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);

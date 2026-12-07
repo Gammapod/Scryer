@@ -7,7 +7,7 @@ public static class PromptFiles
             ? new[] { "contract.md", "entry-output.md", "speculate.md" }
             : task == "scry-edge-walk"
                 ? new[] { "contract.md", "scry-factual.md", "scry-edge-walk.md" }
-                : new[] { "contract.md", "scry-factual.md", "entry-output.md", task + ".md" })
+                : new[] { "contract.md", "scry-factual.md", "entry-output.md" })
         .Select(Read));
 
     public static string Read(string name)

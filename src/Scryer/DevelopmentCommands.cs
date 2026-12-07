@@ -204,12 +204,7 @@ public static class DevelopmentCommands
                 {
                     var articles = SqliteKnowledgePackage.InspectInquiry(args[1], string.Join(" ", args[2..]), out var sections);
                     output.WriteLine("DEVELOPMENT INQUIRY REPORT: best matching section per article; up to 50 search hits; scores are not probabilities.");
-                    var proposal = DepthExperiment.Evaluate(sections);
-                    output.WriteLine($"EXPERIMENTAL DEPTH PROPOSAL: {proposal.Profile} — {proposal.Reason}. Explicit overrides and article-size failures are not included.");
-                    foreach (var item in proposal.Evidence)
-                        output.WriteLine(item.Heading is null
-                            ? $"  WOULD SEND article body (without frontmatter): {item.Path}"
-                            : $"  WOULD SEND section: {item.Path} | {item.Heading}");
+                    output.WriteLine("TOP THREE SECTIONS: ranked search only; selection and research may choose other results.");
                     for (var i = 0; i < sections.Count; i++)
                     {
                         var section = sections[i];

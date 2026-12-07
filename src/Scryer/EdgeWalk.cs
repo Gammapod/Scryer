@@ -8,7 +8,7 @@ namespace Scryer;
 // Paths remain application-only; the model receives only the projected offers.
 public sealed record EdgeWalkLink(string SubjectPath, string ObjectPath, string SubjectTitle, string Predicate, string ObjectTitle, string? Time = null);
 public sealed record EdgeWalkOffer(string Handle, string Subject, string Predicate, string Object, string? Time = null);
-public sealed record EdgeWalkRequest(string Inquiry, bool Deep, IReadOnlyList<CompositionEvidence> Evidence, IReadOnlyList<EdgeWalkOffer> Offers);
+public sealed record EdgeWalkRequest(string Inquiry, IReadOnlyList<CompositionEvidence> Evidence, IReadOnlyList<EdgeWalkOffer> Offers);
 public sealed record EdgeWalkResponse(string? Handle, string? Entry, IReadOnlyList<int> EvidenceIds);
 public sealed record EdgeWalkResult(string Entry, IReadOnlyList<CompositionEvidence> Evidence);
 public interface IEdgeWalkComposer { EdgeWalkResponse Decide(EdgeWalkRequest request); }
@@ -17,12 +17,12 @@ public static class EdgeWalk
 {
     public const int MaxHops = 2, MaxCalls = 3, MaxOffers = 16, MaxField = 256, MaxInquiry = 2000, MaxContext = 80000;
 
-    public static EdgeWalkResult Run(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> initial,
+    public static EdgeWalkResult Run(string inquiry, IReadOnlyList<CompositionEvidence> initial,
         IReadOnlyList<string> selectedPaths, Func<string, CompositionEvidence> read,
         Func<string, IReadOnlyList<EdgeWalkLink>> edges, Func<EdgeWalkRequest, EdgeWalkResponse> decide, Action<string>? trace = null,
         Func<string, string?>? articleId = null, Action<string>? researchTrace = null)
     {
-        try { return RunCore(inquiry, deep, initial, selectedPaths, read, edges, decide, trace, articleId, researchTrace); }
+        try { return RunCore(inquiry, initial, selectedPaths, read, edges, decide, trace, articleId, researchTrace); }
         catch
         {
             researchTrace?.Invoke("research stop=failure");
@@ -30,7 +30,7 @@ public static class EdgeWalk
         }
     }
 
-    private static EdgeWalkResult RunCore(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> initial,
+    private static EdgeWalkResult RunCore(string inquiry, IReadOnlyList<CompositionEvidence> initial,
         IReadOnlyList<string> selectedPaths, Func<string, CompositionEvidence> read,
         Func<string, IReadOnlyList<EdgeWalkLink>> edges, Func<EdgeWalkRequest, EdgeWalkResponse> decide, Action<string>? trace,
         Func<string, string?>? articleId, Action<string>? researchTrace)
@@ -63,7 +63,7 @@ public static class EdgeWalk
             if (researchTrace is not null)
                 foreach (var (offer, _) in choices)
                     researchTrace($"research offer={offer.Handle} subject={System.Text.Json.JsonSerializer.Serialize(offer.Subject)} predicate={System.Text.Json.JsonSerializer.Serialize(offer.Predicate)} object={System.Text.Json.JsonSerializer.Serialize(offer.Object)} time={System.Text.Json.JsonSerializer.Serialize(offer.Time)}");
-            var response = decide(new(inquiry, deep, evidence.ToArray(), choices.Select(c => c.Offer).ToArray()));
+            var response = decide(new(inquiry, evidence.ToArray(), choices.Select(c => c.Offer).ToArray()));
             if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > evidence.Count))
                 throw new ScryException("Edge walk provider returned invalid evidence IDs.");
             if (response.Handle is null)

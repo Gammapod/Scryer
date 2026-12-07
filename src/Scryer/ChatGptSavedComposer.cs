@@ -15,9 +15,6 @@ public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, Ht
         Run(composer => { result = composer.Decide(request); return ""; });
         return result!;
     }
-    public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
-        => Run(composer => composer.Compose(inquiry, deep, evidence));
-
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
         => Run(composer => composer.Speculate(query, history, evidence, startLabel));
 

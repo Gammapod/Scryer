@@ -16,7 +16,7 @@ public interface IParserModelInfo
 
 public interface ILookup
 {
-    string Lookup(string inquiry, bool deep);
+    string Lookup(string inquiry);
 }
 
 // Deliberately limited stand-in for a future model adapter, not a general parser.
@@ -37,7 +37,7 @@ public sealed class ScriptedParser : IIntentParser
 
 public sealed class StubLookup : ILookup
 {
-    public string Lookup(string inquiry, bool deep) =>
+    public string Lookup(string inquiry) =>
         "[Placeholder only: no canon has been retrieved or generated.]";
 }
 
@@ -98,7 +98,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--deep] <inquiry> [--edge-walk [--select-starts]], scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "connect":
             case "disconnect":
@@ -111,40 +111,15 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine(providerConnection?.Invoke(request.Name, connectionArgs[0], connectionArgs.Length == 2) ?? "Provider connection management is unavailable.");
                 break;
             case "scry":
-                if (!literalInquiry && argument == "--help")
+                if (!literalInquiry && depth == 0 && argument == "--help")
                 {
-                    output.WriteLine("Usage: scry [--deep] <inquiry> [--edge-walk [--select-starts]]");
+                    output.WriteLine("Usage: scry <inquiry>");
                     break;
                 }
-                var deep = false;
-                var edgeWalk = false;
-                var selectStarts = false;
-                if (!literalInquiry && depth == 0 && argument.EndsWith(" --select-starts", StringComparison.Ordinal))
-                {
-                    selectStarts = true;
-                    argument = argument[..^16].TrimEnd();
-                }
-                if (!literalInquiry && depth == 0 && argument.EndsWith(" --edge-walk", StringComparison.Ordinal))
-                {
-                    edgeWalk = true;
-                    argument = argument[..^12].TrimEnd();
-                }
-                if (selectStarts && !edgeWalk)
-                {
-                    output.WriteLine("--select-starts requires --edge-walk. Try scry --help.");
-                    break;
-                }
-                if (!literalInquiry && argument.StartsWith("--deep ", StringComparison.Ordinal))
-                {
-                    deep = true;
-                    argument = argument[7..].Trim();
-                    if (argument.StartsWith('-'))
-                    {
-                        output.WriteLine("Unknown option. Try scry --help.");
-                        break;
-                    }
-                }
-                else if (!literalInquiry && argument.StartsWith('-'))
+                if (!literalInquiry && depth == 0 &&
+                    (argument.StartsWith('-') ||
+                     Regex.Matches(argument, "\"[^\"]*\"|'[^']*'|\\S+").Select(m => m.Value)
+                         .Any(token => token.StartsWith("--", StringComparison.Ordinal))))
                 {
                     output.WriteLine("Unknown option. Try scry --help.");
                     break;
@@ -155,22 +130,14 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine("An inquiry is required. Try scry --help.");
                     break;
                 }
-                Trace(depth + 1, $"lookup {Quote(argument)} profile={(deep ? "deep" : "shallow")}");
+                Trace(depth + 1, $"lookup {Quote(argument)}");
                 string result;
                 IReadOnlyList<CompositionEvidence> usedEvidence = [];
                 try
                 {
-                    result = selectStarts
-                        ? (lookup as IStartSelectionLookup ?? throw new ScryException("Starting selection is unavailable for this knowledge source."))
-                            .LookupSelectedEdgeWalk(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
-                        : edgeWalk
-                        ? (lookup as IEdgeWalkLookup ?? throw new ScryException("Edge walk is unavailable for this knowledge source."))
-                            .LookupEdgeWalk(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
-                        : lookup is IEvidenceLookup evidenced
-                        ? evidenced.Lookup(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray())
-                        : lookup is ITraceableLookup traced
-                        ? traced.Lookup(argument, deep, command => Trace(depth + 2, command))
-                        : lookup.Lookup(argument, deep);
+                    result = lookup is IEvidenceLookup evidenced
+                        ? evidenced.Lookup(argument, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
+                        : lookup.Lookup(argument);
                 }
                 catch (ScryException e)
                 {

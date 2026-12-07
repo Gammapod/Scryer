@@ -5,14 +5,13 @@ namespace Scryer;
 // Builds the Responses request; authentication and transport belong to the composer.
 public static class ChatGptCompositionRequest
 {
-    public static string Create(string model, string instructions, string inquiry, bool deep,
+    public static string Create(string model, string instructions, string inquiry,
         IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history = null, string? startLabel = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         var input = JsonSerializer.Serialize(new
         {
             inquiry,
-            profile = history is null ? (deep ? "deep" : "shallow") : "speculation",
             history,
             start_label = startLabel,
             evidence = evidence.Select((item, index) =>

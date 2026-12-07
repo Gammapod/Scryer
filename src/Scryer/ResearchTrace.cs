@@ -29,7 +29,7 @@ public static class ResearchTrace
         var hops = 0;
         var initial = selected.Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).ToArray();
         var paths = selected.Select(hit => hit.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
-        EdgeWalk.Run(inquiry, false, initial, paths, search.GetArticle, search.GetEdges, request =>
+        EdgeWalk.Run(inquiry, initial, paths, search.GetArticle, search.GetEdges, request =>
         {
             calls++;
             output.WriteLine($"DECISION {calls}: hops={hops}/{EdgeWalk.MaxHops} evidence={request.Evidence.Count} offers={request.Offers.Count}");

@@ -55,10 +55,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | Command | Implemented behavior |
 | --- | --- |
 | `help` | Print available commands. No model call. |
-| `scry <inquiry>` | Search the package and automatically select shallow or deep treatment using the rule below. |
-| `scry --deep <inquiry>` | Force deep treatment, regardless of the automatic profile. |
-| `scry <inquiry> --edge-walk` | Opt into experimental bounded model-directed semantic-relationship navigation. |
-| `scry <inquiry> --edge-walk --select-starts` | Experimentally let the selected model choose starting sections from up to 20 search candidates before edge walk. |
+| `scry <inquiry>` | Search the package, let the selected model choose starting sections, and perform bounded relationship research before composing. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
@@ -69,6 +66,8 @@ By default, unrecognized input is treated as a literal scry inquiry without a
 parser model call. Recognized commands with invalid options report an error
 instead. With the optional Ollama decision parser, unrecognized input is parsed
 to propose `help`, `scry` or `speculate`; the shell validates the proposal.
+The former explicit scry options `--deep`, `--edge-walk` and `--select-starts`
+are retired and rejected; they are not silently reinterpreted as commands.
 `parse` is a traced internal step, not an explicit public command. Unsupported
 options, parser failures and lookup errors return control to the shell.
 
@@ -83,7 +82,7 @@ or not session logging is enabled. With no question a previous exchange is
 required. Neither flag is enabled by default:
 
 - `--past-searches` includes the projected sections or full article bodies actually sent to the scry
-  composer for scrys among those eight exchanges (up to three items per scry), not
+  composer for scrys among those eight exchanges, not
   all search results. Repeated excerpts are deduplicated.
 - `--new-search` requires a question and includes up to three fresh excerpts.
   A no-match still permits conjecture from the session. Both flags may be used
@@ -110,11 +109,8 @@ instructions, not by a model-enforced security boundary.
 
 ## Current scry workflow
 
-Explicit `scry <inquiry> --edge-walk` (also with leading `--deep`) uses the
-selected OpenRouter or ChatGPT composer and a v5 package. It starts with the
-exact top three ranked sections as evidence, without replacing repeated article
-sections with a full body. The ordinary automatic profile decision still applies,
-and `--deep` still overrides it. It offers relationships for all selected articles.
+Each scry uses the selected OpenRouter or ChatGPT composer and a v5 package.
+It offers relationships for all selected articles.
 The model can finish or request another endpoint; newly read articles also
 contribute offers. It makes at most three decisions and two hops, never revisits
 an article, and limits offers to 16 per decision, fields to 256 characters,
@@ -126,7 +122,7 @@ successful hop, not its handle or path. Missing, ambiguous, or unsafe-to-print
 IDs appear as `unavailable`; dotted IDs with nonempty safe segments are supported.
 Relationship metadata and source text are not included in the ordinary trace.
 
-With startup option `--dev-research-trace`, explicit edge-walk scrys additionally
+With startup option `--dev-research-trace`, scrys additionally
 print development diagnostics to standard error: decision and hop budgets,
 offered handles and relationship fields, validated requests, successful reads
 by safe authored ID, and completion or failure. This is actual provider-directed
@@ -134,12 +130,12 @@ behavior, not the offline scripted trace. The diagnostics omit article bodies
 and provider response text but include potentially sensitive relationship titles,
 predicates, times and IDs; treat captured standard error as sensitive. They are
 not included by `--session-log`, which records normal output only. Untrusted
-relationship fields are JSON-escaped. The option does not turn on edge walk or
-change its budgets, prompt, provider selection, or requests. No-match scrys
+relationship fields are JSON-escaped. The option does not change research
+budgets, prompt, provider selection, or requests. No-match scrys
 report no match without a provider call. Diagnostics do not prove relevance,
 grounding or safe disclosure.
 
-The further opt-in `scry <inquiry> --edge-walk --select-starts` first sends
+Scry first sends
 the selected provider the original inquiry and up to 20 ranked section
 handles, article titles and section headings. It does not send section bodies,
 paths, IDs, scores, aliases or links for this decision. The model can select
@@ -149,10 +145,8 @@ An empty selection reports that no suitable starting material was selected and
 skips the walk; no search candidates skip selection. Invalid handles, oversized
 candidate labels or provider failure return an error rather than falling back.
 Each candidate title and heading is limited to 256 UTF-16 characters and the
-inquiry to 2,000. This adds one provider call before the existing up-to-three
-edge-walk decisions. The automatic shallow/deep rule still runs on the chosen
-sections, with `--deep` overriding it. `--select-starts` requires `--edge-walk`
-and must follow it; literal and inferred inquiries cannot enable either option.
+inquiry to 2,000. This adds one provider call before the up-to-three
+edge-walk decisions. There are no shallow/deep profiles or scry options.
 With `--dev-research-trace`, candidate labels and validated selections are also
 shown on standard error. Even the selection call transmits setting metadata;
 there is no eligibility filter, and live provider compatibility and selection
@@ -165,15 +159,17 @@ made timeless. IDs, paths, sources and provenance are not sent as relationship
 metadata. An edge is a navigation clue, not evidence or proof; only selected
 and requested article text is evidence. Inquiry, relationship fields and source
 text are untrusted, and prompts cannot guarantee model compliance. Live
-compatibility and quality remain unverified. Literal or model-inferred input
-cannot enable the option.
+compatibility and quality remain unverified.
 
 ```mermaid
 flowchart TD
     READY[Ready] --> SEARCH[Search]
     SEARCH --> ASSESS[Assess]
     ASSESS -->|no candidates| DONE[Done: no match]
-    ASSESS -->|candidates| COMPOSE[Compose]
+    ASSESS -->|candidates| SELECT[Select starting evidence]
+    SELECT -->|selected| COMPOSE[Research and compose]
+    SELECT -->|none selected| DONE
+    SELECT -->|provider failure| READY
     COMPOSE -->|response| VALIDATE[Validate]
     COMPOSE -->|provider failure| READY
     SEARCH -->|package or search failure| READY
@@ -181,21 +177,17 @@ flowchart TD
     DONE --> READY
 ```
 
-Assessment selects up to three ranked sections. If two or more come from the
-same article, it selects deep treatment and sends that article body without
-frontmatter, plus any selected section from another article. Otherwise, if all
-selected sections have `high` salience it selects deep; other combinations use
-shallow. `--deep` overrides the profile but not evidence selection. No matches
-skip composition. Older v1–v3 packages lack indexed salience and therefore
-cannot trigger the all-high rule; rebuild to use salience.
-
-A full body over 24,000 UTF-16 characters, or one with unterminated
-frontmatter, causes an error before composition rather than truncation. Full
+Selected sections are used as evidence without match-count-driven full-article
+substitution; follow-up requests may read entire endpoint articles. A full body
+over 24,000 UTF-16 characters, or one with unterminated
+frontmatter, causes an error before that body is sent to a subsequent decision,
+rather than truncation. Full
 article bodies may include author-facing material, and are sent to the selected
 provider; there is no publication or access filter. Retrieval-only metadata is
 not passed to the composer. Assessment does not resolve subject/aspect
 independently or use a confidence threshold. Validation checks
-length and complete verbatim selected-section reproduction; the composer checks
+nonempty output, a 3,000 UTF-16-character maximum and complete verbatim
+evidence/selected-section reproduction; the composer checks
 evidence IDs. These checks do not guarantee grounding, semantic scope or
 confidentiality. A returned no-match or validation-failure message still
 updates the active inquiry; a thrown lookup error does not.
@@ -223,7 +215,8 @@ comparison does not assess relevance. This development output includes queries,
 paths and headings, which may expose setting information.
 
 `--trace-research` is an offline development experiment using the production
-edge-walk loop and the same top three starting sections as edge-walk scry. A
+edge-walk loop with the top three ranked sections as scripted starts. Unlike
+interactive scry, it does not run provider starting selection. A
 script always requests the first offered handle and finishes when none are
 available or the two-hop budget is reached; it does not judge relevance or
 simulate a model. The trace shows starting section metadata, budgets, each
@@ -304,15 +297,8 @@ salience are reported separately; unfamiliar scalar values are retained rather
 than ranked. The report requires a v4 or v5 package, uses no model,
 and may expose setting paths, headings and metadata. Search scores are ranking
 signals, not probabilities; unresolved links are absent from counts. It does
-does not itself execute a scry. The report also shows the automatic depth decision
-and the exact top three search sections used to calculate it. Two or more
-sections from one article propose deep and that article's full body without
-frontmatter, plus any section from another article. Otherwise, one or more
-sections all marked high propose deep; other salience combinations propose
-shallow. No matches propose no composition. The report lists the proposed
-evidence but does not send it. The explicit `--deep` override and oversized-article
-failure are not included in this report's prediction. A full body may
-include author-facing material and there is no access filter.
+not itself execute a scry. The report also shows the top three ranked sections;
+it does not predict which candidates the provider will select.
 
 The experimental graph resolves wiki links by vault path, unique filename or
 alias, including unique heading targets. Unresolved or ambiguous links are
