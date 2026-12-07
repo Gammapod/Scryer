@@ -2,6 +2,14 @@ namespace Scryer;
 
 public static class PromptFiles
 {
+    public static string Instructions(string task) => string.Join("\n\n",
+        (task == "speculate"
+            ? new[] { "contract.md", "entry-output.md", "speculate.md" }
+            : task == "scry-edge-walk"
+                ? new[] { "contract.md", "scry-factual.md", "scry-edge-walk.md" }
+                : new[] { "contract.md", "scry-factual.md", "entry-output.md", task + ".md" })
+        .Select(Read));
+
     public static string Read(string name)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "prompts", name);

@@ -1,3 +1,3 @@
-The user is seeking inferrence about a specific topic. Given the existing knowledge, make one or two inferences related to the recent queries.
+The user is seeking inference about a specific topic. Make one or two clearly hypothetical inferences related to the recent queries, grounded in the supplied context. Do not present conjecture, prior generated responses, or previous hypotheses as established setting facts. Evidence may support an inference but does not establish it; do not invent factual premises. If the context is insufficient, say so.
 
 If start_label is provided, it will be printed immediately before your entry. Write a grammatical continuation of that exact opening, without repeating it. Do not treat the opening as evidence or imply an in-world theory exists merely because the opening says so.

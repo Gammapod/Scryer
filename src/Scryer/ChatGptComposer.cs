@@ -19,7 +19,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         });
         return JsonSerializer.Serialize(new
         {
-            model, instructions = PromptFiles.Read("scry-edge-walk.md"),
+            model, instructions = PromptFiles.Instructions("scry-edge-walk"),
             input = new[] { new { role = "user", content = input } }, store = false, stream = true,
             text = new { format = new { type = "json_schema", name = "edge_walk", strict = true,
                 schema = new { type = "object", properties = new {
@@ -72,10 +72,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
         try
         {
-            var instructions = history is null
-                ? PromptFiles.Read("contract.md") + "\n\n" +
-                    PromptFiles.Read(ScryWorkflow.PromptName(deep) + ".md")
-                : PromptFiles.Read("speculate.md");
+            var instructions = PromptFiles.Instructions(history is null ? ScryWorkflow.PromptName(deep) : "speculate");
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, deep, evidence, history, startLabel),

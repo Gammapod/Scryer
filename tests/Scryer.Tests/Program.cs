@@ -122,6 +122,32 @@ try
         EdgeWalk.ReadArticleId(ambiguousPackage, "Harbor.md") is null &&
         missingTrace.SequenceEqual(["edge-walk followed article-id=unavailable"]),
         "EW-15 missing or ambiguous authored ID is unavailable");
+    var dottedPackage = Path.Combine(navPackageDir, "dotted-id.sqlite");
+    SqliteKnowledgePackage.Create(dottedPackage, navVault with { Documents = navVault.Documents.Select(d =>
+        d with { RecordId = $"example.{d.RecordId}",
+            Markdown = $"---\nid: example.{d.RecordId}\n---\n{d.Markdown}" }).ToArray() });
+    var dottedTrace = new List<string>();
+    var dottedRequests = new List<EdgeWalkRequest>();
+    EdgeWalk.Run("q", false, [new("t", "", "e")], ["Beacon.md"],
+        _ => new("Harbor", "", "secret text"), p => EdgeWalk.ReadEdges(dottedPackage, p),
+        r =>
+        {
+            dottedRequests.Add(r);
+            return r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "answer", [1]);
+        }, dottedTrace.Add, p => EdgeWalk.ReadArticleId(dottedPackage, p));
+    Check(dottedTrace.SequenceEqual(["edge-walk followed article-id=example.harbor"]) &&
+        dottedRequests.All(r => !System.Text.Json.JsonSerializer.Serialize(r).Contains("example.harbor")),
+        "EW-16 dotted authored ID is traced locally but not exposed in offers");
+    Check(new[] { "../secret", "a/b", "a\\b", "a\ninjected", "a..b", ".hidden", "a.", new string('x', 257) }
+        .All(id =>
+        {
+            var trace = new List<string>();
+            EdgeWalk.Run("q", false, [new("t", "", "e")], ["a"],
+                _ => new("t", "", "e"), _ => [new("a", "b", "A", "links", "B")],
+                r => r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "answer", [1]),
+                trace.Add, _ => id);
+            return trace.SequenceEqual(["edge-walk followed article-id=unavailable"]);
+        }), "EW-17 unsafe trace IDs fail closed");
     var staleRejected = false;
     try
     {
@@ -724,6 +750,48 @@ Check(explicitRouterHandler.Body.Contains("\"model\":\"example/model:free\"") &&
     "OR-01 explicit model disables routing fallback");
 var openRouterComposer = new OpenRouterComposer("test-key", new HttpClient(compositionHandler));
 var directEvidence = new CompositionEvidence(lipendSections[0].Title, lipendSections[0].Heading, lipendSections[0].Text);
+foreach (var provider in new[] { "OpenRouter", "ChatGPT" })
+foreach (var mode in new[] { "shallow", "deep", "edge-walk", "speculate" })
+{
+    var routerMock = new CompositionHandler();
+    var chatMock = new ChatGptHandler();
+    var router = new OpenRouterComposer("key", new HttpClient(routerMock));
+    var chat = new ChatGptComposer("token", "model", new HttpClient(chatMock));
+    var evidence = new[] { new CompositionEvidence("Title", "Heading", "DATA_MARKER") };
+    if (mode == "edge-walk")
+    {
+        routerMock.Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer\",\"evidence_ids\":[1]}"}}]}""";
+        chatMock.Entry = """{"handle":null,"entry":"Answer","evidence_ids":[1]}""";
+        var request = new EdgeWalkRequest("INQUIRY_MARKER", false, evidence, [new("h1", "A", "relates_to", "B", null)]);
+        if (provider == "OpenRouter") router.Decide(request); else chat.Decide(request);
+    }
+    else if (mode == "speculate")
+    {
+        if (provider == "OpenRouter") router.Speculate("INQUIRY_MARKER", recentHistory, evidence, "Perhaps");
+        else chat.Speculate("INQUIRY_MARKER", recentHistory, evidence, "Perhaps");
+    }
+    else if (provider == "OpenRouter") router.Compose("INQUIRY_MARKER", mode == "deep", evidence);
+    else chat.Compose("INQUIRY_MARKER", mode == "deep", evidence);
+    using var assembled = System.Text.Json.JsonDocument.Parse(provider == "OpenRouter" ? routerMock.Body : chatMock.Body);
+    var root = assembled.RootElement;
+    var instructions = provider == "OpenRouter" ? root.GetProperty("messages")[0].GetProperty("content").GetString()! :
+        root.GetProperty("instructions").GetString()!;
+    var input = provider == "OpenRouter" ? root.GetProperty("messages")[1].GetProperty("content").GetString()! :
+        root.GetProperty("input")[0].GetProperty("content").GetString()!;
+    var task = mode == "speculate" ? "speculate.md" : mode == "edge-walk" ? "scry-edge-walk.md" : $"scry-{mode}.md";
+    var schema = provider == "OpenRouter" ? root.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema") :
+        root.GetProperty("text").GetProperty("format").GetProperty("schema");
+    Check(instructions.StartsWith(PromptFiles.Read("contract.md")) &&
+        instructions.Contains(PromptFiles.Read(task)) &&
+        instructions.Contains(PromptFiles.Read(mode == "speculate" ? "entry-output.md" : "scry-factual.md")) &&
+        (mode == "edge-walk" ? !instructions.Contains(PromptFiles.Read("entry-output.md")) :
+            instructions.Contains(PromptFiles.Read("entry-output.md"))) &&
+        (mode != "speculate" || !instructions.Contains(PromptFiles.Read("scry-factual.md"))) &&
+        !instructions.Contains("INQUIRY_MARKER") && !instructions.Contains("DATA_MARKER") &&
+        input.Contains("INQUIRY_MARKER") && input.Contains("DATA_MARKER") &&
+        schema.GetProperty("properties").TryGetProperty("handle", out _) == (mode == "edge-walk"),
+        $"PROMPT-01 {provider} {mode} request assembles contract and task");
+}
 openRouterComposer.Speculate("why lamps?", recentHistory, [directEvidence], "Perhaps");
 Check(compositionHandler.Body.Contains("speculation") && compositionHandler.Body.Contains("A short entry.") &&
     compositionHandler.Body.Contains("why lamps?") && compositionHandler.Body.Contains("Perhaps"), "OpenRouter speculation sends history and question");

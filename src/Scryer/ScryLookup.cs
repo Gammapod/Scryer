@@ -75,7 +75,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
             });
             var body = new {
                 model, provider = new { require_parameters = true, allow_fallbacks = false },
-                messages = new[] { new { role = "system", content = PromptFiles.Read("scry-edge-walk.md") }, new { role = "user", content = input } },
+                messages = new[] { new { role = "system", content = PromptFiles.Instructions("scry-edge-walk") }, new { role = "user", content = input } },
                 response_format = new { type = "json_schema", json_schema = new { name = "edge_walk", strict = true,
                     schema = new { type = "object", properties = new {
                         handle = new { type = new[] { "string", "null" } }, entry = new { type = new[] { "string", "null" } },
@@ -122,10 +122,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         string instructions;
         try
         {
-            instructions = history is null
-                ? PromptFiles.Read("contract.md") + "\n\n" +
-                    PromptFiles.Read(ScryWorkflow.PromptName(deep) + ".md")
-                : PromptFiles.Read("speculate.md");
+            instructions = PromptFiles.Instructions(history is null ? ScryWorkflow.PromptName(deep) : "speculate");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

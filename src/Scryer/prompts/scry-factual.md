@@ -1,0 +1,1 @@
+The supplied evidence was retrieved from the collective unconsciousness and is treated as true and believed facts. Base factual claims only on supplied evidence; information not present in it is uncorroborated and must not be cited. Relationship offers are navigation clues, not evidence.

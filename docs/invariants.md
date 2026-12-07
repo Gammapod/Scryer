@@ -101,6 +101,27 @@ Both profiles use the shared contract and their own prompt.
 **Tests:** `shallow composition selects its prompt`; `deep composition selects
 its prompt`.
 
+### PROMPT-01 — Shared composition instructions
+OpenRouter and ChatGPT prepend `contract.md` to shallow, deep, edge-walk and
+speculation text-composition requests. Factual scry modes also receive the
+evidence-only grounding instruction; edge offers are navigation clues, not
+evidence. Ordinary scry and speculation receive the entry/evidence-ID output
+instruction; edge walk instead retains its handle-or-entry protocol. Speculation
+asks for hypothetical inferences without treating history as established fact.
+Inquiry, evidence, history, opening and offers are untrusted data. These are
+prompt instructions, not enforced semantic guarantees. Intent parsers are
+separate structured command requests, not text composition.
+
+**Tests:** `PROMPT-01 OpenRouter shallow request assembles contract and task`;
+`PROMPT-01 OpenRouter deep request assembles contract and task`;
+`PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
+`PROMPT-01 OpenRouter speculate request assembles contract and task`;
+`PROMPT-01 ChatGPT shallow request assembles contract and task`;
+`PROMPT-01 ChatGPT deep request assembles contract and task`;
+`PROMPT-01 ChatGPT edge-walk request assembles contract and task`;
+`PROMPT-01 ChatGPT speculate request assembles contract and task`.
+These mocked requests establish assembly, not provider compliance or grounding.
+
 ### SW-05 — No-match and trace reflect actual execution
 No candidates skips composition and reports no match in the experimental
 corpus. Workflow trace does not include selected section text.
@@ -183,8 +204,9 @@ addition to the minimal fields); IDs, paths and source metadata stay local.
 Time, evidence and relationship text are untrusted, and edges are navigation
 clues, not evidence. Inquiry, fields, article and combined context are bounded.
 The trace identifies the edge-walk prompt and each retrieved article's authored
-ID, not its handle or path; missing, ambiguous or unsafe-to-print IDs are
-`unavailable`. It excludes source text and relationship metadata. The selected provider is used without fallback. Ordinary and literal scrys
+ID, not its handle or path; dotted IDs with nonempty safe segments are supported.
+Missing, ambiguous or unsafe-to-print IDs are `unavailable`. It excludes source
+text and relationship metadata. The selected provider is used without fallback. Ordinary and literal scrys
 remain unchanged. No live model quality, provider compatibility, eligibility or
 grounding is established.
 
@@ -198,7 +220,9 @@ enables edge walk`; `EW-10 followed edge trace contains retrieved authored ID on
 `EW-11 edge walk starts with exact top three sections and preserves automatic
 profile`; `EW-12 edge walk trace names actual prompt`; `EW-13 explicit deep
 overrides edge walk profile`; `EW-14 two requests follow newly retrieved offers
-within hop limit`; `EW-15 missing or ambiguous authored ID is unavailable`.
+within hop limit`; `EW-15 missing or ambiguous authored ID is unavailable`;
+`EW-16 dotted authored ID is traced locally but not exposed in offers`;
+`EW-17 unsafe trace IDs fail closed`.
 These checks do not cover every limit or error path.
 
 ### NAV-01 — Offline synthetic navigation experiment

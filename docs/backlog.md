@@ -68,6 +68,9 @@ state names, command grammar or transitions as implemented or settled.
   evaluate grounding and narrow scope without exposing retrieval internals.
   Design internal evidence references and eligibility policies when those
   workflows need them; do not treat model-generated IDs as source provenance.
+  Shared contract assembly across both providers and all composition modes is
+  mock-tested; evaluate actual compliance and speculation grounding separately
+  with consent, without assuming prompt instructions enforce either.
 - Define a small labeled retrieval evaluation set, including weak matches,
   aliases, multiple subjects, ambiguity and no result. Assess SQLite ranking
   independently from generated-answer quality.

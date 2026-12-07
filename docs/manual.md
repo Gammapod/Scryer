@@ -98,6 +98,13 @@ History and prior evidence are in memory only; a returned no-match or
 validation-failure message also counts as a scry exchange. A failed speculation
 is not recorded. There is no automatic speculation or randomly selected opening.
 Labels and prompts do not guarantee grounding or clearly hypothetical claims.
+Both providers prepend the shared scryer contract to all text-composition modes.
+Factual scry instructions restrict claims to supplied evidence, while
+speculation requests clearly hypothetical inferences without treating previous
+responses as established facts. Edge-walk uses its own handle-or-entry output
+protocol; other modes request an entry and evidence IDs. All supplied inquiry,
+history, opening, evidence and offers are treated as untrusted data by the
+instructions, not by a model-enforced security boundary.
 
 ## Current scry workflow
 
@@ -114,7 +121,8 @@ bodies remain limited to 24,000 characters. There is no provider fallback.
 No match skips the provider. Failures return control to the shell. The trace names
 the edge-walk prompt and reports the retrieved article's authored ID after each
 successful hop, not its handle or path. Missing, ambiguous, or unsafe-to-print
-IDs appear as `unavailable`; relationship metadata and source text are not traced.
+IDs appear as `unavailable`; dotted IDs with nonempty safe segments are supported.
+Relationship metadata and source text are not traced.
 
 Offers contain only a request-local handle, subject title, predicate, object
 title, and optional authored time. Time is a deliberate safety-motivated addition

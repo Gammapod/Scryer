@@ -71,7 +71,8 @@ public static class EdgeWalk
     }
 
     private static string? SafeId(string? id) =>
-        id is not null && Regex.IsMatch(id, @"\A[\p{L}\p{N}_-]{1,256}\z") ? id : null;
+        id is not null && id.Length <= 256 &&
+        Regex.IsMatch(id, @"\A[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\z") ? id : null;
 
     // The stored record ID can be a provisional path identity. Verify the actual
     // frontmatter and uniqueness before emitting anything to the trace.
