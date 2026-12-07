@@ -13,4 +13,6 @@ public sealed class SqliteKnowledgeSearch(string packagePath) : IKnowledgeSearch
 {
     public IReadOnlyList<SearchHit> Search(string inquiry) => SqliteKnowledgePackage.SearchEvidence(packagePath, inquiry);
     public CompositionEvidence GetArticle(string path) => SqliteKnowledgePackage.ReadArticleBody(packagePath, path);
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => EdgeWalk.ReadEdges(packagePath, path);
+    public string? GetArticleId(string path) => EdgeWalk.ReadArticleId(packagePath, path);
 }

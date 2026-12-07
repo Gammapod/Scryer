@@ -7,10 +7,138 @@ namespace Scryer;
 public sealed record TopicEdge(string SourcePath, string SourceHeading, string AuthoredLink, string TargetPath, string? TargetHeading);
 public sealed record TopicGraph(IReadOnlyList<string> Topics, IReadOnlyList<TopicEdge> Edges);
 public sealed record InquiryArticle(string Path, string Heading, double Score, int Incoming, int Outgoing, string? Salience, bool InvalidSalience);
+public sealed record InspectionSource(string Id, string Path, string? Heading);
+public sealed record InspectionRelationship(string SubjectId, string SubjectPath, string Predicate, string ObjectId, string ObjectPath, string? Time, string Sidecar, int Entry, IReadOnlyList<InspectionSource> Sources);
+public sealed record RelationshipSearchResult(string RecordId, string Heading, string Path, double Rank, IReadOnlyList<InspectionRelationship> Relationships);
 
 // Experimental development package. It is not an access-control boundary.
 public static class SqliteKnowledgePackage
 {
+    public static (IReadOnlyList<RelationshipSearchResult> Hits, NavigationResult? Result) NavigateScripted(string path, string query)
+    {
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using (var version = db.CreateCommand())
+            {
+                version.CommandText = "PRAGMA user_version";
+                if (Convert.ToInt32(version.ExecuteScalar()) != 5)
+                    throw new ScryException("Package navigation requires a v5 knowledge package. Rebuild the package.");
+            }
+            using (var validate = db.CreateCommand())
+            {
+                validate.CommandText = "SELECT r.id, r.subject_id, r.subject_path, r.predicate, r.object_id, r.object_path, r.time, r.sidecar_path, r.entry_index, s.relationship_id, s.source_order, s.article_id, s.article_path, s.heading FROM semantic_relationships r LEFT JOIN semantic_relationship_sources s ON s.relationship_id = r.id LIMIT 0";
+                using var ignored = validate.ExecuteReader();
+            }
+            var hits = Search(path, query).Select(hit =>
+                new RelationshipSearchResult(hit.RecordId, hit.Heading, hit.Path, hit.Rank, [])).ToArray();
+            if (hits.Length == 0) return (hits, null);
+            VaultDocument? Document(string documentPath)
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = "SELECT record_id, markdown FROM documents WHERE source_path = $path";
+                command.Parameters.AddWithValue("$path", documentPath);
+                using var reader = command.ExecuteReader();
+                return reader.Read() ? new VaultDocument(documentPath, reader.GetString(0), reader.GetString(1)) : null;
+            }
+            IReadOnlyList<SemanticRelationship> Relationships(string documentPath)
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    SELECT id, subject_id, subject_path, predicate, object_id, object_path, time, sidecar_path, entry_index
+                    FROM semantic_relationships WHERE subject_path = $path OR object_path = $path ORDER BY id LIMIT 17
+                    """;
+                command.Parameters.AddWithValue("$path", documentPath);
+                using var reader = command.ExecuteReader();
+                var edges = new List<SemanticRelationship>();
+                while (reader.Read())
+                {
+                    using var sourceCommand = db.CreateCommand();
+                    sourceCommand.CommandText = """
+                        SELECT article_id, article_path, heading FROM semantic_relationship_sources
+                        WHERE relationship_id = $id ORDER BY source_order
+                        """;
+                    sourceCommand.Parameters.AddWithValue("$id", reader.GetInt64(0));
+                    using var sourceReader = sourceCommand.ExecuteReader();
+                    var sources = new List<RelationshipSource>();
+                    while (sourceReader.Read())
+                        sources.Add(new(sourceReader.GetString(0), sourceReader.GetString(1),
+                            sourceReader.IsDBNull(2) ? null : sourceReader.GetString(2)));
+                    edges.Add(new(reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                        reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6),
+                        reader.GetString(7), reader.GetInt32(8), sources));
+                }
+                return edges;
+            }
+            var result = OfflineNavigation.Run(hits[0].Path, Document, Relationships,
+                request => request.Offers.FirstOrDefault()?.Handle, traceSelectedMetadata: true,
+                finishedReason: "script finished (no offers)");
+            return (hits, result);
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException)
+        {
+            throw new ScryException("Package navigation unavailable. Rebuild or check the v5 knowledge package.");
+        }
+    }
+
+    public static IReadOnlyList<RelationshipSearchResult> InspectRelationships(string path, string query)
+    {
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var version = db.CreateCommand();
+            version.CommandText = "PRAGMA user_version";
+            if (Convert.ToInt32(version.ExecuteScalar()) != 5)
+                throw new ScryException("Relationship inspection requires a v5 knowledge package. Rebuild the package.");
+            using var edges = db.CreateCommand();
+            edges.CommandText = """
+                SELECT id, subject_id, subject_path, predicate, object_id, object_path, time, sidecar_path, entry_index
+                FROM semantic_relationships WHERE subject_path = $path OR object_path = $path ORDER BY id
+                """;
+            var parameter = edges.Parameters.Add("$path", SqliteType.Text);
+            using var sources = db.CreateCommand();
+            sources.CommandText = """
+                SELECT article_id, article_path, heading FROM semantic_relationship_sources
+                WHERE relationship_id = $id ORDER BY source_order
+                """;
+            var sourceId = sources.Parameters.Add("$id", SqliteType.Integer);
+            // Validate both relationship tables even for a query with no matches.
+            using (var validate = db.CreateCommand())
+            {
+                validate.CommandText = "SELECT r.id, r.subject_id, r.subject_path, r.predicate, r.object_id, r.object_path, r.time, r.sidecar_path, r.entry_index, s.relationship_id, s.source_order, s.article_id, s.article_path, s.heading FROM semantic_relationships r LEFT JOIN semantic_relationship_sources s ON s.relationship_id = r.id LIMIT 0";
+                using var ignored = validate.ExecuteReader();
+            }
+            var results = new List<RelationshipSearchResult>();
+            foreach (var hit in Search(path, query))
+            {
+                parameter.Value = hit.Path;
+                var relationships = new List<InspectionRelationship>();
+                using var reader = edges.ExecuteReader();
+                while (reader.Read())
+                {
+                    sourceId.Value = reader.GetInt64(0);
+                    var relationshipSources = new List<InspectionSource>();
+                    using (var sourceReader = sources.ExecuteReader())
+                        while (sourceReader.Read())
+                            relationshipSources.Add(new(sourceReader.GetString(0), sourceReader.GetString(1), sourceReader.IsDBNull(2) ? null : sourceReader.GetString(2)));
+                    relationships.Add(new(reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                        reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6),
+                        reader.GetString(7), reader.GetInt32(8), relationshipSources));
+                }
+                results.Add(new(hit.RecordId, hit.Heading, hit.Path, hit.Rank, relationships));
+            }
+            return results;
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            throw new ScryException("Relationship inspection unavailable. Rebuild or check the v5 knowledge package.");
+        }
+    }
+
     public static void Create(string path, VaultCompilation corpus)
     {
         // Reserve the destination without overwriting an existing file.
@@ -22,7 +150,7 @@ public static class SqliteKnowledgePackage
             using var transaction = db.BeginTransaction();
             using var schema = db.CreateCommand();
             schema.CommandText = """
-                PRAGMA user_version = 4;
+                PRAGMA user_version = 5;
                 CREATE TABLE documents (
                     source_path TEXT PRIMARY KEY, record_id TEXT NOT NULL, markdown TEXT NOT NULL,
                     salience TEXT, invalid_salience INTEGER NOT NULL
@@ -40,6 +168,17 @@ public static class SqliteKnowledgePackage
                 );
                 CREATE INDEX topic_links_source ON topic_links(source_section_id);
                 CREATE INDEX topic_links_target ON topic_links(target_path);
+                CREATE TABLE semantic_relationships (
+                    id INTEGER PRIMARY KEY, subject_id TEXT NOT NULL, subject_path TEXT NOT NULL REFERENCES documents(source_path),
+                    predicate TEXT NOT NULL,
+                    object_id TEXT NOT NULL, object_path TEXT NOT NULL REFERENCES documents(source_path),
+                    time TEXT, sidecar_path TEXT NOT NULL, entry_index INTEGER NOT NULL
+                );
+                CREATE TABLE semantic_relationship_sources (
+                    relationship_id INTEGER NOT NULL REFERENCES semantic_relationships(id),
+                    source_order INTEGER NOT NULL, article_id TEXT NOT NULL,
+                    article_path TEXT NOT NULL REFERENCES documents(source_path), heading TEXT
+                );
                 CREATE VIRTUAL TABLE section_search USING fts5(title, heading, aliases, body, frontmatter, tokenize='porter unicode61');
                 """;
             schema.ExecuteNonQuery();
@@ -86,6 +225,38 @@ public static class SqliteKnowledgePackage
                 insert.Parameters.AddWithValue("$section", link.TargetSectionIndex is int target ? target + 1 : DBNull.Value);
                 insert.ExecuteNonQuery();
             }
+            var relationshipId = 0;
+            foreach (var edge in corpus.Relationships ?? [])
+            {
+                relationshipId++;
+                using var insert = db.CreateCommand();
+                insert.CommandText = """
+                    INSERT INTO semantic_relationships VALUES ($id, $subject, $subjectPath, $predicate,
+                        $object, $objectPath, $time, $file, $entry)
+                    """;
+                insert.Parameters.AddWithValue("$id", relationshipId);
+                insert.Parameters.AddWithValue("$subject", edge.SubjectId);
+                insert.Parameters.AddWithValue("$subjectPath", edge.SubjectPath);
+                insert.Parameters.AddWithValue("$predicate", edge.Predicate);
+                insert.Parameters.AddWithValue("$object", edge.ObjectId);
+                insert.Parameters.AddWithValue("$objectPath", edge.ObjectPath);
+                insert.Parameters.AddWithValue("$time", (object?)edge.Time ?? DBNull.Value);
+                insert.Parameters.AddWithValue("$file", edge.File);
+                insert.Parameters.AddWithValue("$entry", edge.Index);
+                insert.ExecuteNonQuery();
+                for (var i = 0; i < edge.Sources.Count; i++)
+                {
+                    var source = edge.Sources[i];
+                    using var sourceInsert = db.CreateCommand();
+                    sourceInsert.CommandText = "INSERT INTO semantic_relationship_sources VALUES ($id, $order, $article, $path, $heading)";
+                    sourceInsert.Parameters.AddWithValue("$id", relationshipId);
+                    sourceInsert.Parameters.AddWithValue("$order", i);
+                    sourceInsert.Parameters.AddWithValue("$article", source.ArticleId);
+                    sourceInsert.Parameters.AddWithValue("$path", source.ArticlePath);
+                    sourceInsert.Parameters.AddWithValue("$heading", (object?)source.Heading ?? DBNull.Value);
+                    sourceInsert.ExecuteNonQuery();
+                }
+            }
             transaction.Commit();
         }
         catch
@@ -108,7 +279,7 @@ public static class SqliteKnowledgePackage
             db.Open();
             using var version = db.CreateCommand();
             version.CommandText = "PRAGMA user_version";
-            if (Convert.ToInt32(version.ExecuteScalar()) is not (3 or 4))
+            if (Convert.ToInt32(version.ExecuteScalar()) is not (3 or 4 or 5))
                 throw new InvalidOperationException("Package has no topic graph.");
             using var topicsCommand = db.CreateCommand();
             topicsCommand.CommandText = "SELECT source_path FROM documents ORDER BY source_path";
@@ -149,7 +320,7 @@ public static class SqliteKnowledgePackage
             db.Open();
             using var version = db.CreateCommand();
             version.CommandText = "PRAGMA user_version";
-            if (Convert.ToInt32(version.ExecuteScalar()) != 4)
+            if (Convert.ToInt32(version.ExecuteScalar()) is not (4 or 5))
                 throw new InvalidOperationException();
             var hits = SearchEvidence(path, query);
             using var command = db.CreateCommand();
@@ -233,7 +404,7 @@ public static class SqliteKnowledgePackage
         using var version = db.CreateCommand();
         version.CommandText = "PRAGMA user_version";
         var schemaVersion = Convert.ToInt32(version.ExecuteScalar());
-        if (schemaVersion is not (1 or 2 or 3 or 4)) throw new InvalidOperationException("Unsupported package schema.");
+        if (schemaVersion is not (1 or 2 or 3 or 4 or 5)) throw new InvalidOperationException("Unsupported package schema.");
         // Validate the expected tables even if there are no searchable terms.
         using var validate = db.CreateCommand();
         validate.CommandText = "SELECT s.record_id, s.title, s.heading, s.body, s.source_path, s.aliases_json, s.links_json FROM section_search JOIN sections s ON s.id = section_search.rowid LIMIT 0";

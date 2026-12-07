@@ -85,7 +85,7 @@ Vault metadata warnings do not currently block package creation.
 **Test:** `SW-02 search validation failure stops workflow`.
 
 ### SW-03 — Composition context is bounded
-Composition receives the inquiry, profile and at most three projected evidence
+Ordinary composition receives the inquiry, profile and at most three projected evidence
 items, including potentially a full article body of at most 24,000 UTF-16
 characters; parser exchanges and session history are not automatically included.
 
@@ -171,10 +171,89 @@ access policy is implemented.
 
 ## Knowledge compilation and search
 
+### EW-01 — Opt-in provider edge walk
+Explicit edge walk begins with the exact top three ranked sections as evidence,
+without ordinary scry's repeated-path full-body substitution. The ordinary
+automatic profile and explicit deep override still apply. It offers
+directed semantic relationships from every selected and subsequently visited
+article. A current request-local handle selects an unvisited other endpoint;
+at most two hops and three calls are allowed. Offers carry only handle, subject
+title, predicate, object title and optional authored time (a safety-motivated
+addition to the minimal fields); IDs, paths and source metadata stay local.
+Time, evidence and relationship text are untrusted, and edges are navigation
+clues, not evidence. Inquiry, fields, article and combined context are bounded.
+The trace identifies the edge-walk prompt and each retrieved article's authored
+ID, not its handle or path; missing, ambiguous or unsafe-to-print IDs are
+`unavailable`. It excludes source text and relationship metadata. The selected provider is used without fallback. Ordinary and literal scrys
+remain unchanged. No live model quality, provider compatibility, eligibility or
+grounding is established.
+
+**Tests:** `EW-01 package preserves authored time in edge offers`; `EW-02
+requested other endpoint adds evidence and offers incoming edges`; `EW-03 stale
+handles fail closed`; `EW-04 OpenRouter mock uses selected model and projected
+timed offers`; `EW-05 ChatGPT mock uses projected timed offers`; `EW-06 malformed
+provider response fails safely`; `EW-07 evidence IDs and inquiry budget are
+enforced`; `EW-08 no match skips edge walk provider`; `EW-09 only explicit scry
+enables edge walk`; `EW-10 followed edge trace contains retrieved authored ID only`;
+`EW-11 edge walk starts with exact top three sections and preserves automatic
+profile`; `EW-12 edge walk trace names actual prompt`; `EW-13 explicit deep
+overrides edge walk profile`; `EW-14 two requests follow newly retrieved offers
+within hop limit`; `EW-15 missing or ambiguous authored ID is unavailable`.
+These checks do not cover every limit or error path.
+
+### NAV-01 — Offline synthetic navigation experiment
+The standalone experiment starts at a built-in synthetic article, offers
+semantic relationships with per-decision handles, and follows at most two edges. A
+scripted decision can finish earlier. The application rejects unoffered or stale
+handles and revisiting an article. It permits at most three article bodies,
+24,000 UTF-16 characters per body, 16 offers with each projected field at most
+256 characters, and 30,000 UTF-16 characters total across evidence and offer
+fields in a decision. Offers project predicate, direction, current and other
+endpoint title and ID, and optional time; selecting one reads the other endpoint
+for either incoming or outgoing edges. A self-edge is offered as self and rejected
+as a cycle if selected. Sources are not offered or automatically added as evidence;
+wiki links are ignored. The evidence count is also bounded by the two-hop limit.
+Trace reports reads, structured offers, requests and stop reasons, not article text.
+There is no provider protocol, real-vault input, search, answer generation or
+eligibility filtering in this experiment.
+
+**Tests:** `NAV-01 synthetic navigation follows two relationships without source evidence`;
+`NAV-01 offers project structured outgoing and incoming relationships`;
+`NAV-01 navigation ignores wiki links`;
+`NAV-01 scripted model can finish after one hop`; `NAV-02 navigation rejects
+stale and unoffered handles`; `NAV-02 navigation rejects fabricated handle`;
+`NAV-03 navigation stops cycles before rereading`; `NAV-04 navigation rejects
+oversized article before decision`; `NAV-04 navigation bounds cumulative
+evidence context`; `NAV-04 navigation bounds offers before decision`; `NAV-05
+navigation experiment runs offline as standalone command`; `NAV-04 navigation bounds
+relationship fields before decision`; `NAV-05
+experiment rejects arguments`. These do not prove model quality or provider support.
+
+### NAV-06 — Offline package navigation experiment
+The separate package command validates v5 and relationship tables even for
+empty searches, uses the existing bounded ranked section search, and starts at
+the first hit's article. A deterministic script chooses the first compiled
+relationship in ID order or finishes when none exists; it does not assess
+relevance. The existing navigation limits, handle validation and cycle checks
+apply. The trace identifies the policy, budgets, rank, reads, offers and stop;
+selected edges retain directed endpoints, qualifier, sidecar and ordered source
+metadata, which is not evidence. Only visited article bodies become evidence;
+wiki links and source articles are not automatically followed. The command is
+offline, reads the compiled package rather than the vault, and does not change
+scry. This is not an access-control boundary or a provider integration.
+
+**Tests:** `NAV-06 package navigation searches and follows deterministic compiled
+edges offline`; `NAV-06 package navigation handles no matches`; `NAV-06 package
+navigation follows incoming edges without reading sources`; `NAV-06 package
+navigation rejects missing package without creating it`; `NAV-06 package
+navigation validates version before empty search`; `NAV-06 package navigation
+rejects malformed schema before empty search`.
+
 ### KB-01 — Vault compilation preserves discovered Markdown
 The compiler discovers Markdown recursively, retains original Markdown, and
 reports missing/duplicate IDs and malformed metadata without dropping those
-files. Non-Markdown files and filesystem reparse points are excluded.
+files. Relationship sidecars are additionally read as described in KB-08;
+other non-Markdown files and filesystem reparse points are excluded.
 
 **Tests:** `vault compiler includes nested Markdown and preserves complete
 source`; `vault compiler reports duplicate, malformed and missing IDs without
@@ -201,6 +280,32 @@ embeds; resolution and access eligibility are not guaranteed.
 **Tests:** `graph resolves paths aliases headings and same-note links`; `graph
 reports unresolved and ambiguous links`; `SQLite graph preserves directed links
 and heading targets`; `graph inspection reports connectivity and links`.
+
+### KB-08 — Experimental semantic relationships
+Distributed version 1 relationship sidecars resolve subject, object
+and source IDs uniquely against authored IDs. Predicates are lowercase
+snake_case type strings, not article IDs; their vocabulary is not checked.
+Optional source headings require
+an exact unique heading. Invalid files and entries warn and add no invalid edge.
+The v5 package retains ordered sources, time and sidecar provenance separately
+from wiki links; search ranking, inquiry link counts and ordinary scry do not consume these edges.
+Offline relationship inspection attaches incoming and outgoing edges to each
+existing ranked section hit, including time, ordered sources and sidecar
+provenance, without section bodies or provider calls. It requires v5 even for
+queries with no searchable terms; it is not an access-control boundary.
+Files are size and nesting bounded and aliases rejected. This does not establish
+semantic correctness, access eligibility or provenance truth.
+
+**Tests:** `relationships resolve IDs and sources and warn on invalid files and
+edges`; `relationships persist separately from authored graph and search`;
+`relationship inspection reports search hits directions qualifiers and sources offline`;
+`relationship inspection reports no matches`; `relationship inspection rejects older packages even without search terms`;
+`relationship inspection rejects missing package`.
+These are offline synthetic checks, including formatted heading matching,
+`located_in` without a predicate article, and missing endpoints. An offline
+compilation of `Contents` also resolved all eight Vega sidecar records and
+their eight sources, with no warnings for that sidecar. This is not a semantic
+validation of those assertions.
 
 ### KB-07 — Offline inquiry signal report
 Compilation preserves scalar salience as authored; missing and non-scalar values

@@ -1,8 +1,14 @@
 namespace Scryer;
 
 // Selected explicitly by the application; it never falls back to OpenRouter.
-public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, HttpClient client, string model) : IEntryComposer, ISpeculationComposer
+public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, HttpClient client, string model) : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer
 {
+    public EdgeWalkResponse Decide(EdgeWalkRequest request)
+    {
+        EdgeWalkResponse? result = null;
+        Run(composer => { result = composer.Decide(request); return ""; });
+        return result!;
+    }
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
         => Run(composer => composer.Compose(inquiry, deep, evidence));
 

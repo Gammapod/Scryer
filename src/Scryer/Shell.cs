@@ -98,7 +98,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--deep] <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry [--deep] <inquiry> [--edge-walk], scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "connect":
             case "disconnect":
@@ -113,10 +113,16 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             case "scry":
                 if (!literalInquiry && argument == "--help")
                 {
-                    output.WriteLine("Usage: scry [--deep] <inquiry>");
+                    output.WriteLine("Usage: scry [--deep] <inquiry> [--edge-walk]");
                     break;
                 }
                 var deep = false;
+                var edgeWalk = false;
+                if (!literalInquiry && depth == 0 && argument.EndsWith(" --edge-walk", StringComparison.Ordinal))
+                {
+                    edgeWalk = true;
+                    argument = argument[..^12].TrimEnd();
+                }
                 if (!literalInquiry && argument.StartsWith("--deep ", StringComparison.Ordinal))
                 {
                     deep = true;
@@ -143,7 +149,10 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 IReadOnlyList<CompositionEvidence> usedEvidence = [];
                 try
                 {
-                    result = lookup is IEvidenceLookup evidenced
+                    result = edgeWalk
+                        ? (lookup as IEdgeWalkLookup ?? throw new ScryException("Edge walk is unavailable for this knowledge source."))
+                            .LookupEdgeWalk(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray())
+                        : lookup is IEvidenceLookup evidenced
                         ? evidenced.Lookup(argument, deep, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray())
                         : lookup is ITraceableLookup traced
                         ? traced.Lookup(argument, deep, command => Trace(depth + 2, command))

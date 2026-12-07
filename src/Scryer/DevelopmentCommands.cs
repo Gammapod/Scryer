@@ -9,6 +9,130 @@ public static class DevelopmentCommands
         if (args.Length == 0) return false;
         switch (args[0])
         {
+            case "--experiment-chatgpt-decision":
+                if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
+                {
+                    error.WriteLine("Usage: --experiment-chatgpt-decision <package-path> <query>");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(root))
+                        throw new ScryException("ChatGPT saved login is unavailable on this platform.");
+                    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+                    var store = new ChatGptWindowsCredentialStore(Path.Combine(root, "Scryer"));
+                    if (!store.HasCredentials) throw new ScryException("No saved ChatGPT login found.");
+                    var credentials = ChatGptTokenRefresh.EnsureFreshAsync(store, client, DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
+                    var models = new ChatGptModelCatalog(client).ListAsync(credentials.AccessToken, CancellationToken.None).GetAwaiter().GetResult();
+                    if (!models.Any(m => m.Slug == LiveDecision.Model))
+                        throw new ScryException("The selected model is not available to this ChatGPT account.");
+                    output.WriteLine($"LIVE EXPERIMENT: {LiveDecision.Model}; package content is sent to ChatGPT; no fallback or generated answer.");
+                    var live = OfflineDecision.RunPackage(args[1], string.Join(" ", args[2..]), request =>
+                        LiveDecision.DecideAsync(client, credentials.AccessToken, request).GetAwaiter().GetResult(),
+                        p => p.Replace('\\', '/').Contains("/Vega/", StringComparison.OrdinalIgnoreCase) ||
+                            p.Replace('\\', '/').EndsWith("/Vega.md", StringComparison.OrdinalIgnoreCase));
+                    foreach (var line in live.Trace) output.WriteLine(line);
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or
+                    System.Security.Cryptography.CryptographicException or PlatformNotSupportedException or System.Text.Json.JsonException)
+                { error.WriteLine("ChatGPT credentials are unavailable. Check the saved login."); exitCode = 1; }
+                return true;
+
+            case "--experiment-decision":
+                if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
+                {
+                    error.WriteLine("Usage: --experiment-decision <package-path> <query>");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    output.WriteLine("OFFLINE DECISION EXPERIMENT: scripted first unvisited offer; no provider or answer.");
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var decision = OfflineDecision.RunPackage(args[1], string.Join(" ", args[2..]), request =>
+                    {
+                        var offer = request.Offers.FirstOrDefault(o => !seen.Contains(o.Path));
+                        if (offer is not null) seen.Add(offer.Path);
+                        return offer?.Handle;
+                    });
+                    foreach (var line in decision.Trace) output.WriteLine(line);
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                return true;
+
+            case "--experiment-package-navigation":
+                if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
+                {
+                    error.WriteLine("Usage: --experiment-package-navigation <package-path> <query>");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    var (hits, navigation) = SqliteKnowledgePackage.NavigateScripted(args[1], string.Join(" ", args[2..]));
+                    output.WriteLine("OFFLINE PACKAGE NAVIGATION: no provider, no answer; not intelligent selection.");
+                    output.WriteLine("POLICY: start at first ranked section's article; choose first offered edge in compiled relationship ID order; finish if none. Cycles stop.");
+                    output.WriteLine($"BUDGETS: {OfflineNavigation.MaxHops} hops; {OfflineNavigation.MaxEvidence} bodies; {OfflineNavigation.MaxArticleCharacters} characters/body; {OfflineNavigation.MaxOffers} offers; {OfflineNavigation.MaxFieldCharacters} characters/field; {OfflineNavigation.MaxContextCharacters} context characters (UTF-16).");
+                    if (navigation is null) output.WriteLine("No matching sections in this package.");
+                    else
+                    {
+                        var hit = hits[0];
+                        output.WriteLine($"START: {hit.RecordId} | {hit.Heading} | {hit.Path} | rank: {hit.Rank.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)} (not a probability)");
+                        foreach (var line in navigation.Trace) output.WriteLine(line);
+                    }
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                return true;
+
+            case "--experiment-navigation":
+                if (args.Length != 1)
+                {
+                    error.WriteLine("Usage: --experiment-navigation");
+                    exitCode = 1;
+                    return true;
+                }
+                output.WriteLine("OFFLINE SYNTHETIC NAVIGATION: scripted model; no provider or vault access.");
+                var result = OfflineNavigation.Run(OfflineNavigation.SyntheticVault(), "Beacon.md",
+                    request => request.Offers.FirstOrDefault(offer => offer.OtherId ==
+                        (request.Evidence.Count == 1 ? "harbor" : "island"))?.Handle);
+                foreach (var line in result.Trace) output.WriteLine(line);
+                return true;
+
+            case "--inspect-relationships":
+                if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
+                {
+                    error.WriteLine("Usage: --inspect-relationships <package-path> <query>");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    var hits = SqliteKnowledgePackage.InspectRelationships(args[1], string.Join(" ", args[2..]));
+                    output.WriteLine("DEVELOPMENT RELATIONSHIP SEARCH: section metadata and compiled relationships only; no generated answer.");
+                    if (hits.Count == 0) output.WriteLine("No matching sections in this package.");
+                    foreach (var hit in hits)
+                    {
+                        output.WriteLine($"{hit.RecordId} | {hit.Heading} | {hit.Path} | rank: {hit.Rank.ToString("G4", System.Globalization.CultureInfo.InvariantCulture)}");
+                        if (hit.Relationships.Count == 0) output.WriteLine("  No compiled relationships.");
+                        foreach (var edge in hit.Relationships)
+                        {
+                            var direction = edge.SubjectPath == hit.Path && edge.ObjectPath == hit.Path ? "OUTGOING + INCOMING (self)" :
+                                edge.SubjectPath == hit.Path ? "OUTGOING" : "INCOMING";
+                            output.WriteLine($"  {direction}: {edge.SubjectId} ({edge.SubjectPath}) --{edge.Predicate}--> {edge.ObjectId} ({edge.ObjectPath})");
+                            if (edge.Time is not null) output.WriteLine($"    time: {System.Text.Json.JsonSerializer.Serialize(edge.Time)}");
+                            output.WriteLine($"    sidecar: {edge.Sidecar} | entry: {edge.Entry}");
+                            if (edge.Sources.Count == 0) output.WriteLine("    sources: (none)");
+                            foreach (var source in edge.Sources)
+                                output.WriteLine($"    source: {source.Id} ({source.Path})" + (source.Heading is null ? "" : $" | heading: {source.Heading}"));
+                        }
+                    }
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                return true;
+
             case "--compile-vault":
                 if (args.Length != 3)
                 {

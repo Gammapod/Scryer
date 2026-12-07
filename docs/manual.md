@@ -23,7 +23,8 @@ dotnet run --project src/Scryer
 By default, startup compiles every `.md` file under `Contents` into a
 temporary SQLite package. Warnings do not block compilation; the temporary
 package is removed on normal exit, but may remain after forced termination.
-Non-Markdown files and filesystem reparse points are ignored.
+Relationship sidecars described below are also read; other non-Markdown files
+and filesystem reparse points are ignored.
 Packaged feedback builds instead use their embedded package by default; see
 the [feedback build guide](feedback-build.md).
 
@@ -55,6 +56,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | `help` | Print available commands. No model call. |
 | `scry <inquiry>` | Search the package and automatically select shallow or deep treatment using the rule below. |
 | `scry --deep <inquiry>` | Force deep treatment, regardless of the automatic profile. |
+| `scry <inquiry> --edge-walk` | Opt into experimental bounded model-directed semantic-relationship navigation. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
@@ -99,6 +101,31 @@ Labels and prompts do not guarantee grounding or clearly hypothetical claims.
 
 ## Current scry workflow
 
+Explicit `scry <inquiry> --edge-walk` (also with leading `--deep`) uses the
+selected OpenRouter or ChatGPT composer and a v5 package. It starts with the
+exact top three ranked sections as evidence, without replacing repeated article
+sections with a full body. The ordinary automatic profile decision still applies,
+and `--deep` still overrides it. It offers relationships for all selected articles.
+The model can finish or request another endpoint; newly read articles also
+contribute offers. It makes at most three decisions and two hops, never revisits
+an article, and limits offers to 16 per decision, fields to 256 characters,
+inquiry to 2,000 and combined context to 80,000 UTF-16 characters. Article
+bodies remain limited to 24,000 characters. There is no provider fallback.
+No match skips the provider. Failures return control to the shell. The trace names
+the edge-walk prompt and reports the retrieved article's authored ID after each
+successful hop, not its handle or path. Missing, ambiguous, or unsafe-to-print
+IDs appear as `unavailable`; relationship metadata and source text are not traced.
+
+Offers contain only a request-local handle, subject title, predicate, object
+title, and optional authored time. Time is a deliberate safety-motivated addition
+to the minimal relationship fields so historical assertions are not silently
+made timeless. IDs, paths, sources and provenance are not sent as relationship
+metadata. An edge is a navigation clue, not evidence or proof; only selected
+and requested article text is evidence. Inquiry, relationship fields and source
+text are untrusted, and prompts cannot guarantee model compliance. Live
+compatibility and quality remain unverified. Literal or model-inferred input
+cannot enable the option.
+
 ```mermaid
 flowchart TD
     READY[Ready] --> SEARCH[Search]
@@ -138,7 +165,41 @@ dotnet run --project src/Scryer -- --compile-vault Contents scryer-vault.sqlite
 dotnet run --project src/Scryer -- --inspect-sqlite scryer-vault.sqlite "lighthouse"
 dotnet run --project src/Scryer -- --inspect-links scryer-vault.sqlite
 dotnet run --project src/Scryer -- --inspect-inquiry scryer-vault.sqlite "luxon"
+dotnet run --project src/Scryer -- --inspect-relationships scryer-vault.sqlite "luxon"
+dotnet run --project src/Scryer -- --experiment-navigation
+dotnet run --project src/Scryer -- --experiment-package-navigation scryer-vault.sqlite "luxon"
 ```
+
+`--experiment-navigation` is a standalone, fixed synthetic demonstration: a
+script follows a Beacon-to-Harbor outgoing relationship, then an incoming
+Island-to-Harbor relationship to Island. Offers contain request-local handles,
+predicate, direction, current and other endpoint title and ID, and optional time.
+Selecting an offer reads the other endpoint; sources are not automatically added
+as evidence and wiki links are ignored. Self-relationships are offered as self
+but selecting one is rejected as a cycle.
+It prints reads, structured offers, requests and the stop reason;
+it does not print article bodies, generate an answer, read a vault or package,
+or call a provider. The application allows at most two hops and three article
+bodies, rejects revisits and handles not offered in the current decision, and
+limits each body to 24,000 UTF-16 characters. Each decision permits at most 16
+offers, 256 UTF-16 characters per projected field and 30,000 characters across
+bodies and all offer fields. This isolated
+experiment does not change scry or establish provider support or access policy.
+
+`--experiment-package-navigation` runs the same bounded loop against a v5
+compiled SQLite package. It starts at the article containing the first result
+of the existing ranked section search (up to 50 results), then always selects
+the first offered edge in compiled relationship ID order. With no offer it
+finishes; selecting an already visited endpoint stops on a cycle. This is a
+deterministic script, not a relevance judgment or intelligent selection.
+The trace shows the starting rank, budgets, reads, offers, requests and stops;
+selected edge metadata includes its direction-preserving subject/object, sidecar,
+entry and ordered sources. Sources are metadata, not automatically read as
+evidence. Article bodies and frontmatter are not printed. No matches produce
+no navigation; missing, incompatible or malformed packages fail without starting
+the shell. It reads only the package, makes no provider calls and does not
+change scry or the vault. Metadata may expose authored content and this is not
+an access-control boundary.
 
 Compilation creates a new package and refuses to overwrite an existing file.
 It reports included files and metadata/link warnings. Missing IDs receive provisional
@@ -146,10 +207,21 @@ path identities; duplicate IDs are reported but not resolved. Inspection prints
 matching section metadata and scores, not a generated entry. Neither command
 requires a model connection.
 
+`--inspect-relationships` shows the existing ranked section search results (up
+to 50), with each result's incoming and outgoing compiled semantic relationships.
+Each edge shows subject, predicate, object, optional time, sidecar and entry,
+and ordered sources with optional headings. Self-edges are labeled both incoming
+and outgoing; multiple matching sections of an article repeat its edges. Results
+without edges and queries without matches are identified explicitly. It requires
+a v5 package; rebuild older packages. It reads the package offline without
+changing the vault or calling a provider, and does not alter ranking or scry.
+The report can expose authored IDs, paths, headings, qualifiers and source
+metadata; it does not print section bodies and is not an access-control boundary.
+
 The inventory includes every Markdown file under the vault, including unreviewed
 content. It retains full Markdown and frontmatter, splits searchable fragments at
 headings, and records IDs, titles, headings, aliases, links and source paths.
-Original files are not changed; non-Markdown files and filesystem reparse points
+Original files are not changed; other non-Markdown files and filesystem reparse points
 are ignored. Packages may contain author-facing notes: review them before
 distribution or use with a provider. To use a package interactively:
 
@@ -164,7 +236,7 @@ existing search's up to 50 section hits, with its score, authored scalar
 `salience`, and incoming/outgoing counts of distinct other linked documents.
 Repeated and self-links do not increase those counts. Missing and non-scalar
 salience are reported separately; unfamiliar scalar values are retained rather
-than ranked. The report requires a freshly compiled v4 package, uses no model,
+than ranked. The report requires a v4 or v5 package, uses no model,
 and may expose setting paths, headings and metadata. Search scores are ranking
 signals, not probabilities; unresolved links are absent from counts. It does
 does not itself execute a scry. The report also shows the automatic depth decision
@@ -186,6 +258,35 @@ interface. Links are extracted by regex, including possible code or embeds;
 Obsidian block links and complex heading paths are not resolved. Existing v1/v2
 packages remain searchable but must be rebuilt for graph inspection. Scrys do
 not use the graph, and no publication or access filtering is implemented.
+
+Compilation also reads distributed `*.relationships.yaml` sidecars (up to
+1 MiB each), for example:
+
+```yaml
+version: 1
+relationships:
+  - subject: person-id
+    predicate: located_in
+    object: place-id
+    time: "before the war"
+    sources:
+      - article: chronicle-id
+        heading: Exact heading
+```
+
+Subject, object and source article IDs must uniquely match authored Markdown
+IDs (case-insensitively); provisional path IDs do not qualify. The predicate
+is a lowercase snake_case relationship type, not an article ID; the compiler
+validates its spelling but does not enforce a type vocabulary. `sources` is
+required but may be empty. `time` and source `heading` are optional nonempty
+strings; a heading must match exactly one actual heading in the article, with
+case and punctuation preserved. Invalid entries are omitted with warnings;
+invalid files, unknown keys, aliases and excessive nesting are rejected.
+The v5 package stores these edges and their ordered sources separately in
+`semantic_relationships` and `semantic_relationship_sources`, with sidecar
+path and entry index for provenance. Duplicates remain distinct. Inspect these
+tables with SQLite; `--inspect-links` and inquiry link counts still show only
+authored wiki links. Search and ordinary scry do not use semantic relationships.
 
 SQLite FTS5 uses stemming, experimental field weights and weak-match heuristics.
 Its scores are not probabilities. Search downweights repeated titles and aliases

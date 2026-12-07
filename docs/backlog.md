@@ -34,6 +34,20 @@ state names, command grammar or transitions as implemented or settled.
   depth policy; do not treat the experimental rule as verified model quality.
 - Review the experimental compiled topic graph and its unresolved-link warnings
   against the vault before designing bounded model-requested link following.
+  `--experiment-navigation` now demonstrates a scripted, synthetic-only two-hop
+  semantic-relationship loop, including incoming and outgoing edges, with
+  application-validated handles, cycles and limits; it is not wired
+  to scry or a provider. `--experiment-package-navigation` also starts from
+  ranked package search and follows the first compiled edge deterministically;
+  this is not relevance-based selection. The opt-in `scry ... --edge-walk`
+  now connects bounded two-hop navigation to the selected provider, with
+  retrieved authored IDs in the trace when safely identifiable; mocked tests do not
+  establish live compatibility, quality or disclosure safety. Evaluate only
+  with user consent and review disclosure boundaries.
+- Review the separate experimental v5 semantic relationship tables and
+  sidecar warnings with authored material using the offline relationship search
+  report; review its experimental opt-in scry use. Synthetic tests do not prove
+  semantic correctness or source authority.
 - Review full-article evidence size, author-facing content and disclosure risks
   before broader use; no publication or eligibility policy is implemented.
 

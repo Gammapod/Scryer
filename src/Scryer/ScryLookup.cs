@@ -21,7 +21,12 @@ public interface IEvidenceLookup : ITraceableLookup
     string Lookup(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence);
 }
 
-public sealed class ScryLookup : IEvidenceLookup
+public interface IEdgeWalkLookup
+{
+    string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence);
+}
+
+public sealed class ScryLookup : IEvidenceLookup, IEdgeWalkLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -42,11 +47,67 @@ public sealed class ScryLookup : IEvidenceLookup
         search.Validate();
         return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence);
     }
+
+    public string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence)
+    {
+        search.Validate();
+        if (search is not SqliteKnowledgeSearch sqlite)
+            throw new ScryException("Edge walk requires a v5 SQLite knowledge package.");
+        if (composer is not IEdgeWalkComposer walker)
+            throw new ScryException("Edge walk is unavailable for the selected provider.");
+        return ScryWorkflow.Execute(search, composer, inquiry, deep, trace, captureEvidence, sqlite, walker);
+    }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer
 {
     public string? ApiKey { get; set; } = apiKey;
+    public EdgeWalkResponse Decide(EdgeWalkRequest walk)
+    {
+        if (string.IsNullOrWhiteSpace(ApiKey))
+            throw new ScryException("Connect OpenRouter with connect openrouter or set OPENROUTER_API_KEY to enable scry composition.");
+        try
+        {
+            var input = JsonSerializer.Serialize(new {
+                inquiry = walk.Inquiry, profile = walk.Deep ? "deep" : "shallow",
+                evidence = walk.Evidence.Select((e, i) => new { id = i + 1, title = e.Title, heading = e.Heading, text = e.Text }),
+                offers = walk.Offers.Select(o => new { handle = o.Handle, subject = o.Subject, predicate = o.Predicate, @object = o.Object, time = o.Time })
+            });
+            var body = new {
+                model, provider = new { require_parameters = true, allow_fallbacks = false },
+                messages = new[] { new { role = "system", content = PromptFiles.Read("scry-edge-walk.md") }, new { role = "user", content = input } },
+                response_format = new { type = "json_schema", json_schema = new { name = "edge_walk", strict = true,
+                    schema = new { type = "object", properties = new {
+                        handle = new { type = new[] { "string", "null" } }, entry = new { type = new[] { "string", "null" } },
+                        evidence_ids = new { type = "array", items = new { type = "integer" } }
+                    }, required = new[] { "handle", "entry", "evidence_ids" }, additionalProperties = false } } },
+                max_tokens = walk.Deep ? 3072 : 2048
+            };
+            using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
+            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var response = client.SendAsync(message).GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode) throw new ScryException($"Edge walk unavailable (HTTP {(int)response.StatusCode}).");
+            response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
+            using var envelope = JsonDocument.Parse(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            var choice = envelope.RootElement.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var finish) && finish.GetString() == "length") throw new JsonException();
+            using var json = JsonDocument.Parse(choice.GetProperty("message").GetProperty("content").GetString() ?? "");
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 3) throw new JsonException();
+            var handle = root.GetProperty("handle");
+            var entry = root.GetProperty("entry");
+            if (handle.ValueKind is not (JsonValueKind.Null or JsonValueKind.String) ||
+                entry.ValueKind is not (JsonValueKind.Null or JsonValueKind.String)) throw new JsonException();
+            return new(handle.GetString(), entry.GetString(), root.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or
+            UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
+        {
+            throw new ScryException("OpenRouter edge walk unavailable or returned an invalid response.");
+        }
+    }
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence)
         => Send(inquiry, deep, evidence, null, null);
 

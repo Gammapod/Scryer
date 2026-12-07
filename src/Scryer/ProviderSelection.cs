@@ -34,9 +34,13 @@ public sealed class ProviderSelectionStore(string directory)
     }
 }
 
-public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer
+public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer
 {
     public IEntryComposer? Current { get; set; }
+
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) =>
+        (Current as IEdgeWalkComposer ?? throw new ScryException("Edge walk is unavailable for the selected provider."))
+        .Decide(request);
 
     public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence) =>
         (Current ?? throw new ScryException("No provider connected. Use connect openrouter or connect chatgpt."))

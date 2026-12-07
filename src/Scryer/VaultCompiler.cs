@@ -6,10 +6,10 @@ using YamlDotNet.RepresentationModel;
 
 namespace Scryer;
 
-public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false);
+public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false, bool ProvisionalId = false);
 public sealed record VaultCompilation(IReadOnlyList<VaultDocument> Documents,
     IReadOnlyList<KnowledgeSection> Sections, IReadOnlyList<string> Warnings,
-    IReadOnlyList<ResolvedLink>? Links = null);
+    IReadOnlyList<ResolvedLink>? Links = null, IReadOnlyList<SemanticRelationship>? Relationships = null);
 
 // Full-vault development inventory. Raw files are retained even if metadata is invalid.
 public static class VaultCompiler
@@ -33,10 +33,8 @@ public static class VaultCompiler
         var warnings = new List<string>();
         var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        var files = Directory.EnumerateFiles(root, "*", options)
-            .Where(path => Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(path => path, StringComparer.Ordinal).ToArray();
-        foreach (var path in files)
+        var files = Directory.EnumerateFiles(root, "*", options).OrderBy(path => path, StringComparer.Ordinal).ToArray();
+        foreach (var path in files.Where(path => Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase)))
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
             var markdown = File.ReadAllText(path);
@@ -88,29 +86,31 @@ public static class VaultCompiler
             }
             else if (Regex.IsMatch(markdown, @"\A\uFEFF?---[ \t]*\r?\n"))
                 warnings.Add($"{relative}: unterminated frontmatter; indexed as Markdown");
-            if (string.IsNullOrWhiteSpace(id))
+            var provisional = string.IsNullOrWhiteSpace(id);
+            if (provisional)
             {
                 id = $"path:{relative}";
                 warnings.Add($"{relative}: no usable id; using provisional path identity");
             }
-            else if (!ids.TryAdd(id, relative))
-                warnings.Add($"{relative}: duplicate id '{id}' also used by {ids[id]}; identities are ambiguous");
-            documents.Add(new(relative, id, markdown, salience, invalidSalience));
+            else if (!ids.TryAdd(id!, relative))
+                warnings.Add($"{relative}: duplicate id '{id}' also used by {ids[id!]}; identities are ambiguous");
+            documents.Add(new(relative, id!, markdown, salience, invalidSalience, provisional));
             var title = Path.GetFileNameWithoutExtension(path);
             var headings = Markdown.Parse(body).OfType<HeadingBlock>().ToArray();
             var starts = headings.Select(h => h.Span.Start).ToArray();
             if (starts.Length == 0 || starts[0] > 0)
-                AddSection(sections, id, title, "(preamble)", body[..(starts.Length == 0 ? body.Length : starts[0])], relative, aliases, frontmatter);
+                AddSection(sections, id!, title, "(preamble)", body[..(starts.Length == 0 ? body.Length : starts[0])], relative, aliases, frontmatter);
             for (var i = 0; i < headings.Length; i++)
             {
                 var end = i + 1 < starts.Length ? starts[i + 1] : body.Length;
                 var heading = body[headings[i].Span.Start..(headings[i].Span.End + 1)].Trim();
                 heading = Regex.Replace(heading, @"^#{1,6}\s*|\s*#+$", "").Trim();
-                AddSection(sections, id, title, heading, body[starts[i]..end], relative, aliases, frontmatter);
+                AddSection(sections, id!, title, heading, body[starts[i]..end], relative, aliases, frontmatter);
             }
         }
         var links = LinkResolver.Resolve(documents, sections, warnings);
-        return new(documents, sections, warnings, links);
+        var relationships = RelationshipCompiler.Compile(root, files, documents, sections, warnings);
+        return new(documents, sections, warnings, links, relationships);
     }
 
     private static void AddSection(List<KnowledgeSection> sections, string id, string title, string heading,

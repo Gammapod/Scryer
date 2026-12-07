@@ -10,6 +10,296 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS: {name}");
 }
 
+var navVault = OfflineNavigation.SyntheticVault();
+var nav = OfflineNavigation.Run(navVault, "Beacon.md", r =>
+    r.Offers.FirstOrDefault(o => o.OtherId == (r.Evidence.Count == 1 ? "harbor" : "island"))?.Handle);
+Check(nav.Stop == "hop limit" && nav.Evidence.Count == 3 &&
+    nav.Trace.Any(t => t.Contains("REQUEST: h1-1")) && nav.Trace.Any(t => t.Contains("READ: Island.md")) &&
+    nav.Trace.All(t => !t.Contains("Chronicle")) && nav.Evidence.All(e => !e.Contains("Source material")),
+    "NAV-01 synthetic navigation follows two relationships without source evidence");
+var offeredRequests = new List<NavigationRequest>();
+OfflineNavigation.Run(navVault, "Beacon.md", r =>
+{
+    offeredRequests.Add(r);
+    return r.Evidence.Count == 1 ? r.Offers[0].Handle : null;
+});
+var outgoingOffer = offeredRequests[0].Offers.Single();
+var incomingOffer = offeredRequests[1].Offers.Single(o => o.OtherId == "island");
+Check(outgoingOffer is { Predicate: "guides_to", Direction: "outgoing", CurrentTitle: "Beacon",
+    CurrentId: "beacon", OtherTitle: "Harbor", OtherId: "harbor", Time: "at night" } &&
+    incomingOffer is { Predicate: "near", Direction: "incoming", CurrentTitle: "Harbor",
+        CurrentId: "harbor", OtherTitle: "Island", OtherId: "island", Time: null },
+    "NAV-01 offers project structured outgoing and incoming relationships");
+var staleCalls = 0;
+var stale = OfflineNavigation.Run(navVault, "Beacon.md", r => ++staleCalls == 1 ? r.Offers[0].Handle : "h1-1");
+Check(stale.Stop == "unoffered handle" && stale.Evidence.Count == 2,
+    "NAV-02 navigation rejects stale and unoffered handles");
+var fabricated = OfflineNavigation.Run(navVault, "Beacon.md", _ => "h1-99");
+Check(fabricated.Stop == "unoffered handle" && fabricated.Evidence.Count == 1,
+    "NAV-02 navigation rejects fabricated handle");
+var cycle = OfflineNavigation.Run(navVault, "Beacon.md", r => r.Offers[0].Handle);
+Check(cycle.Stop == "cycle" && cycle.Evidence.Count == 2,
+    "NAV-03 navigation stops cycles before rereading");
+var largeDocs = navVault.Documents.Select((d, i) => d with { Markdown = new string('x', i == 0 ? 24001 : 1) }).ToArray();
+Check(OfflineNavigation.Run(navVault with { Documents = largeDocs }, "Beacon.md", _ => null).Stop == "article limit",
+    "NAV-04 navigation rejects oversized article before decision");
+var contextDocs = navVault.Documents.Select((d, i) => d with { Markdown = new string('x', i < 2 ? 16000 : 1) }).ToArray();
+var context = OfflineNavigation.Run(navVault with { Documents = contextDocs }, "Beacon.md", r => r.Offers[0].Handle);
+Check(context.Stop == "context limit" && context.Evidence.Count == 1,
+    "NAV-04 navigation bounds cumulative evidence context");
+var tooMany = navVault with { Relationships = Enumerable.Repeat(navVault.Relationships![0], 17).ToArray() };
+Check(OfflineNavigation.Run(tooMany, "Beacon.md", _ => throw new Exception("unexpected decision")).Stop == "offer limit",
+    "NAV-04 navigation bounds offers before decision");
+var longField = navVault with { Relationships = [navVault.Relationships![0] with { Time = new string('x', 257) }] };
+Check(OfflineNavigation.Run(longField, "Beacon.md", _ => throw new Exception("unexpected decision")).Stop == "offer limit",
+    "NAV-04 navigation bounds relationship fields before decision");
+var wikiOnly = navVault with { Relationships = [], Links = [new ResolvedLink(0, "[[Harbor]]", "Harbor.md", null)] };
+Check(OfflineNavigation.Run(wikiOnly, "Beacon.md", r => r.Offers.Count == 0 ? null : "unexpected").Evidence.Count == 1,
+    "NAV-01 navigation ignores wiki links");
+var oneHop = OfflineNavigation.Run(navVault, "Beacon.md", r => r.Evidence.Count == 1 ? r.Offers[0].Handle : null);
+Check(oneHop.Stop == "model finished" && oneHop.Evidence.Count == 2,
+    "NAV-01 scripted model can finish after one hop");
+var navCli = CliProcess.Run("--experiment-navigation");
+Check(navCli.ExitCode == 0 && navCli.Output.Contains("OFFLINE SYNTHETIC") &&
+    navCli.Output.Contains("STOP: hop limit") && !navCli.Output.Contains("SCRY >"),
+    "NAV-05 navigation experiment runs offline as standalone command");
+var navBadCli = CliProcess.Run("--experiment-navigation", "extra");
+Check(navBadCli.ExitCode != 0 && navBadCli.Error.Contains("Usage:"),
+    "NAV-05 navigation experiment rejects arguments");
+
+var navPackageDir = Path.Combine(Path.GetTempPath(), $"scryer-nav-{Guid.NewGuid():N}");
+Directory.CreateDirectory(navPackageDir);
+try
+{
+    var package = Path.Combine(navPackageDir, "synthetic.sqlite");
+    SqliteKnowledgePackage.Create(package, navVault with { Documents = navVault.Documents.Select(d =>
+        d with { Markdown = $"---\nid: {d.RecordId}\n---\n{d.Markdown}" }).ToArray() });
+    var edgeLinks = EdgeWalk.ReadEdges(package, "Beacon.md");
+    Check(edgeLinks.Single().Time == "at night", "EW-01 package preserves authored time in edge offers");
+    var decisions = new List<EdgeWalkRequest>();
+    var walkTrace = new List<string>();
+    var walked = EdgeWalk.Run("Beacon", false, [new("Beacon", "", "Beacon evidence")], ["Beacon.md"],
+        p => new CompositionEvidence(p == "Harbor.md" ? "Harbor" : "Island", "", "Additional evidence"),
+        p => EdgeWalk.ReadEdges(package, p), r =>
+        {
+            decisions.Add(r);
+            return decisions.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "An answer.", [1, 2]);
+        }, walkTrace.Add, p => EdgeWalk.ReadArticleId(package, p));
+    Check(walked.Evidence.Count == 2 && decisions[0].Offers[0].Time == "at night" &&
+        decisions[1].Offers.Any(o => o.Subject == "island" && o.Object == "harbor"),
+        "EW-02 requested other endpoint adds evidence and offers incoming edges");
+    Check(walkTrace.SequenceEqual(["edge-walk followed article-id=harbor"]) &&
+        !walkTrace.Any(t => t.Contains("Beacon") || t.Contains("Harbor") || t.Contains(".md") || t.Contains("evidence")),
+        "EW-10 followed edge trace contains retrieved authored ID only");
+    var twoHopRequests = new List<EdgeWalkRequest>();
+    var twoHopTrace = new List<string>();
+    var twoHop = EdgeWalk.Run("Beacon", false, [new("Beacon", "", "Beacon evidence")], ["Beacon.md"],
+        p => new CompositionEvidence(p, "", "private source text"),
+        p => EdgeWalk.ReadEdges(package, p), r =>
+        {
+            twoHopRequests.Add(r);
+            return twoHopRequests.Count <= 2
+                ? new(r.Offers.Single().Handle, null, [])
+                : new(null, "Answer.", [1, 2, 3]);
+        }, twoHopTrace.Add, p => EdgeWalk.ReadArticleId(package, p));
+    Check(twoHop.Evidence.Count == 3 && twoHopRequests.Count == 3 &&
+        twoHopRequests[1].Evidence.Count == 2 && twoHopRequests[1].Offers.Single().Subject == "island" &&
+        twoHopRequests[2].Evidence.Count == 3 && twoHopRequests[2].Offers.Count == 0 &&
+        twoHopTrace.SequenceEqual(["edge-walk followed article-id=harbor", "edge-walk followed article-id=island"]),
+        "EW-14 two requests follow newly retrieved offers within hop limit");
+    var missingIdPackage = Path.Combine(navPackageDir, "missing-id.sqlite");
+    SqliteKnowledgePackage.Create(missingIdPackage, navVault);
+    var ambiguousPackage = Path.Combine(navPackageDir, "ambiguous-id.sqlite");
+    SqliteKnowledgePackage.Create(ambiguousPackage, navVault with { Documents = navVault.Documents.Select(d =>
+        d with { RecordId = d.Path == "Island.md" ? "HARBOR" : d.RecordId,
+            Markdown = $"---\nid: {(d.Path == "Island.md" ? "HARBOR" : d.RecordId)}\n---\n{d.Markdown}" }).ToArray() });
+    var missingTrace = new List<string>();
+    EdgeWalk.Run("q", false, [new("t", "", "e")], ["Beacon.md"],
+        _ => new("t", "", "secret text"), p => EdgeWalk.ReadEdges(missingIdPackage, p),
+        r => r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "answer", [1]),
+        missingTrace.Add, p => EdgeWalk.ReadArticleId(missingIdPackage, p));
+    Check(EdgeWalk.ReadArticleId(missingIdPackage, "Harbor.md") is null &&
+        EdgeWalk.ReadArticleId(ambiguousPackage, "Harbor.md") is null &&
+        missingTrace.SequenceEqual(["edge-walk followed article-id=unavailable"]),
+        "EW-15 missing or ambiguous authored ID is unavailable");
+    var staleRejected = false;
+    try
+    {
+        var n = 0;
+        EdgeWalk.Run("Beacon", false, [new("Beacon", "", "Evidence")], ["Beacon.md"],
+            _ => new("Harbor", "", "Evidence"), p => EdgeWalk.ReadEdges(package, p),
+            r => ++n == 1 ? new(r.Offers[0].Handle, null, []) : new("w1-1", null, []));
+    }
+    catch (ScryException) { staleRejected = true; }
+    Check(staleRejected, "EW-03 stale handles fail closed");
+    var walkRequest = new EdgeWalkRequest("question", false, [new("Beacon", "", "Evidence")],
+        [new("w1-1", "Beacon", "guides_to", "Harbor", "at night")]);
+    var edgeRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer.\",\"evidence_ids\":[1]}"}}]}""" };
+    var routerResult = new OpenRouterComposer("key", new HttpClient(edgeRouterHandler)).Decide(walkRequest);
+    Check(routerResult.Entry == "Answer." && edgeRouterHandler.Body.Contains("at night") &&
+        edgeRouterHandler.Body.Contains("allow_fallbacks") && !edgeRouterHandler.Body.Contains("Beacon.md"),
+        "EW-04 OpenRouter mock uses selected model and projected timed offers");
+    var chatHandler = new ChatGptHandler { Entry = """{"handle":null,"entry":"Answer.","evidence_ids":[1]}""" };
+    var chatResult = new ChatGptComposer("token", "model", new HttpClient(chatHandler)).Decide(walkRequest);
+    Check(chatResult.Entry == "Answer." && chatHandler.Body.Contains("at night") && !chatHandler.Body.Contains("Beacon.md"),
+        "EW-05 ChatGPT mock uses projected timed offers");
+    edgeRouterHandler.Response = """{"choices":[{"message":{"content":"{\"handle\":\"w1-1\"}"}}]}""";
+    var invalidWalk = false;
+    try { new OpenRouterComposer("key", new HttpClient(edgeRouterHandler)).Decide(walkRequest); }
+    catch (ScryException) { invalidWalk = true; }
+    Check(invalidWalk, "EW-06 malformed provider response fails safely");
+    var invalidEvidence = false;
+    try { EdgeWalk.Run("q", false, [new("t", "", "e")], ["a"], _ => throw new Exception(),
+        _ => [], _ => new(null, "answer", [2])); }
+    catch (ScryException) { invalidEvidence = true; }
+    var overLimit = false;
+    try { EdgeWalk.Run(new string('x', EdgeWalk.MaxInquiry + 1), false, [], [], _ => throw new Exception(),
+        _ => [], _ => throw new Exception()); }
+    catch (ScryException) { overLimit = true; }
+    Check(invalidEvidence && overLimit, "EW-07 evidence IDs and inquiry budget are enforced");
+    var noMatchHandler = new CompositionHandler();
+    var noMatchOutput = new StringWriter();
+    var edgeShell = new Shell(noMatchOutput, null!, new ScryLookup(new SqliteKnowledgeSearch(package),
+        new OpenRouterComposer("key", new HttpClient(noMatchHandler))));
+    edgeShell.Execute("scry zzzxxyynonexistent --edge-walk");
+    Check(noMatchOutput.ToString().Contains("No matching material") && noMatchHandler.Body == "",
+        "EW-08 no match skips edge walk provider");
+    var explicitOutput = new StringWriter();
+    var explicitLookup = new EdgeTestLookup();
+    var explicitShell = new Shell(explicitOutput, null!, explicitLookup);
+    explicitShell.Execute("scry beacon --edge-walk");
+    explicitShell.Execute("beacon --edge-walk");
+    Check(explicitLookup.Walks == 1 && explicitLookup.LastInquiry == "beacon --edge-walk",
+        "EW-09 only explicit scry enables edge walk");
+    var scripted = CliProcess.Run("--experiment-package-navigation", package, "Beacon");
+    Check(scripted.ExitCode == 0 && scripted.Output.Contains("not intelligent selection") &&
+        scripted.Output.Contains("BUDGETS:") && scripted.Output.Contains("START: beacon") &&
+        scripted.Output.Contains("READ: Beacon.md") && scripted.Output.Contains("READ: Harbor.md") &&
+        scripted.Output.Contains("\"Direction\":\"outgoing\"") && scripted.Output.Contains("\"Direction\":\"incoming\"") &&
+        scripted.Output.Contains("STOP: cycle") && scripted.Output.Contains("SELECTED METADATA (not evidence)") &&
+        scripted.Output.Contains("Chronicle.md") && !scripted.Output.Contains("Source material") &&
+        !scripted.Output.Contains("SCRY >"),
+        "NAV-06 package navigation searches and follows deterministic compiled edges offline");
+    var empty = CliProcess.Run("--experiment-package-navigation", package, "zzzxxyynonexistent");
+    Check(empty.ExitCode == 0 && empty.Output.Contains("No matching sections") && !empty.Output.Contains("READ:"),
+        "NAV-06 package navigation handles no matches");
+    var incomingPackage = Path.Combine(navPackageDir, "incoming.sqlite");
+    SqliteKnowledgePackage.Create(incomingPackage, navVault with { Relationships = [navVault.Relationships![1]] });
+    var incoming = CliProcess.Run("--experiment-package-navigation", incomingPackage, "Harbor");
+    Check(incoming.ExitCode == 0 && incoming.Output.Contains("\"Direction\":\"incoming\"") &&
+        incoming.Output.Contains("READ: Island.md") && incoming.Output.Contains("\"Predicate\":\"near\"") &&
+        incoming.Output.Contains("Chronicle.md") && !incoming.Output.Contains("READ: Chronicle.md"),
+        "NAV-06 package navigation follows incoming edges without reading sources");
+    var missing = CliProcess.Run("--experiment-package-navigation", Path.Combine(navPackageDir, "missing.sqlite"), "Beacon");
+    Check(missing.ExitCode != 0 && !File.Exists(Path.Combine(navPackageDir, "missing.sqlite")),
+        "NAV-06 package navigation rejects missing package without creating it");
+    using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        { DataSource = package, Pooling = false }.ToString());
+    db.Open();
+    using var cmd = db.CreateCommand();
+    cmd.CommandText = "PRAGMA user_version = 4";
+    cmd.ExecuteNonQuery();
+    var old = CliProcess.Run("--experiment-package-navigation", package, "the");
+    Check(old.ExitCode != 0 && old.Error.Contains("requires a v5"),
+        "NAV-06 package navigation validates version before empty search");
+    cmd.CommandText = "PRAGMA user_version = 5; DROP TABLE semantic_relationship_sources";
+    cmd.ExecuteNonQuery();
+    var broken = CliProcess.Run("--experiment-package-navigation", package, "the");
+    Check(broken.ExitCode != 0 && broken.Error.Contains("unavailable"),
+        "NAV-06 package navigation rejects malformed schema before empty search");
+}
+finally { Directory.Delete(navPackageDir, true); }
+
+var relationshipDir = Path.Combine(Path.GetTempPath(), $"scryer-rel-{Guid.NewGuid():N}");
+Directory.CreateDirectory(Path.Combine(relationshipDir, "nested"));
+try
+{
+    File.WriteAllText(Path.Combine(relationshipDir, "a.md"), "---\nid: a\n---\n# History *formatted*\nText [[b]]");
+    File.WriteAllText(Path.Combine(relationshipDir, "b.md"), "---\nid: b\n---\n# Other\nText");
+    File.WriteAllText(Path.Combine(relationshipDir, "d1.md"), "---\nid: duplicate\n---\nOne");
+    File.WriteAllText(Path.Combine(relationshipDir, "d2.md"), "---\nid: duplicate\n---\nTwo");
+    File.WriteAllText(Path.Combine(relationshipDir, "nested", "one.relationships.yaml"), """
+        version: 1
+        relationships:
+          - subject: a
+            predicate: located_in
+            object: b
+            time: "yesterday"
+            sources:
+              - article: a
+                heading: History *formatted*
+              - article: b
+          - subject: duplicate
+            predicate: located_in
+            object: b
+            sources: []
+          - subject: a
+            predicate: located_in
+            object: b
+            sources:
+              - article: a
+                heading: missing
+          - subject: absent
+            predicate: located_in
+            object: b
+            sources: []
+          - subject: a
+            predicate: located_in
+            object: absent
+            sources: []
+          - subject: a
+            predicate: Not-Snake
+            object: b
+            sources: []
+        """);
+    File.WriteAllText(Path.Combine(relationshipDir, "bad.relationships.yaml"), "version: [");
+    File.WriteAllText(Path.Combine(relationshipDir, "alias.relationships.yaml"),
+        "version: 1\nrelationships: &items []\nextra: *items");
+    File.WriteAllText(Path.Combine(relationshipDir, "wrong.relationships.yaml"),
+        "version: 2\nrelationships: []");
+    var corpus = VaultCompiler.Compile(relationshipDir);
+    Check(corpus.Relationships!.Count == 1 && corpus.Relationships[0].Sources.Count == 2 &&
+        corpus.Relationships[0].Time == "yesterday" && corpus.Relationships[0].Predicate == "located_in" &&
+        corpus.Relationships[0].Sources[0].Heading == "History *formatted*" &&
+        corpus.Warnings.Any(w => w.Contains("relationship 4 ")) && corpus.Warnings.Any(w => w.Contains("relationship 5 ")) &&
+        corpus.Warnings.Any(w => w.Contains("relationship 6 ")) && corpus.Warnings.Count >= 9 &&
+        corpus.Warnings.Any(w => w.Contains("aliases or excessive nesting")) &&
+        corpus.Warnings.Any(w => w.Contains("unsupported version")),
+        "relationships resolve IDs and sources and warn on invalid files and edges");
+    var package = Path.Combine(relationshipDir, "package.sqlite");
+    SqliteKnowledgePackage.Create(package, corpus);
+    using var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        { DataSource = package, Pooling = false }.ToString());
+    connection.Open();
+    using var command = connection.CreateCommand();
+    command.CommandText = "SELECT (SELECT count(*) FROM semantic_relationships), (SELECT count(*) FROM semantic_relationship_sources), (SELECT count(*) FROM topic_links), (SELECT predicate FROM semantic_relationships)";
+    using var reader = command.ExecuteReader();
+    reader.Read();
+    Check(reader.GetInt32(0) == 1 && reader.GetInt32(1) == 2 && reader.GetInt32(2) == 1 && reader.GetString(3) == "located_in" &&
+        SqliteKnowledgePackage.ReadGraph(package).Edges.Count == 1 && SqliteKnowledgePackage.Search(package, "Text").Count > 0,
+        "relationships persist separately from authored graph and search");
+    reader.Close();
+    var report = CliProcess.Run("--inspect-relationships", package, "Text");
+    Check(report.ExitCode == 0 && report.Output.Contains("OUTGOING: a (a.md) --located_in--> b (b.md)") &&
+        report.Output.Contains("INCOMING: a (a.md) --located_in--> b (b.md)") &&
+        report.Output.Contains("time: \"yesterday\"") && report.Output.Contains("heading: History *formatted*") &&
+        report.Output.Contains("source: b (b.md)") && report.Output.Contains("one.relationships.yaml") &&
+        !report.Output.Contains("Text [[b]]") && !report.Output.Contains("SCRY >"),
+        "relationship inspection reports search hits directions qualifiers and sources offline");
+    var none = CliProcess.Run("--inspect-relationships", package, "zzzxxyynonexistent");
+    Check(none.ExitCode == 0 && none.Output.Contains("No matching sections"),
+        "relationship inspection reports no matches");
+    command.CommandText = "PRAGMA user_version = 4";
+    command.ExecuteNonQuery();
+    var old = CliProcess.Run("--inspect-relationships", package, "the");
+    Check(old.ExitCode != 0 && old.Error.Contains("requires a v5"),
+        "relationship inspection rejects older packages even without search terms");
+    var missing = CliProcess.Run("--inspect-relationships", Path.Combine(relationshipDir, "missing.sqlite"), "Text");
+    Check(missing.ExitCode != 0 && missing.Error.Contains("Relationship inspection unavailable"),
+        "relationship inspection rejects missing package");
+}
+finally { Directory.Delete(relationshipDir, true); }
+
 var output = new StringWriter();
 var parser = new RecordingParser();
 var lookup = new RecordingLookup();
@@ -206,6 +496,20 @@ try
             !e.Text.Contains("hidden-frontmatter")) &&
         autoComposer.Evidence.Any(e => e.Title == "Other" && e.Text.Contains("quasar planet")),
         "AUTO-01 repeated article sends body without frontmatter and retains other section");
+    var edgeComposer = new RecordingEdgeComposer();
+    var edgeTrace = new List<string>();
+    var edgeLookup = new ScryLookup(new SqliteKnowledgeSearch(autoPackage), edgeComposer);
+    edgeLookup.LookupEdgeWalk("quasar", false, edgeTrace.Add, _ => { });
+    var expectedSections = new SqliteKnowledgeSearch(autoPackage).Search("quasar").Take(3)
+        .Select(h => new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text)).ToArray();
+    Check(edgeComposer.Request is { Deep: true } && edgeComposer.Request.Evidence.SequenceEqual(expectedSections) &&
+        edgeComposer.Request.Evidence.Count == 3 && edgeComposer.Request.Evidence.All(e => !e.Text.Contains("Unmatched article body.")),
+        "EW-11 edge walk starts with exact top three sections and preserves automatic profile");
+    Check(edgeTrace.Any(t => t.Contains("prompt=scry-edge-walk")) &&
+        !edgeTrace.Any(t => t.Contains("prompt=scry-deep") || t.Contains("prompt=scry-shallow")),
+        "EW-12 edge walk trace names actual prompt");
+    edgeLookup.LookupEdgeWalk("zephyronic", true, _ => { }, _ => { });
+    Check(edgeComposer.Request!.Deep, "EW-13 explicit deep overrides edge walk profile");
     autoLookup.Lookup("xylophonic", false);
     Check(autoComposer.Deep && autoComposer.Evidence.Count == 1 && autoComposer.Evidence[0].Heading == "Specific",
         "AUTO-02 single high salience selects deep section");
@@ -1236,6 +1540,26 @@ sealed class RecordingParser : IIntentParser
             _ => null
         };
     }
+}
+
+sealed class RecordingEdgeComposer : IEntryComposer, IEdgeWalkComposer
+{
+    public EdgeWalkRequest? Request { get; private set; }
+    public string Compose(string inquiry, bool deep, IReadOnlyList<CompositionEvidence> evidence) => throw new Exception("Unexpected ordinary composition");
+    public EdgeWalkResponse Decide(EdgeWalkRequest request)
+    {
+        Request = request;
+        return new(null, "A concise answer.", [1]);
+    }
+}
+
+sealed class EdgeTestLookup : ILookup, IEdgeWalkLookup
+{
+    public int Walks { get; private set; }
+    public string LastInquiry { get; private set; } = "";
+    public string Lookup(string inquiry, bool deep) { LastInquiry = inquiry; return "answer"; }
+    public string LookupEdgeWalk(string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence)
+    { Walks++; return "answer"; }
 }
 
 sealed class RecordingLookup : ILookup

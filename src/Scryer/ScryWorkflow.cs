@@ -17,12 +17,14 @@ public static class ScryWorkflow
     public static string PromptName(bool deep) => deep ? "scry-deep" : "scry-shallow";
 
     public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer,
-        string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null)
+        string inquiry, bool deep, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null,
+        SqliteKnowledgeSearch? edgeSearch = null, IEdgeWalkComposer? edgeComposer = null)
     {
         var state = ScryState.Search;
         ScrySearchResult? search = null;
         CompositionEvidence[] evidence = [];
         string answer = "";
+        string[] selectedPaths = [];
         while (state != ScryState.Done)
         {
             switch (state)
@@ -42,10 +44,13 @@ public static class ScryWorkflow
                     else
                     {
                         var selected = search.Candidates.Take(EvidenceLimit).ToArray();
+                        selectedPaths = selected.Select(hit => hit.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
                         var proposal = DepthExperiment.Evaluate(selected.Select(hit =>
                             new InquirySection(hit.Section.Path, hit.Section.Heading, hit.Score, hit.Salience, hit.InvalidSalience)).ToArray());
                         deep = deep || proposal.Profile == "deep";
-                        evidence = proposal.Evidence.Select(item => item.Heading is null
+                        evidence = edgeSearch is not null && edgeComposer is not null
+                            ? selected.Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).ToArray()
+                            : proposal.Evidence.Select(item => item.Heading is null
                             ? searchKnowledge.GetArticle(item.Path)
                             : selected.Where(hit => hit.Section.Path == item.Path && hit.Section.Heading == item.Heading)
                                 .Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).First())
@@ -54,8 +59,14 @@ public static class ScryWorkflow
                     }
                     break;
                 case ScryState.Compose:
-                    trace($"state=compose prompt={PromptName(deep)} evidence={evidence.Length} profile={(deep ? "deep" : "shallow")}");
-                    answer = composer.Compose(inquiry, deep, evidence).Trim();
+                    trace($"state=compose prompt={(edgeSearch is not null && edgeComposer is not null ? "scry-edge-walk" : PromptName(deep))} evidence={evidence.Length} profile={(deep ? "deep" : "shallow")}");
+                    if (edgeSearch is not null && edgeComposer is not null)
+                    {
+                        var result = EdgeWalk.Run(inquiry, deep, evidence, selectedPaths, edgeSearch.GetArticle, edgeSearch.GetEdges, edgeComposer.Decide, trace, edgeSearch.GetArticleId);
+                        evidence = result.Evidence.ToArray();
+                        answer = result.Entry.Trim();
+                    }
+                    else answer = composer.Compose(inquiry, deep, evidence).Trim();
                     state = ScryState.Validate;
                     break;
                 case ScryState.Validate:
