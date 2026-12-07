@@ -12,8 +12,8 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `691aa82` — added ChatGPT subscription login and configurable
-composition providers.
+**Latest commit:** `4b36d2f` — updated the edge-walk trace and shared prompt
+composition.
 
 ## Now
 
@@ -32,22 +32,6 @@ state names, command grammar or transitions as implemented or settled.
 - Evaluate the new automatic depth and full-article selection on representative
   inquiries. This explicitly overrides the draft's match-count-independent
   depth policy; do not treat the experimental rule as verified model quality.
-- Review the experimental compiled topic graph and its unresolved-link warnings
-  against the vault before designing bounded model-requested link following.
-  `--experiment-navigation` now demonstrates a scripted, synthetic-only two-hop
-  semantic-relationship loop, including incoming and outgoing edges, with
-  application-validated handles, cycles and limits; it is not wired
-  to scry or a provider. `--experiment-package-navigation` also starts from
-  ranked package search and follows the first compiled edge deterministically;
-  this is not relevance-based selection. The opt-in `scry ... --edge-walk`
-  now connects bounded two-hop navigation to the selected provider, with
-  retrieved authored IDs in the trace when safely identifiable; mocked tests do not
-  establish live compatibility, quality or disclosure safety. Evaluate only
-  with user consent and review disclosure boundaries.
-- Review the separate experimental v5 semantic relationship tables and
-  sidecar warnings with authored material using the offline relationship search
-  report; review its experimental opt-in scry use. Synthetic tests do not prove
-  semantic correctness or source authority.
 - Review full-article evidence size, author-facing content and disclosure risks
   before broader use; no publication or eligibility policy is implemented.
 
@@ -94,6 +78,16 @@ state names, command grammar or transitions as implemented or settled.
   ambiguity, related-topic menus and back navigation. Allow for bounded
   model-requested operations such as following authored links; runtime
   validation and state remain application-owned.
+- **Typed relationships and edge walk:** pause further experimentation for now.
+  The v5 package compiles distributed relationship sidecars separately from
+  wiki links; offline reports and scripted navigation can inspect them. The
+  opt-in `scry ... --edge-walk` starts with up to three ranked sections and
+  permits two model-requested hops. One user-reported ChatGPT session exercised
+  this workflow; mocks and that session do not establish broad provider
+  compatibility, retrieval quality, grounding or disclosure safety. When work
+  resumes, review relationship and link warnings, source eligibility and
+  disclosure, and compare initial-result and offer budgets on labeled queries.
+  Conduct live evaluations only with user consent.
 - **Knowledge and policy:** stable identities, heading context, link resolution,
   diagnostics policy and contextual glossary handling. Compile Markdown and
   frontmatter by default; author-facing material is currently an authorship
