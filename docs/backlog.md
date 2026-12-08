@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `2d2a739` — removed deep vs shallow scry; LLM-directed research.
+**Latest commit:** `24a45b9` — auto-speculate enabled.
 
 ## Now
 
@@ -35,6 +35,9 @@ states are not a claim of implemented transitions.
   ordinary speculation after recording the scry and evidence. The model's
   judgment is also shown in opt-in diagnostics; it is not verified grounding.
   Evaluate this transition and speculation quality separately with consent.
+- `apocrypha` is an explicit sibling of speculation using the user-provided
+  prompt, session and evidence options. Evaluate its generated anecdotes and
+  provenance separately with consent; no canonical promotion is implemented.
 - **Prioritize starting search.** Standard scry now uses provider selection from
   up to 20 candidate titles/headings before bounded research. Four user-run
   paired cases of the earlier opt-in selector were promising, but selection

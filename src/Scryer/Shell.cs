@@ -42,7 +42,8 @@ public sealed class StubLookup : ILookup
 }
 
 public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup lookup, ISpeculation? speculation = null,
-    Func<string, string, bool, string>? providerConnection = null, Action<string>? researchTrace = null)
+    Func<string, string, bool, string>? providerConnection = null, Action<string>? researchTrace = null,
+    IApocrypha? apocrypha = null)
 {
     private readonly List<SessionExchange> history = [];
     private readonly List<IReadOnlyList<CompositionEvidence>> historyEvidence = [];
@@ -54,7 +55,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         var split = input.IndexOf(' ');
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
-        if (name is "help" or "scry" or "speculate" or "exit" or "connect" or "disconnect")
+        if (name is "help" or "scry" or "speculate" or "apocrypha" or "exit" or "connect" or "disconnect")
             return Run(new(name, args), 0);
 
         if (parser is null)
@@ -98,7 +99,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "connect":
             case "disconnect":
@@ -158,13 +159,14 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 if (sufficientEvidence == false)
                     return Run(new("speculate", ""), depth + 1);
                 break;
+            case "apocrypha":
             case "speculate":
                 var question = argument;
                 var newSearch = false;
                 string? startLabel = null;
                 if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out newSearch, out startLabel))
                 {
-                    output.WriteLine("Usage: speculate [question] [--new-search] [--start-label <label>] (new search requires a question).");
+                    output.WriteLine($"Usage: {request.Name} [question] [--new-search] [--start-label <label>] (new search requires a question).");
                     break;
                 }
                 if (newSearch && question.Length == 0)
@@ -177,19 +179,22 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine("No active inquiry. Scry a subject or provide a question first.");
                     break;
                 }
-                if (speculation is null)
+                if (request.Name == "speculate" ? speculation is null : apocrypha is null)
                 {
-                    output.WriteLine("Speculation is unavailable.");
+                    output.WriteLine(request.Name == "speculate" ? "Speculation is unavailable." : "Apocrypha is unavailable.");
                     break;
                 }
                 try
                 {
                     var recent = history.TakeLast(8).ToArray();
                     var past = historyEvidence.TakeLast(8).SelectMany(items => items).ToArray();
-                    var hypothesis = speculation.Speculate(question.Length == 0 ? null : question, recent, past, newSearch, startLabel);
+                    var query = question.Length == 0 ? null : question;
+                    var hypothesis = request.Name == "speculate"
+                        ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
+                        : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
                     output.WriteLine(presented);
-                    history.Add(new("speculate", question, presented));
+                    history.Add(new(request.Name, question, presented));
                     historyEvidence.Add([]);
                 }
                 catch (ScryException e) { output.WriteLine(e.Message); }

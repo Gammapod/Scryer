@@ -58,6 +58,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | `scry <inquiry>` | Search the package, let the selected model choose starting sections, and perform bounded relationship research before composing. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and their scry evidence, optionally including new search evidence and a custom opening. |
+| `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using the apocrypha prompt and the same session/evidence options as speculation. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
 | `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
 | `exit` | End the session. No model call. |
@@ -77,7 +78,8 @@ provider model startup option overrides the saved selection for that launch.
 See [provider setup](provider-setup.md) for credential removal and revocation.
 
 Speculation uses the selected composition provider and sends it up to eight
-recent inquiries and generated responses, including earlier hypotheses, whether
+recent inquiries and generated responses, including earlier hypotheses and
+apocrypha, whether
 or not session logging is enabled. With no question a previous exchange is
 required. By default, the request includes the projected sections or full
 article bodies actually sent to the scry composer for scrys among those eight
@@ -98,6 +100,18 @@ Excerpts and recent exchanges are sent to the selected provider. Inferred
 speculation preserves the original input as its question, includes recent scry
 evidence, and does not enable a new search. Subsequent factual scrys do not
 receive speculation history.
+
+`apocrypha` is an explicit command; it bypasses intent parsing and is not
+automatically invoked. It uses the same eight-exchange history, prior scry
+evidence, optional new search and optional opening as `speculate`. With no
+question, it requires a previous exchange. It sends the selected provider the
+shared contract, entry-output instructions and `apocrypha.md`, which asks for
+an invented hypothetical anecdote. Successful output is retained in session
+history with kind `apocrypha`, not as source evidence; later factual scrys do
+not receive this history. The command adds no heading. Subsequent speculation
+or apocrypha receives earlier generated exchanges, including anecdotes; prompt
+instructions and mechanical checks do not guarantee these remain distinguishable
+from fact. The same provider, context-size and eligibility limitations apply.
 History and prior evidence are in memory only; a returned no-match or
 validation-failure message also counts as a scry exchange. A failed speculation
 is not recorded. There is no randomly selected opening.

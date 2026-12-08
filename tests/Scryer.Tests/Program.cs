@@ -1001,6 +1001,62 @@ Check(windowSpeculation.History.Count == 8 && windowSpeculation.PastEvidence.Cou
     windowSpeculation.PastEvidence.All(e => e.Text != "evidence topic1") &&
     windowSpeculation.PastEvidence.Any(e => e.Text == "evidence topic9"),
     "speculation receives evidence only from the last eight exchanges");
+var apocryphaOutput = new StringWriter();
+var apocryphaParser = new RecordingParser();
+var apocryphaStub = new RecordingApocrypha();
+var apocryphaShell = new Shell(apocryphaOutput, apocryphaParser, new WindowEvidenceLookup(), apocrypha: apocryphaStub);
+apocryphaShell.Execute("scry beacon");
+apocryphaShell.Execute("apocrypha \"a tale\" --new-search --start-label \"Perhaps\"");
+Check(apocryphaParser.Calls == 0 && apocryphaStub.Query == "a tale" && apocryphaStub.NewSearch &&
+    apocryphaStub.StartLabel == "Perhaps" && apocryphaStub.PastEvidence.Single().Text == "evidence beacon" &&
+    apocryphaOutput.ToString().Contains("Perhaps an imagined tale."),
+    "APO-01 explicit apocrypha bypasses parser and receives scry context");
+apocryphaShell.Execute("apocrypha");
+Check(apocryphaStub.History.Last().Kind == "apocrypha" && apocryphaStub.Query is null,
+    "APO-02 apocrypha history retains its distinct kind");
+var callsBeforeBadApocrypha = apocryphaStub.Calls;
+apocryphaShell.Execute("apocrypha --new-search");
+apocryphaShell.Execute("apocrypha --unknown");
+Check(apocryphaStub.Calls == callsBeforeBadApocrypha,
+    "APO-03 invalid apocrypha options do not invoke composer");
+var emptyApocryphaOutput = new StringWriter();
+new Shell(emptyApocryphaOutput, null, new WindowEvidenceLookup(), apocrypha: apocryphaStub).Execute("apocrypha");
+Check(emptyApocryphaOutput.ToString().Contains("No active inquiry"),
+    "APO-04 undirected apocrypha requires a previous exchange");
+var apocryphaSearch = new RecordingKnowledgeSearch(lipendSections[0]);
+var apocryphaComposer = new RecordingApocryphaComposer();
+var apocryphaWorkflow = new Apocrypha(apocryphaSearch, apocryphaComposer);
+var priorApocryphaEvidence = new CompositionEvidence("Past", "Heading", "Prior evidence");
+apocryphaWorkflow.Generate("beacon", [], [priorApocryphaEvidence, priorApocryphaEvidence], true);
+Check(apocryphaSearch.Inquiry == "beacon" && apocryphaComposer.Evidence.Count == 2 &&
+    apocryphaComposer.Evidence.Count(e => e == priorApocryphaEvidence) == 1,
+    "APO-05 apocrypha combines deduplicated prior and new evidence");
+apocryphaComposer.Reply = "Prior evidence";
+var apocryphaReproductionRejected = false;
+try { apocryphaWorkflow.Generate("beacon", [], [priorApocryphaEvidence], false); }
+catch (ScryException) { apocryphaReproductionRejected = true; }
+Check(apocryphaReproductionRejected, "APO-06 apocrypha rejects complete evidence reproduction");
+var failedApocryphaOutput = new StringWriter();
+var failedApocrypha = new RecordingApocrypha { Fail = true };
+var failedApocryphaShell = new Shell(failedApocryphaOutput, null, new WindowEvidenceLookup(), apocrypha: failedApocrypha);
+Check(failedApocryphaShell.Execute("apocrypha beacon") && failedApocryphaShell.Execute("help") &&
+    failedApocryphaOutput.ToString().Contains("Apocrypha failure") &&
+    failedApocryphaOutput.ToString().Contains("> help"),
+    "APO-07 provider failure returns control");
+var postApocryphaComposer = new RecordingComposer();
+var postApocryphaShell = new Shell(new StringWriter(), null,
+    new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), postApocryphaComposer, new EmptyGraph()),
+    apocrypha: new RecordingApocrypha());
+postApocryphaShell.Execute("apocrypha a tale");
+postApocryphaShell.Execute("scry lipend");
+Check(postApocryphaComposer.Evidence.Count > 0 &&
+    postApocryphaComposer.Evidence.All(e => !e.Text.Contains("imagined tale")),
+    "APO-08 later factual scry retrieves evidence without apocrypha output");
+var missingApocryphaProvider = new SelectedComposer();
+var apocryphaFallbackRejected = false;
+try { missingApocryphaProvider.Apocrypha("question", [], []); }
+catch (ScryException) { apocryphaFallbackRejected = true; }
+Check(apocryphaFallbackRejected, "APO-09 disconnected apocrypha does not fall back");
 var secretSection = new KnowledgeSection("PRIVATE_RECORD_ID", "Public title", "Public heading", "Permitted evidence text.",
     "PRIVATE_SOURCE_PATH", ["PRIVATE_ALIAS"], ["PRIVATE_LINK"], "PRIVATE_FRONTMATTER");
 var evidenceBoundaryComposer = new RecordingComposer();
@@ -1030,7 +1086,7 @@ Check(explicitRouterHandler.Body.Contains("\"model\":\"example/model:free\"") &&
 var openRouterComposer = new OpenRouterComposer("test-key", new HttpClient(compositionHandler));
 var directEvidence = new CompositionEvidence(lipendSections[0].Title, lipendSections[0].Heading, lipendSections[0].Text);
 foreach (var provider in new[] { "OpenRouter", "ChatGPT" })
-foreach (var mode in new[] { "edge-walk", "speculate" })
+foreach (var mode in new[] { "edge-walk", "speculate", "apocrypha" })
 {
     var routerMock = new CompositionHandler();
     var chatMock = new ChatGptHandler();
@@ -1049,21 +1105,28 @@ foreach (var mode in new[] { "edge-walk", "speculate" })
         if (provider == "OpenRouter") router.Speculate("INQUIRY_MARKER", recentHistory, evidence, "Perhaps");
         else chat.Speculate("INQUIRY_MARKER", recentHistory, evidence, "Perhaps");
     }
+    else
+    {
+        if (provider == "OpenRouter") router.Apocrypha("INQUIRY_MARKER", recentHistory, evidence, "Perhaps");
+        else chat.Apocrypha("INQUIRY_MARKER", recentHistory, evidence, "Perhaps");
+    }
     using var assembled = System.Text.Json.JsonDocument.Parse(provider == "OpenRouter" ? routerMock.Body : chatMock.Body);
     var root = assembled.RootElement;
     var instructions = provider == "OpenRouter" ? root.GetProperty("messages")[0].GetProperty("content").GetString()! :
         root.GetProperty("instructions").GetString()!;
     var input = provider == "OpenRouter" ? root.GetProperty("messages")[1].GetProperty("content").GetString()! :
         root.GetProperty("input")[0].GetProperty("content").GetString()!;
-    var task = mode == "speculate" ? "speculate.md" : mode == "edge-walk" ? "scry-edge-walk.md" : $"scry-{mode}.md";
+    var task = mode == "edge-walk" ? "scry-edge-walk.md" : $"{mode}.md";
     var schema = provider == "OpenRouter" ? root.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema") :
         root.GetProperty("text").GetProperty("format").GetProperty("schema");
     Check(instructions.StartsWith(PromptFiles.Read("contract.md")) &&
         instructions.Contains(PromptFiles.Read(task)) &&
-        instructions.Contains(PromptFiles.Read(mode == "speculate" ? "entry-output.md" : "scry-factual.md")) &&
+        (mode != "apocrypha" || instructions == string.Join("\n\n",
+            PromptFiles.Read("contract.md"), PromptFiles.Read("entry-output.md"), PromptFiles.Read("apocrypha.md"))) &&
+        instructions.Contains(PromptFiles.Read(mode == "edge-walk" ? "scry-factual.md" : "entry-output.md")) &&
         (mode == "edge-walk" ? !instructions.Contains(PromptFiles.Read("entry-output.md")) :
             instructions.Contains(PromptFiles.Read("entry-output.md"))) &&
-        (mode != "speculate" || !instructions.Contains(PromptFiles.Read("scry-factual.md"))) &&
+        (mode == "edge-walk" || !instructions.Contains(PromptFiles.Read("scry-factual.md"))) &&
         !instructions.Contains("INQUIRY_MARKER") && !instructions.Contains("DATA_MARKER") &&
         input.Contains("INQUIRY_MARKER") && input.Contains("DATA_MARKER") &&
         schema.GetProperty("properties").TryGetProperty("handle", out _) == (mode == "edge-walk") &&
@@ -2003,6 +2066,41 @@ sealed class FailingSpeculation : ISpeculation
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null) =>
         throw new ScryException("Speculation unavailable.");
+}
+
+sealed class RecordingApocrypha : IApocrypha
+{
+    public int Calls { get; private set; }
+    public string? Query { get; private set; }
+    public bool NewSearch { get; private set; }
+    public string? StartLabel { get; private set; }
+    public IReadOnlyList<SessionExchange> History { get; private set; } = [];
+    public IReadOnlyList<CompositionEvidence> PastEvidence { get; private set; } = [];
+    public bool Fail { get; set; }
+    public string Generate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
+    {
+        Calls++;
+        if (Fail) throw new ScryException("Apocrypha failure");
+        Query = query;
+        History = history;
+        PastEvidence = pastEvidence;
+        NewSearch = newSearch;
+        StartLabel = startLabel;
+        return "an imagined tale.";
+    }
+}
+
+sealed class RecordingApocryphaComposer : IApocryphaComposer
+{
+    public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
+    public string Reply { get; set; } = "An imagined tale.";
+    public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
+    {
+        Evidence = evidence;
+        return Reply;
+    }
 }
 
 sealed class SpeculationParser : IIntentParser

@@ -70,7 +70,7 @@ public sealed class ScryLookup : IAssessedLookup
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer, IStartSelector
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector
 {
     public string? ApiKey { get; set; } = apiKey;
     public IReadOnlyList<string> Select(StartSelectionRequest request)
@@ -166,9 +166,12 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         }
     }
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
-        => Send(query ?? "", evidence, history, startLabel);
+        => Send("speculate", query ?? "", evidence, history, startLabel);
 
-    private string Send(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
+    public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
+        => Send("apocrypha", query ?? "", evidence, history, startLabel);
+
+    private string Send(string task, string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {
         var apiKey = ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -176,7 +179,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         string instructions;
         try
         {
-            instructions = PromptFiles.Instructions("speculate");
+            instructions = PromptFiles.Instructions(task);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

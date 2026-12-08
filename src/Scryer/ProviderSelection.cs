@@ -34,7 +34,7 @@ public sealed class ProviderSelectionStore(string directory)
     }
 }
 
-public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer, IStartSelector
+public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector
 {
     public IEntryComposer? Current { get; set; }
 
@@ -49,4 +49,8 @@ public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IEd
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
         (Current as ISpeculationComposer ?? throw new ScryException("No provider connected. Use connect openrouter or connect chatgpt."))
         .Speculate(query, history, evidence, startLabel);
+
+    public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
+        (Current as IApocryphaComposer ?? throw new ScryException("Apocrypha is unavailable for the selected provider."))
+        .Apocrypha(query, history, evidence, startLabel);
 }

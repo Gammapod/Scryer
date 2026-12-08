@@ -62,7 +62,7 @@ Missing-inquiry handling has **no dedicated test**.
 ### CMD-04 — Speculation uses recent exchanges and evidence
 The experimental command has no default heading; it uses the user's optional
 `--start-label` inline opening, and sends up to eight
-recent scry/speculation exchanges and deduplicated projected scry evidence from
+recent scry/speculation/apocrypha exchanges and deduplicated projected scry evidence from
 those exchanges to the selected composer by default. `--past-searches` is
 retired and rejected; `--new-search` requires a question and adds up to three
 projected results. An undirected request requires a previous exchange.
@@ -89,6 +89,29 @@ history and question`; `ChatGPT speculation request includes session history`.
 Live speculation quality and history isolation in a full mixed session are
 **untested**.
 
+### APO-01 — Explicit apocrypha uses creative session context
+`apocrypha [question] [--new-search] [--start-label <label>]` bypasses semantic
+parsing and shares speculation's last-eight exchange and prior-scry-evidence
+window, optional bounded fresh search, deduplication, validation and failure
+recovery. An undirected request requires prior history. Successful output is
+recorded as `apocrypha`, not source evidence; factual scry does not receive it
+as history. There is no default heading or automatic invocation. The selected
+provider receives `contract.md`, `entry-output.md` and `apocrypha.md`; no
+provider fallback is introduced. An optional local intent parser cannot infer
+this command. There is no aggregate evidence context cap or access policy.
+Prompting and record kinds do not prove semantic separation from fact.
+
+**Tests:** `APO-01 explicit apocrypha bypasses parser and receives scry context`;
+`APO-02 apocrypha history retains its distinct kind`; `APO-03 invalid apocrypha
+options do not invoke composer`; `APO-04 undirected apocrypha requires a previous
+exchange`; `APO-05 apocrypha combines deduplicated prior and new evidence`;
+`APO-06 apocrypha rejects complete evidence reproduction`; `APO-07 provider
+failure returns control`; `APO-08 later factual scry retrieves evidence without
+apocrypha output`; `APO-09 disconnected apocrypha does not fall back`;
+`PROMPT-01 OpenRouter apocrypha request assembles contract and task`;
+`PROMPT-01 ChatGPT apocrypha request assembles contract and task`. These are
+offline scripted or mocked checks, not live narrative quality or grounding.
+
 ## Inquiry workflow and evidence
 
 ### SW-02 — Search-entry failure returns before the workflow
@@ -113,10 +136,10 @@ Scry uses a shared contract, factual instructions and the edge-walk protocol.
 `PROMPT-01 ChatGPT edge-walk request assembles contract and task`.
 
 ### PROMPT-01 — Shared composition instructions
-OpenRouter and ChatGPT prepend `contract.md` to scry and speculation
+OpenRouter and ChatGPT prepend `contract.md` to scry, speculation and apocrypha
 text-composition requests. Scry receives the evidence-only grounding instruction;
-edge offers are navigation clues, not evidence. Speculation receives the
-entry/evidence-ID output instruction, including a request not to place numeric
+edge offers are navigation clues, not evidence. Speculation and apocrypha
+receive the entry/evidence-ID output instruction, including a request not to place numeric
 evidence IDs in the entry; scry uses the handle-or-entry protocol. This is not
 an enforced output guarantee. Speculation asks for hypothetical inferences but
 does not explicitly instruct the model not to treat prior hypotheses as fact,
@@ -129,8 +152,10 @@ separate structured command requests, not text composition.
 
 **Tests:** `PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
 `PROMPT-01 OpenRouter speculate request assembles contract and task`;
+`PROMPT-01 OpenRouter apocrypha request assembles contract and task`;
 `PROMPT-01 ChatGPT edge-walk request assembles contract and task`;
-`PROMPT-01 ChatGPT speculate request assembles contract and task`.
+`PROMPT-01 ChatGPT speculate request assembles contract and task`;
+`PROMPT-01 ChatGPT apocrypha request assembles contract and task`.
 These mocked requests establish assembly, not provider compliance or grounding.
 
 ### SW-05 — No-match and trace reflect actual execution

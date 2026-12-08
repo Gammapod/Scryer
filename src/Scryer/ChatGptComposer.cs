@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Scryer;
 
 // Used by the explicitly selected saved-login composer.
-public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IEdgeWalkComposer, IStartSelector
+public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector
 {
     public IReadOnlyList<string> Select(StartSelectionRequest request) => SelectAsync(request).GetAwaiter().GetResult();
 
@@ -103,15 +103,18 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         }
     }
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
-        SpeculateAsync(query ?? "", evidence, history, startLabel).GetAwaiter().GetResult();
+        ComposeAsync("speculate", query ?? "", evidence, history, startLabel).GetAwaiter().GetResult();
 
-    private async Task<string> SpeculateAsync(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
+    public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
+        ComposeAsync("apocrypha", query ?? "", evidence, history, startLabel).GetAwaiter().GetResult();
+
+    private async Task<string> ComposeAsync(string task, string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {
         if (string.IsNullOrWhiteSpace(accessToken))
             throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
         try
         {
-            var instructions = PromptFiles.Instructions("speculate");
+            var instructions = PromptFiles.Instructions(task);
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, evidence, history, startLabel),

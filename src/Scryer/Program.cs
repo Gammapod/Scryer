@@ -319,7 +319,8 @@ try
     }
     var shell = new Shell(output, intentParser,
         new ScryLookup(search, selectedComposer), new Speculation(search, selectedComposer), ManageProvider,
-        researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null);
+        researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
+        new Apocrypha(search, selectedComposer));
     Action<string?>? recordInput = sessionOutput is null ? null : sessionOutput.RecordInput;
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }

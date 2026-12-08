@@ -5,6 +5,8 @@ public static class PromptFiles
     public static string Instructions(string task) => string.Join("\n\n",
         (task == "speculate"
             ? new[] { "contract.md", "entry-output.md", "speculate.md" }
+            : task == "apocrypha"
+                ? new[] { "contract.md", "entry-output.md", "apocrypha.md" }
             : task == "scry-edge-walk"
                 ? new[] { "contract.md", "scry-factual.md", "scry-edge-walk.md" }
                 : new[] { "contract.md", "scry-factual.md", "entry-output.md" })
