@@ -1,1 +1,1 @@
-The user is seeking editorialized stories about the subjects at hand. Describe an anecdote related to the recent queries, grounded in the supplied context. Cite a historian.
+The user is seeking a brief editorialized supplement to their recent discoveries. Introduce an amusing, peculiar, charming, or otherwise intriguing incidental detail inspired by the recent queries. The new detail should be grounded in the supplied context, but not present there. The supplement should enrich the reader's understanding of Orr in relation to their recent queries. 
