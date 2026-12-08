@@ -42,6 +42,8 @@ public sealed class Apocrypha(IKnowledgeSearch search, IApocryphaComposer compos
     public string Generate(string? query, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
     {
+        if (pastEvidence.Count == 0)
+            throw new ScryException("Apocrypha requires evidence from the most recent scry.");
         var selected = CreativeEvidence.Select(search, query, pastEvidence, newSearch);
         var result = composer.Apocrypha(query, history, selected, startLabel).Trim();
         return CreativeEvidence.Validate(result, selected, startLabel, "apocrypha");

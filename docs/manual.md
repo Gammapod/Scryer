@@ -57,8 +57,8 @@ provider. Full-vault compilation is not an access-control mechanism.
 | `help` | Print available commands. No model call. |
 | `scry <inquiry>` | Search the package, let the selected model choose starting sections, and perform bounded relationship research before composing. |
 | `scry --help` | Print scry usage. No model call. |
-| `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and their scry evidence, optionally including new search evidence and a custom opening. |
-| `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using the apocrypha prompt and the same session/evidence options as speculation. |
+| `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
+| `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
 | `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
 | `exit` | End the session. No model call. |
@@ -82,8 +82,10 @@ recent inquiries and generated responses, including earlier hypotheses and
 apocrypha, whether
 or not session logging is enabled. With no question a previous exchange is
 required. By default, the request includes the projected sections or full
-article bodies actually sent to the scry composer for scrys among those eight
-exchanges, not all search results. Identical title, heading and text items are
+article bodies actually sent to the scry composer for the last eight validated
+scrys, independently of the exchange window, not all search results. Both
+sufficient and insufficient accepted entries count; no-match and rejected
+entries do not. Identical title, heading and text items are
 deduplicated; overlapping but different excerpts are not. The former
 `--past-searches` option is retired and rejected.
 There is no aggregate size cap on this accumulated speculation evidence, so
@@ -101,9 +103,16 @@ speculation preserves the original input as its question, includes recent scry
 evidence, and does not enable a new search. Subsequent factual scrys do not
 receive speculation history.
 
-`apocrypha` is an explicit command; it bypasses intent parsing and is not
-automatically invoked. It uses the same eight-exchange history, prior scry
-evidence, optional new search and optional opening as `speculate`. With no
+`apocrypha` is an explicit command that bypasses intent parsing; it may also be
+invoked automatically during color as described below. It uses the same eight-exchange history
+as `speculate`, but includes only the most recent validated scry's evidence and
+evidence from the same article or directly connected articles among the earlier
+validated scrys in the evidence window. Either relationship direction counts;
+indirect connections do not. Article identities and relationships remain local.
+No-match or rejected attempts do not replace the latest validated scry.
+If no validated scry has evidence, apocrypha fails before search or composition,
+even with `--new-search`.
+Fresh search results remain independent of this filter. With no
 question, it requires a previous exchange. It sends the selected provider the
 shared contract, entry-output instructions and `apocrypha.md`, which asks for
 an invented hypothetical anecdote. Successful output is retained in session
@@ -150,18 +159,38 @@ Relationship metadata and source text are not included in the ordinary trace.
 Each finished scry response must include the model's boolean
 `sufficient_evidence` assessment: whether it believes the supplied evidence
 sufficiently answers the inquiry. It is a model judgment, not verified grounding
-or confidence. After the scry entry passes validation, a `false` deterministically
-dispatches the normal no-argument `speculate` command. The scry entry and its
-evidence are recorded first, so speculation receives them along with its usual
-recent history and evidence. It performs no new search by default. This adds
-another selected-provider call, which may incur cost where paid calls are
-enabled. If speculation fails, the accepted scry remains visible and control
-returns to the shell.
+or confidence. Validated scrys count toward unlocking the color step, whether
+the assessment is `true` or `false`. After the fourth, subsequent scrys enter color, including
+no-match scrys. The fourth itself does not.
+The normal `state=color` trace shows both stored chances at entry, for example
+`state=color speculation=5% apocrypha=5%`. These are pre-check values, not a
+claim that either check is eligible on that scry.
+
+In color, a no-match scry or a validated scry assessed `false` gets a random
+speculation check. Its chance starts at 5%, rises by five percentage points after
+each failed check to a maximum of 100%, and resets to 5% after any successful
+speculation, whether automatic or user-initiated. Failed speculation does not
+reset it. An automatic invocation uses the normal no-argument command after the
+scry is recorded, without a new search. It adds a selected-provider call and
+may incur cost where paid calls are enabled; if it fails, the scry remains and
+control returns to the shell.
+
+After the speculation check, color checks for automatic apocrypha. The current
+scry must be validated and have evidence, and more than six distinct evidence items must be
+available to a normal no-argument apocrypha request, using its usual filtered
+validated-scry window. This count is an experimental trigger, not a measure of
+narrative complexity. If eligible, an
+independent chance starts at 5%, increases by five percentage points after each
+failed roll to a maximum of 100%, and resets to 5% after any successful
+apocrypha, automatic or explicit. Failed generation does not reset it. Automatic
+apocrypha performs no fresh search and adds a selected-provider call, potentially
+incurring cost; failure preserves the scry and returns control.
+
 No assessment is produced when scry stops before a finished model response.
 The opt-in development trace reports the value when research finishes, before
-the subsequent entry validation; rejected entries, failed scrys, no matches and
-empty selections do not trigger automatic speculation. The boolean is not
-displayed as part of the encyclopedia entry or saved to session history.
+the subsequent entry validation. Rejected entries, provider failures and empty
+selections do not count as successful scrys or trigger speculation. The boolean
+is not displayed as part of the encyclopedia entry or saved to session history.
 
 With startup option `--dev-research-trace`, scrys additionally
 print development diagnostics to standard error: decision and hop budgets,
@@ -206,18 +235,22 @@ compatibility and quality remain unverified.
 flowchart TD
     READY[Ready] --> SEARCH[Search]
     SEARCH --> ASSESS[Assess]
-    ASSESS -->|no candidates| DONE[Done: no match]
+    ASSESS -->|no candidates| COLOR[Color, when unlocked]
     ASSESS -->|candidates| SELECT[Select starting evidence]
     SELECT -->|selected| COMPOSE[Research and compose]
-    SELECT -->|none selected| DONE
+    SELECT -->|none selected| COLOR
     SELECT -->|provider failure| READY
     COMPOSE -->|response| VALIDATE[Validate]
     COMPOSE -->|provider failure| READY
     SEARCH -->|package or search failure| READY
-    VALIDATE -->|accepted, sufficient| DONE
-    VALIDATE -->|accepted, insufficient| SPECULATE[Run speculate]
-    VALIDATE -->|rejected| DONE
-    SPECULATE --> DONE
+    VALIDATE -->|accepted| COLOR
+    VALIDATE -->|rejected| COLOR
+    COLOR -->|speculation check succeeds| SPECULATE[Run speculate]
+    COLOR -->|otherwise| APOCHECK[Apocrypha check]
+    SPECULATE --> APOCHECK
+    APOCHECK -->|eligible check succeeds| APOCRYPHA[Run apocrypha]
+    APOCHECK -->|otherwise| DONE[Done]
+    APOCRYPHA --> DONE
     DONE --> READY
 ```
 

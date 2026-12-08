@@ -43,10 +43,11 @@ public sealed class StubLookup : ILookup
 
 public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup lookup, ISpeculation? speculation = null,
     Func<string, string, bool, string>? providerConnection = null, Action<string>? researchTrace = null,
-    IApocrypha? apocrypha = null)
+    IApocrypha? apocrypha = null, Func<int>? colorRoll = null)
 {
     private readonly List<SessionExchange> history = [];
-    private readonly List<IReadOnlyList<CompositionEvidence>> historyEvidence = [];
+    private readonly List<IReadOnlyList<LocalEvidence>> validatedEvidence = [];
+    private readonly ColorPolicy color = new(colorRoll);
 
     public bool Execute(string input)
     {
@@ -91,7 +92,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         return Run(request, 1);
     }
 
-    private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false, bool literalInquiry = false)
+    private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false, bool literalInquiry = false,
+        CompositionEvidence[]? selectedApocrypha = null)
     {
         var argument = request.Argument.Trim();
         Trace(depth, request.Name + (argument.Length == 0 ? "" : " " + argument));
@@ -134,19 +136,46 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 Trace(depth + 1, $"lookup {Quote(argument)}");
                 string result;
                 IReadOnlyList<CompositionEvidence> usedEvidence = [];
+                IReadOnlyList<LocalEvidence> usedLocalEvidence = [];
                 bool? sufficientEvidence = null;
+                var noMatch = false;
+                var accepted = false;
                 try
                 {
-                    if (lookup is IAssessedLookup assessed)
+                    if (lookup is IScryOutcomeLookup outcomeLookup)
+                    {
+                        var outcome = outcomeLookup.LookupOutcome(argument, command => Trace(depth + 2, command), researchTrace);
+                        result = outcome.Text;
+                        sufficientEvidence = outcome.SufficientEvidence;
+                        noMatch = outcome.NoMatch;
+                        accepted = outcome.Accepted;
+                        usedLocalEvidence = outcome.Evidence.ToArray();
+                        usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
+                    }
+                    // Legacy adapters cannot explicitly report validation: their captured
+                    // evidence or assessment is only an approximation of acceptance.
+                    else if (lookup is ILocalEvidenceLookup localLookup)
+                    {
+                        result = localLookup.LookupLocal(argument, command => Trace(depth + 2, command),
+                            evidence => { usedLocalEvidence = evidence.ToArray(); usedEvidence = evidence.Select(e => e.Evidence).ToArray(); }, researchTrace);
+                        accepted = usedEvidence.Count > 0;
+                    }
+                    else if (lookup is IAssessedLookup assessed)
                     {
                         var outcome = assessed.LookupWithAssessment(argument, command => Trace(depth + 2, command),
                             evidence => usedEvidence = evidence.ToArray(), researchTrace);
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
+                        noMatch = outcome.NoMatch;
+                        accepted = outcome.SufficientEvidence.HasValue;
                     }
-                    else result = lookup is IEvidenceLookup evidenced
+                    else
+                    {
+                        result = lookup is IEvidenceLookup evidenced
                             ? evidenced.Lookup(argument, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
                             : lookup.Lookup(argument);
+                        accepted = usedEvidence.Count > 0;
+                    }
                 }
                 catch (ScryException e)
                 {
@@ -154,10 +183,28 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     break;
                 }
                 history.Add(new("scry", argument, result));
-                historyEvidence.Add(usedEvidence);
+                if (accepted)
+                {
+                    validatedEvidence.Add(usedLocalEvidence.Count > 0 ? usedLocalEvidence : usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray());
+                    if (validatedEvidence.Count > 8) validatedEvidence.RemoveAt(0);
+                }
                 output.WriteLine(result);
-                if (sufficientEvidence == false)
-                    return Run(new("speculate", ""), depth + 1);
+                if (color.Enter(accepted))
+                {
+                    Trace(depth + 2, $"state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}%");
+                    if (color.CheckSpeculation(noMatch, sufficientEvidence))
+                        Run(new("speculate", ""), depth + 1);
+                    if (accepted && usedEvidence.Count > 0 && apocrypha is not null)
+                    {
+                        try
+                        {
+                            var selected = SelectApocryphaEvidence();
+                            if (color.CheckApocrypha(selected.Length))
+                                Run(new("apocrypha", ""), depth + 1, selectedApocrypha: selected);
+                        }
+                        catch (ScryException e) { output.WriteLine(e.Message); }
+                    }
+                }
                 break;
             case "apocrypha":
             case "speculate":
@@ -187,7 +234,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 try
                 {
                     var recent = history.TakeLast(8).ToArray();
-                    var past = historyEvidence.TakeLast(8).SelectMany(items => items).ToArray();
+                    var past = validatedEvidence.SelectMany(items => items).Select(item => item.Evidence).ToArray();
+                    if (request.Name == "apocrypha")
+                    {
+                        past = selectedApocrypha ?? SelectApocryphaEvidence();
+                    }
                     var query = question.Length == 0 ? null : question;
                     var hypothesis = request.Name == "speculate"
                         ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
@@ -195,7 +246,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
                     output.WriteLine(presented);
                     history.Add(new(request.Name, question, presented));
-                    historyEvidence.Add([]);
+                    if (request.Name == "speculate")
+                    {
+                        color.SpeculationSucceeded();
+                    }
+                    else color.ApocryphaSucceeded();
                 }
                 catch (ScryException e) { output.WriteLine(e.Message); }
                 break;
@@ -208,6 +263,28 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
 
     private void Trace(int depth, string command) =>
         output.WriteLine($"{new string(' ', depth * 2)}> {command}");
+
+    private CompositionEvidence[] SelectApocryphaEvidence()
+    {
+        if (validatedEvidence.Count == 0 || validatedEvidence[^1].Count == 0)
+            throw new ScryException("Apocrypha requires evidence from the most recent scry.");
+        var latest = validatedEvidence[^1];
+        var earlier = new List<CompositionEvidence>();
+        try
+        {
+            var anchors = latest.Select(item => item.Path).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var candidates = validatedEvidence.Take(validatedEvidence.Count - 1).SelectMany(items => items).ToArray();
+            var paths = candidates.Select(item => item.Path).OfType<string>().Where(path => !anchors.Contains(path)).Distinct(StringComparer.Ordinal).ToArray();
+            var related = lookup is IEvidenceRelationships graphLookup && anchors.Count > 0 && paths.Length > 0
+                ? graphLookup.RelatedPaths(anchors, paths) : new HashSet<string>(StringComparer.Ordinal);
+            earlier.AddRange(candidates.Where(item => item.Path is not null && (anchors.Contains(item.Path) || related.Contains(item.Path))).Select(item => item.Evidence));
+        }
+        catch (Exception)
+        {
+            throw new ScryException("Apocrypha could not check evidence relationships.");
+        }
+        return earlier.Concat(latest.Select(item => item.Evidence)).Distinct().ToArray();
+    }
 
     private static string Quote(string value) => $"\"{value.Replace("\"", "\\\"")}\"";
 

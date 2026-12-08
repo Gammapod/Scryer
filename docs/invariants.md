@@ -62,8 +62,9 @@ Missing-inquiry handling has **no dedicated test**.
 ### CMD-04 — Speculation uses recent exchanges and evidence
 The experimental command has no default heading; it uses the user's optional
 `--start-label` inline opening, and sends up to eight
-recent scry/speculation/apocrypha exchanges and deduplicated projected scry evidence from
-those exchanges to the selected composer by default. `--past-searches` is
+recent scry/speculation/apocrypha exchanges and deduplicated projected evidence
+from the last eight validated scrys (a separate window) to the selected composer
+by default. `--past-searches` is
 retired and rejected; `--new-search` requires a question and adds up to three
 projected results. An undirected request requires a previous exchange.
 Factual composition does not receive history. The current speculation prompt
@@ -79,8 +80,8 @@ speculation searches and projects evidence`; `past evidence can be supplied
 without a new search`; `speculation options pass prior scry evidence and request
 new search`; `speculation defaults to recent scry evidence without new search`;
 `speculation deduplicates identical past evidence`; `retired past-searches
-option is rejected`; `speculation receives evidence only from the last eight
-exchanges`; `new
+option is rejected`; `SESSION speculation uses last eight validated scrys independently of exchange history`;
+`SESSION validated evidence survives creative exchanges no-match and rejected entry`; `new
 search requires a query`; `unknown speculation options are rejected`; `inferred
 speculation preserves original question and receives past evidence`; `custom
 speculation opening shares the response line`; `missing speculation opening rejected`;
@@ -91,11 +92,17 @@ Live speculation quality and history isolation in a full mixed session are
 
 ### APO-01 — Explicit apocrypha uses creative session context
 `apocrypha [question] [--new-search] [--start-label <label>]` bypasses semantic
-parsing and shares speculation's last-eight exchange and prior-scry-evidence
-window, optional bounded fresh search, deduplication, validation and failure
-recovery. An undirected request requires prior history. Successful output is
+parsing and shares speculation's last-eight exchange window, optional bounded
+fresh search, deduplication, validation and failure recovery. Within the separate
+last-eight-validated-scry evidence window, it requires evidence from the latest
+validated scry; earlier evidence is included when its article is the same as, or
+has a direct semantic relationship in either direction to, a latest-evidence
+article. Identities and edges remain local and graph failure stops composition.
+Missing validated-scry evidence stops even fresh search.
+An undirected request requires prior history. Successful output is
 recorded as `apocrypha`, not source evidence; factual scry does not receive it
-as history. There is no default heading or automatic invocation. The selected
+as history. There is no default heading; automatic invocation is covered under
+COLOR-02. The selected
 provider receives `contract.md`, `entry-output.md` and `apocrypha.md`; no
 provider fallback is introduced. An optional local intent parser cannot infer
 this command. There is no aggregate evidence context cap or access policy.
@@ -109,7 +116,19 @@ exchange`; `APO-05 apocrypha combines deduplicated prior and new evidence`;
 failure returns control`; `APO-08 later factual scry retrieves evidence without
 apocrypha output`; `APO-09 disconnected apocrypha does not fall back`;
 `PROMPT-01 OpenRouter apocrypha request assembles contract and task`;
-`PROMPT-01 ChatGPT apocrypha request assembles contract and task`. These are
+`PROMPT-01 ChatGPT apocrypha request assembles contract and task`;
+`apocrypha includes same article and direct incoming and outgoing edges, not transitive`;
+`apocrypha anchors prior validated scry after empty attempt`;
+`apocrypha graph checks directional endpoints without requiring authored IDs`;
+`apocrypha permits a real self-edge`;
+`apocrypha graph errors fail safely before generation`;
+`apocrypha empty prior evidence stops before fresh search and composer`;
+`APO-01 typed outcome wrapper composes independent relationship capability`;
+`APO-INTEGRATION SQLite shell captures starting and walked evidence across bidirectional edges beyond 17`;
+`APO-INTEGRATION provider request excludes paths relationships and retrieval metadata`;
+`APO-INTEGRATION validated scry survives eight creative exchanges and permits fresh search`;
+`APO-INTEGRATION SQLite relationship selection batches distinct paths once`;
+`APO-INTEGRATION SQLite automatic dispatch batches once and reuses selected evidence`. These are
 offline scripted or mocked checks, not live narrative quality or grounding.
 
 ## Inquiry workflow and evidence
@@ -257,12 +276,9 @@ Intermediate handle requests use null for that required field. The runtime
 rejects missing, incorrectly typed or incompatible values; the selected
 provider's assessment is reported in the opt-in research trace before entry
 validation and is not stored in session history. After successful entry
-validation, `false` deterministically dispatches the normal no-argument
-`speculate` command, after the scry entry and evidence are recorded. `true`,
-rejection, failure, no match and no selected starts do not trigger the
-transition. Automatic speculation uses the usual history/evidence and performs
-no new search; failure returns control with the accepted scry preserved.
-The boolean does not establish actual grounding.
+validation, either assessment contributes to the session's color unlock. It does
+not establish actual grounding. Automatic speculation and no-match handling are
+covered separately under COLOR-01.
 
 **Tests:** `EW-26 OpenRouter accepts navigation null and finished true or false`;
 `EW-26 ChatGPT accepts navigation null and finished true or false`;
@@ -277,18 +293,68 @@ The boolean does not establish actual grounding.
 `EW-28 finished true propagates to result and trace`;
 `EW-28 finished false propagates to result and trace`;
 `EW-21 no-match trace makes no provider decision`;
-`START-05 no selected starts or no candidates skips edge walk`;
-`AUTO-SPEC-01 insufficient validated scry dispatches normal speculation with evidence`;
-`AUTO-SPEC-02 sufficient scry skips automatic speculation`;
-`AUTO-SPEC-03 rejected scry does not trigger speculation`;
-`AUTO-SPEC-04 no match or no selected evidence skips speculation`;
-`AUTO-SPEC-05 literal scry uses normal speculation without fresh search`;
-`AUTO-SPEC-06 inferred scry dispatches once without reparsing`;
-`AUTO-SPEC-07 speculation failure preserves scry and returns control`;
-`AUTO-SPEC-08 failed selection does not trigger speculation`;
-`AUTO-SPEC-09 provider failure does not trigger speculation`.
+`START-05 no selected starts or no candidates skips edge walk`.
 These validate protocol behavior with mocks and do not establish model judgment
 quality.
+
+### COLOR-01 — Session-gated probabilistic color
+After four validated scrys, whether assessed `true` or `false`, subsequent scrys enter color;
+the fourth does not. A no-match or validated `false` gets a speculation check.
+The session chance begins at 5%, rises by five percentage points after each
+failed check up to 100%, and resets after a successfully completed speculation,
+automatic or user-initiated. Failed speculation does not reset it. Automatic
+speculation uses normal no-argument dispatch after the scry is recorded, with no
+fresh search; failure returns control with the scry preserved. Empty selection,
+rejected entries and provider failures do not trigger speculation. The following
+apocrypha check is covered under COLOR-02.
+The production lookup reports validation explicitly. Legacy lookup adapters
+without a typed outcome infer acceptance from their available assessment or
+evidence and cannot establish that validation actually occurred.
+The ordinary color-entry trace displays both stored percentages before checks,
+including when a check is ineligible; it does not change the decisions.
+
+**Tests:** `COLOR-01 insufficient and no-match before unlock neither roll nor enter color`;
+`COLOR-02 fourth validated scry including insufficient does not enter color`;
+`COLOR-03 later sufficient scry enters color without rolling`;
+`COLOR-04 no-match after unlock rolls and can speculate`;
+`COLOR-05 insufficient scry after unlock rolls and can speculate`;
+`COLOR-06 rejected and empty-selection scrys enter color without rolling`;
+`COLOR-07 provider failure returns control without entering color`;
+`COLOR-08 failed rolls increase and automatic and explicit success reset chance`;
+`COLOR-09 failed speculation provider does not reset chance`;
+`COLOR-10 nineteen failed rolls remain below 100 percent`;
+`COLOR-11 twentieth roll succeeds at 100 percent`;
+`COLOR-12 chance stays capped at 100 percent after failed speculation`;
+`COLOR-13 failed speculation validation does not reset chance`;
+`COLOR-14 rejected sufficient response does not count toward unlock`;
+`COLOR-TRACE entry displays pre-roll independent chances including ineligible growth and reset`;
+`COLOR-TRACE entry precedes speculation and apocrypha checks`.
+These are offline scripted checks, not an evaluation of model judgments.
+
+### COLOR-02 — Evidence-gated automatic apocrypha
+After the speculation check in unlocked color, the current scry must be validated and have
+evidence and the deduplicated evidence selected for no-argument apocrypha must
+contain more than six items. Selection uses the last eight validated scrys,
+independent of the exchange-history window. An eligible check uses an independent 5%
+chance, rising five percentage points per failed roll to 100%; successful
+apocrypha resets it, while failed generation does not. The normal no-argument
+command performs no fresh search, and failures preserve the scry and return
+control.
+
+**Tests:** `AUTO-APO unshifted window includes seven related evidence items`;
+`AUTO-APO speculation does not displace validated scry evidence`;
+`AUTO-APO automatic dispatch reuses selected evidence after speculation`;
+`AUTO-APO automatic dispatch reuses selected evidence`;
+`AUTO-APO graph failure preserves scry and shell without roll or provider call`;
+`AUTO-APO eligibility counts deduplicated evidence before rolling`;
+`AUTO-APO empty current scry skips roll despite earlier evidence`;
+`AUTO-APO rejected typed scry with seven evidence items neither rolls nor displaces validated evidence`;
+`AUTO-APO eligibility, failure and success reset`;
+`AUTO-APO chance caps at 100 after failed generation`;
+`AUTO-APO independent roll follows automatic speculation in history`;
+`AUTO-APO explicit success resets chance`;
+`AUTO-APO validation failure preserves chance and shell without search`.
+These are offline synthetic checks, not live model or provider evaluation.
 
 ### EW-18 — Offline scripted research trace
 The development trace runs the production `EdgeWalk.Run` against the exact top

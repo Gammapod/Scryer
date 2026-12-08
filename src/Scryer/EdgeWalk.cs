@@ -20,9 +20,9 @@ public static class EdgeWalk
     public static EdgeWalkResult Run(string inquiry, IReadOnlyList<CompositionEvidence> initial,
         IReadOnlyList<string> selectedPaths, Func<string, CompositionEvidence> read,
         Func<string, IReadOnlyList<EdgeWalkLink>> edges, Func<EdgeWalkRequest, EdgeWalkResponse> decide, Action<string>? trace = null,
-        Func<string, string?>? articleId = null, Action<string>? researchTrace = null)
+        Func<string, string?>? articleId = null, Action<string>? researchTrace = null, Action<CompositionEvidence, string>? captureRead = null)
     {
-        try { return RunCore(inquiry, initial, selectedPaths, read, edges, decide, trace, articleId, researchTrace); }
+        try { return RunCore(inquiry, initial, selectedPaths, read, edges, decide, trace, articleId, researchTrace, captureRead); }
         catch
         {
             researchTrace?.Invoke("research stop=failure");
@@ -33,7 +33,7 @@ public static class EdgeWalk
     private static EdgeWalkResult RunCore(string inquiry, IReadOnlyList<CompositionEvidence> initial,
         IReadOnlyList<string> selectedPaths, Func<string, CompositionEvidence> read,
         Func<string, IReadOnlyList<EdgeWalkLink>> edges, Func<EdgeWalkRequest, EdgeWalkResponse> decide, Action<string>? trace,
-        Func<string, string?>? articleId, Action<string>? researchTrace)
+        Func<string, string?>? articleId, Action<string>? researchTrace, Action<CompositionEvidence, string>? captureRead)
     {
         if (inquiry.Length > MaxInquiry) throw new ScryException("Edge walk inquiry exceeds the 2,000 character limit.");
         var evidence = initial.ToList();
@@ -83,6 +83,7 @@ public static class EdgeWalk
             if (article.Text.Length > ScryWorkflow.ArticleCharacterLimit)
                 throw new ScryException("Edge walk article exceeds the 24,000 character limit.");
             evidence.Add(article);
+            captureRead?.Invoke(article, choice.Target);
             paths.Add(choice.Target);
             if (researchTrace is not null)
                 researchTrace($"research read article-id={SafeId(articleId?.Invoke(choice.Target)) ?? "unavailable"} hops={call}/{MaxHops}");
@@ -95,6 +96,28 @@ public static class EdgeWalk
     private static string? SafeId(string? id) =>
         id is not null && id.Length <= 256 &&
         Regex.IsMatch(id, @"\A[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*\z") ? id : null;
+
+    public static IReadOnlySet<string> ReadRelatedPaths(string package, IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = package, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        db.Open();
+        using var cmd = db.CreateCommand();
+        cmd.CommandText = """
+            SELECT DISTINCT r.object_path FROM semantic_relationships r
+            WHERE r.subject_path IN (SELECT value FROM json_each($anchors))
+              AND r.object_path IN (SELECT value FROM json_each($candidates))
+            UNION
+            SELECT DISTINCT r.subject_path FROM semantic_relationships r
+            WHERE r.object_path IN (SELECT value FROM json_each($anchors))
+              AND r.subject_path IN (SELECT value FROM json_each($candidates))
+            """;
+        cmd.Parameters.AddWithValue("$anchors", System.Text.Json.JsonSerializer.Serialize(anchors.Distinct(StringComparer.Ordinal)));
+        cmd.Parameters.AddWithValue("$candidates", System.Text.Json.JsonSerializer.Serialize(candidates.Distinct(StringComparer.Ordinal)));
+        using var reader = cmd.ExecuteReader();
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read()) paths.Add(reader.GetString(0));
+        return paths;
+    }
 
     // The stored record ID can be a provisional path identity. Verify the actual
     // frontmatter and uniqueness before emitting anything to the trace.
@@ -131,7 +154,7 @@ public static class EdgeWalk
         }
     }
 
-    public static IReadOnlyList<EdgeWalkLink> ReadEdges(string package, string path)
+    public static IReadOnlyList<EdgeWalkLink> ReadEdges(string package, string path, bool all = false)
     {
         try
         {
@@ -146,8 +169,9 @@ public static class EdgeWalk
                   r.predicate,
                   (SELECT title FROM sections WHERE source_path=r.object_path ORDER BY id LIMIT 1), r.time
                 FROM semantic_relationships r
-                WHERE r.subject_path=$path OR r.object_path=$path ORDER BY r.id LIMIT 17
+                WHERE r.subject_path=$path OR r.object_path=$path ORDER BY r.id
                 """;
+            if (!all) cmd.CommandText += " LIMIT 17";
             cmd.Parameters.AddWithValue("$path", path);
             using var reader = cmd.ExecuteReader();
             var result = new List<EdgeWalkLink>();

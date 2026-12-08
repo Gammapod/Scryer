@@ -16,15 +16,18 @@ public static class ScryWorkflow
     public const int ArticleCharacterLimit = 24000;
     public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer, IEdgeWalkGraph graph,
         string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null,
-        Action<string>? researchTrace = null, Action<bool?>? captureAssessment = null)
+        Action<string>? researchTrace = null, Action<bool?>? captureAssessment = null, Action? captureNoMatch = null,
+        Action<IReadOnlyList<LocalEvidence>>? captureLocal = null, Action<bool>? captureAccepted = null)
     {
         var state = ScryState.Search;
         ScrySearchResult? search = null;
         CompositionEvidence[] evidence = [];
         string answer = "";
         bool? sufficientEvidence = null;
+        var accepted = false;
         string[] selectedPaths = [];
         SearchHit[] selectedHits = [];
+        var local = new List<LocalEvidence>();
         while (state != ScryState.Done)
         {
             switch (state)
@@ -38,6 +41,7 @@ public static class ScryWorkflow
                     trace($"state=assess candidates={search!.Count} links={search.LinkCount} top-score={(search.TopScore?.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "none")}");
                     if (search.Count == 0)
                     {
+                        captureNoMatch?.Invoke();
                         researchTrace?.Invoke("research stop=no-match");
                         answer = "No matching material was found in the experimental corpus.";
                         state = ScryState.Done;
@@ -56,13 +60,15 @@ public static class ScryWorkflow
                         selectedHits = selected;
                         selectedPaths = selected.Select(hit => hit.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
                         evidence = selected.Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).ToArray();
+                        local.AddRange(selected.Zip(evidence, (hit, item) => new LocalEvidence(item, hit.Section.Path)));
                         state = ScryState.Compose;
                     }
                     break;
                 case ScryState.Compose:
                     trace($"state=compose prompt=scry-edge-walk evidence={evidence.Length}");
                     {
-                        var result = EdgeWalk.Run(inquiry, evidence, selectedPaths, graph.GetArticle, graph.GetEdges, composer.Decide, trace, graph.GetArticleId, researchTrace);
+                        var result = EdgeWalk.Run(inquiry, evidence, selectedPaths, graph.GetArticle, graph.GetEdges, composer.Decide, trace, graph.GetArticleId, researchTrace,
+                            (item, path) => local.Add(new(item, path)));
                         evidence = result.Evidence.ToArray();
                         answer = result.Entry.Trim();
                         sufficientEvidence = result.SufficientEvidence;
@@ -79,6 +85,7 @@ public static class ScryWorkflow
                         answer = "The scry could not produce an acceptable entry. Please try again.";
                         sufficientEvidence = null;
                     }
+                    else accepted = true;
                     state = ScryState.Done;
                     break;
                 default:
@@ -86,7 +93,9 @@ public static class ScryWorkflow
             }
         }
         captureEvidence?.Invoke(evidence);
+        captureLocal?.Invoke(local);
         captureAssessment?.Invoke(sufficientEvidence);
+        captureAccepted?.Invoke(accepted);
         return answer;
     }
 }

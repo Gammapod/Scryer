@@ -115,13 +115,131 @@ try
         d with { Markdown = $"---\nid: {d.RecordId}\n---\n{d.Markdown}" }).ToArray() });
     var selectingComposer = new SelectingWalkComposer();
     var selectionSearch = new SqliteKnowledgeSearch(package);
+    var retainedSpec = new RecordingSpeculation();
+    var retainedApo = new RecordingApocrypha();
+    var retainedComposer = new SelectingWalkComposer();
+    var retainedShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, retainedComposer),
+        retainedSpec, apocrypha: retainedApo, colorRoll: () => 99);
+    retainedShell.Execute("scry Beacon");
+    for (var i = 0; i < 9; i++) retainedShell.Execute("speculate");
+    retainedShell.Execute("scry zzzxxyynonexistent");
+    retainedComposer.Reply = "";
+    retainedShell.Execute("scry Beacon");
+    retainedShell.Execute("apocrypha");
+    retainedShell.Execute("speculate");
+    Check(retainedApo.Calls == 1 && retainedApo.PastEvidence.Count > 0 && retainedSpec.PastEvidence.Count > 0 &&
+        retainedSpec.History.Count == 8,
+        "SESSION validated evidence survives creative exchanges no-match and rejected entry");
+    var colorSpeculation = new RecordingSpeculation();
+    var colorRolls = 0;
+    var colorOutput = new StringWriter();
+    var colorComposer = new SelectingWalkComposer { Sufficient = false };
+    var colorShell = new Shell(colorOutput, null, new ScryLookup(selectionSearch, colorComposer), colorSpeculation,
+        colorRoll: () => { colorRolls++; return 0; });
+    colorShell.Execute("scry Beacon");
+    colorShell.Execute("scry zzzxxyynonexistent");
+    Check(colorRolls == 0 && colorSpeculation.Calls == 0 && !colorOutput.ToString().Contains("state=color"),
+        "COLOR-01 insufficient and no-match before unlock neither roll nor enter color");
+    colorComposer.Sufficient = true;
+    for (var i = 0; i < 3; i++) colorShell.Execute("scry Beacon");
+    Check(!colorOutput.ToString().Contains("state=color") && colorRolls == 0,
+        "COLOR-02 fourth validated scry including insufficient does not enter color");
+    colorShell.Execute("scry Beacon");
+    Check(colorOutput.ToString().Contains("state=color") && colorRolls == 0 && colorSpeculation.Calls == 0,
+        "COLOR-03 later sufficient scry enters color without rolling");
+    colorShell.Execute("scry zzzxxyynonexistent");
+    Check(colorRolls == 1 && colorSpeculation.Calls == 1,
+        "COLOR-04 no-match after unlock rolls and can speculate");
+    colorComposer.Sufficient = false;
+    colorShell.Execute("scry Beacon");
+    Check(colorRolls == 2 && colorSpeculation.Calls == 2,
+        "COLOR-05 insufficient scry after unlock rolls and can speculate");
+    colorComposer.Reply = "";
+    var beforeRejected = colorOutput.ToString().Split("state=color").Length;
+    colorShell.Execute("scry Beacon");
+    colorComposer.Empty = true;
+    colorShell.Execute("scry Beacon");
+    Check(colorRolls == 2 && colorOutput.ToString().Split("state=color").Length == beforeRejected + 2,
+        "COLOR-06 rejected and empty-selection scrys enter color without rolling");
+    colorComposer.Empty = false;
+    colorComposer.Invalid = true;
+    var beforeFailure = colorOutput.ToString().Split("state=color").Length;
+    colorShell.Execute("scry Beacon");
+    Check(colorOutput.ToString().Split("state=color").Length == beforeFailure && colorRolls == 2 && colorShell.Execute("help"),
+        "COLOR-07 provider failure returns control without entering color");
+    var chancesSpec = new RecordingSpeculation();
+    var rolls = new Queue<int>([5, 9, 5, 5, 9]);
+    var chancesComposer = new SelectingWalkComposer();
+    var chancesShell = new Shell(new StringWriter(), null,
+        new ScryLookup(selectionSearch, chancesComposer), chancesSpec,
+        colorRoll: () => rolls.Dequeue());
+    for (var i = 0; i < 4; i++) chancesShell.Execute("scry Beacon");
+    chancesComposer.Sufficient = false;
+    chancesShell.Execute("scry Beacon"); // 5 fails at 5%
+    chancesShell.Execute("scry Beacon"); // 9 succeeds at 10%
+    chancesShell.Execute("scry Beacon"); // 5 fails after reset
+    chancesShell.Execute("speculate directed"); // explicit success resets
+    chancesShell.Execute("scry Beacon"); // 5 fails again
+    chancesShell.Execute("scry Beacon"); // 9 succeeds at 10%
+    Check(chancesSpec.Calls == 3 && rolls.Count == 0, "COLOR-08 failed rolls increase and automatic and explicit success reset chance");
+    var failureRolls = new Queue<int>([5, 0, 9]);
+    var failureOutput = new StringWriter();
+    var failureComposer = new SelectingWalkComposer();
+    var failureChanceShell = new Shell(failureOutput, null,
+        new ScryLookup(selectionSearch, failureComposer), new FailingSpeculation(),
+        colorRoll: () => failureRolls.Dequeue());
+    for (var i = 0; i < 4; i++) failureChanceShell.Execute("scry Beacon");
+    failureComposer.Sufficient = false;
+    for (var i = 0; i < 3; i++) failureChanceShell.Execute("scry Beacon");
+    Check(failureOutput.ToString().Split("Speculation unavailable.").Length == 3,
+        "COLOR-09 failed speculation provider does not reset chance");
+    var capComposer = new SelectingWalkComposer();
+    var capSpec = new RecordingSpeculation();
+    var capShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, capComposer), capSpec, colorRoll: () => 99);
+    for (var i = 0; i < 4; i++) capShell.Execute("scry Beacon");
+    capComposer.Sufficient = false;
+    for (var i = 0; i < 19; i++) capShell.Execute("scry Beacon");
+    Check(capSpec.Calls == 0, "COLOR-10 nineteen failed rolls remain below 100 percent");
+    capShell.Execute("scry Beacon");
+    Check(capSpec.Calls == 1, "COLOR-11 twentieth roll succeeds at 100 percent");
+    var capFailureOutput = new StringWriter();
+    var capFailureComposer = new SelectingWalkComposer();
+    var capFailureShell = new Shell(capFailureOutput, null, new ScryLookup(selectionSearch, capFailureComposer),
+        new FailingSpeculation(), colorRoll: () => 99);
+    for (var i = 0; i < 4; i++) capFailureShell.Execute("scry Beacon");
+    capFailureComposer.Sufficient = false;
+    for (var i = 0; i < 21; i++) capFailureShell.Execute("scry Beacon");
+    Check(capFailureOutput.ToString().Split("Speculation unavailable.").Length == 3,
+        "COLOR-12 chance stays capped at 100 percent after failed speculation");
+    var validationRolls = new Queue<int>([5, 0, 9]);
+    var validationOutput = new StringWriter();
+    var validationWalk = new SelectingWalkComposer();
+    var validationShell = new Shell(validationOutput, null, new ScryLookup(selectionSearch, validationWalk),
+        new Speculation(selectionSearch, new EmptySpeculationComposer()), colorRoll: () => validationRolls.Dequeue());
+    for (var i = 0; i < 4; i++) validationShell.Execute("scry Beacon");
+    validationWalk.Sufficient = false;
+    for (var i = 0; i < 3; i++) validationShell.Execute("scry Beacon");
+    Check(validationOutput.ToString().Split("The speculation could not produce an acceptable response.").Length == 3,
+        "COLOR-13 failed speculation validation does not reset chance");
+    var invalidCountComposer = new SelectingWalkComposer();
+    var invalidCountOutput = new StringWriter();
+    var invalidCountShell = new Shell(invalidCountOutput, null, new ScryLookup(selectionSearch, invalidCountComposer));
+    for (var i = 0; i < 3; i++) invalidCountShell.Execute("scry Beacon");
+    invalidCountComposer.Reply = "";
+    invalidCountShell.Execute("scry Beacon");
+    invalidCountComposer.Reply = "A short answer.";
+    invalidCountShell.Execute("scry Beacon");
+    Check(!invalidCountOutput.ToString().Contains("state=color"),
+        "COLOR-14 rejected sufficient response does not count toward unlock");
     var autoOutput = new StringWriter();
     var autoSpeculation = new RecordingSpeculation();
-    var insufficientComposer = new SelectingWalkComposer { Sufficient = false };
-    var autoShell = new Shell(autoOutput, null, new ScryLookup(selectionSearch, insufficientComposer), autoSpeculation);
+    var insufficientComposer = new SelectingWalkComposer();
+    var autoShell = new Shell(autoOutput, null, new ScryLookup(selectionSearch, insufficientComposer), autoSpeculation, colorRoll: () => 0);
+    for (var i = 0; i < 4; i++) autoShell.Execute("scry Beacon");
+    insufficientComposer.Sufficient = false;
     Check(autoShell.Execute("scry Beacon") && autoSpeculation.Calls == 1 && autoSpeculation.Query is null &&
         !autoSpeculation.NewSearch && autoSpeculation.StartLabel is null &&
-        autoSpeculation.History.Last().Query == "Beacon" && autoSpeculation.PastEvidence.Count == 1 &&
+        autoSpeculation.History.Last().Query == "Beacon" && autoSpeculation.PastEvidence.Count == 5 &&
         autoOutput.ToString().IndexOf("A short answer.", StringComparison.Ordinal) <
         autoOutput.ToString().IndexOf("> speculate", StringComparison.Ordinal) &&
         autoShell.Execute("help"),
@@ -138,27 +256,38 @@ try
         rejectedOutput.ToString().Contains("could not produce") && rejectedShell.Execute("help"),
         "AUTO-SPEC-03 rejected scry does not trigger speculation");
     var noMatchSpeculation = new RecordingSpeculation();
-    var noMatchShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }), noMatchSpeculation);
+    var noMatchShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }), noMatchSpeculation, colorRoll: () => 99);
     noMatchShell.Execute("scry zzzxxyynonexistent");
     new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Empty = true, Sufficient = false }), noMatchSpeculation).Execute("scry Beacon");
     Check(noMatchSpeculation.Calls == 0, "AUTO-SPEC-04 no match or no selected evidence skips speculation");
     var autoSpecSearch = new RecordingKnowledgeSearch(navVault.Sections[0]);
     var autoSpecComposer = new RecordingSpeculationComposer();
     var integratedOutput = new StringWriter();
-    new Shell(integratedOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }),
-        new Speculation(autoSpecSearch, autoSpecComposer)).Execute("Beacon");
-    Check(autoSpecSearch.Inquiry is null && autoSpecComposer.History.Single().Query == "Beacon" &&
+    var integratedComposer = new SelectingWalkComposer();
+    var integratedShell = new Shell(integratedOutput, null, new ScryLookup(selectionSearch, integratedComposer),
+        new Speculation(autoSpecSearch, autoSpecComposer), colorRoll: () => 0);
+    for (var i = 0; i < 4; i++) integratedShell.Execute("scry Beacon");
+    integratedComposer.Sufficient = false;
+    integratedShell.Execute("Beacon");
+    Check(autoSpecSearch.Inquiry is null && autoSpecComposer.History.Last().Query == "Beacon" &&
         autoSpecComposer.Evidence.Count == 1 && integratedOutput.ToString().Contains("Perhaps there is a connection."),
         "AUTO-SPEC-05 literal scry uses normal speculation without fresh search");
     var parserCount = new CountingScryParser();
     var inferredAuto = new RecordingSpeculation();
-    new Shell(new StringWriter(), parserCount, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }),
-        inferredAuto).Execute("find Beacon");
-    Check(parserCount.Calls == 1 && inferredAuto.Calls == 1 && inferredAuto.History.Single().Query == "Beacon",
+    var inferredWalk = new SelectingWalkComposer();
+    var inferredAutoShell = new Shell(new StringWriter(), parserCount, new ScryLookup(selectionSearch, inferredWalk),
+        inferredAuto, colorRoll: () => 0);
+    for (var i = 0; i < 4; i++) inferredAutoShell.Execute("scry Beacon");
+    inferredWalk.Sufficient = false;
+    inferredAutoShell.Execute("find Beacon");
+    Check(parserCount.Calls == 1 && inferredAuto.Calls == 1 && inferredAuto.History.Last().Query == "Beacon",
         "AUTO-SPEC-06 inferred scry dispatches once without reparsing");
     var failedAutoOutput = new StringWriter();
-    var failedAutoShell = new Shell(failedAutoOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }),
-        new FailingSpeculation());
+    var failedAutoComposer = new SelectingWalkComposer();
+    var failedAutoShell = new Shell(failedAutoOutput, null, new ScryLookup(selectionSearch, failedAutoComposer),
+        new FailingSpeculation(), colorRoll: () => 0);
+    for (var i = 0; i < 4; i++) failedAutoShell.Execute("scry Beacon");
+    failedAutoComposer.Sufficient = false;
     Check(failedAutoShell.Execute("scry Beacon") && failedAutoOutput.ToString().Contains("A short answer.") &&
         failedAutoOutput.ToString().Contains("Speculation unavailable.") && failedAutoShell.Execute("help"),
         "AUTO-SPEC-07 speculation failure preserves scry and returns control");
@@ -995,12 +1124,326 @@ Check(inferredStub.Query == "Why are the gith militaristic?" && !inferredStub.Ne
     "inferred speculation preserves original question and receives past evidence");
 var windowSpeculation = new RecordingSpeculation();
 var windowShell = new Shell(new StringWriter(), null, new WindowEvidenceLookup(), windowSpeculation);
-for (var i = 1; i <= 9; i++) windowShell.Execute($"scry topic{i}");
+for (var i = 1; i <= 9; i++)
+{
+    windowShell.Execute($"scry topic{i}");
+    windowShell.Execute("speculate");
+}
 windowShell.Execute("speculate");
 Check(windowSpeculation.History.Count == 8 && windowSpeculation.PastEvidence.Count == 8 &&
     windowSpeculation.PastEvidence.All(e => e.Text != "evidence topic1") &&
     windowSpeculation.PastEvidence.Any(e => e.Text == "evidence topic9"),
-    "speculation receives evidence only from the last eight exchanges");
+    "SESSION speculation uses last eight validated scrys independently of exchange history");
+// Automatic speculation changes history but does not evict validated scry evidence.
+foreach (var shift in new[] { false, true })
+{
+    var windowGraph = new AutoApoGraph();
+    var windowComposer = new AutoApoScryComposer();
+    var windowSpec = new RecordingSpeculation();
+    var windowApo = new RecordingApocrypha();
+    var windowRolls = 0;
+    var autoWindowShell = new Shell(new StringWriter(), null,
+        new ScryLookup(new AutoApoSearch(), windowComposer, windowGraph), windowSpec, apocrypha: windowApo,
+        colorRoll: () => { windowRolls++; return 0; });
+    for (var i = 0; i < 4; i++) autoWindowShell.Execute("scry unlock");
+    autoWindowShell.Execute("scry prior");
+    autoWindowShell.Execute("scry prior2");
+    for (var i = 0; i < 5; i++) autoWindowShell.Execute("speculate");
+    windowComposer.Sufficient = !shift;
+    var selectionsBefore = windowGraph.Selections;
+    autoWindowShell.Execute("scry anchor");
+    Check(shift
+        ? windowSpec.Calls == 6 && windowApo.Calls == 1 && windowRolls == 2 && windowApo.PastEvidence.Count == 7
+        : windowSpec.Calls == 5 && windowApo.Calls == 1 && windowRolls == 1 && windowApo.PastEvidence.Count == 7,
+        shift ? "AUTO-APO speculation does not displace validated scry evidence"
+              : "AUTO-APO unshifted window includes seven related evidence items");
+    Check(windowGraph.Selections == selectionsBefore + 1,
+        shift ? "AUTO-APO automatic dispatch reuses selected evidence after speculation"
+              : "AUTO-APO automatic dispatch reuses selected evidence");
+}
+
+var autoGraph = new AutoApoGraph();
+var autoGraphApo = new RecordingApocrypha();
+var autoGraphOutput = new StringWriter();
+var autoGraphRolls = 0;
+var autoGraphShell = new Shell(autoGraphOutput, null,
+    new ScryLookup(new AutoApoSearch(), new AutoApoScryComposer(), autoGraph), apocrypha: autoGraphApo,
+    colorRoll: () => { autoGraphRolls++; return 0; });
+for (var i = 0; i < 4; i++) autoGraphShell.Execute("scry unlock");
+autoGraphShell.Execute("scry prior");
+autoGraph.ThrowOnRelationships = true;
+var graphRecovered = autoGraphShell.Execute("scry anchor") && autoGraphShell.Execute("help") &&
+    autoGraphApo.Calls == 0 && autoGraphRolls == 0 &&
+    autoGraphOutput.ToString().Contains("A synthetic answer.") &&
+    autoGraphOutput.ToString().Contains("Apocrypha could not check evidence relationships.") &&
+    autoGraphOutput.ToString().Contains("> help");
+autoGraph.ThrowOnRelationships = false;
+autoGraphShell.Execute("apocrypha");
+Check(graphRecovered && autoGraphApo.Calls == 1 && autoGraphApo.History.Last().Query == "anchor",
+    "AUTO-APO graph failure preserves scry and shell without roll or provider call");
+
+var distinctLookup = new SyntheticColorLookup { Count = 6 };
+var distinctApo = new RecordingApocrypha();
+var distinctRolls = 0;
+var distinctShell = new Shell(new StringWriter(), null, distinctLookup, apocrypha: distinctApo,
+    colorRoll: () => { distinctRolls++; return 0; });
+for (var i = 0; i < 4; i++) distinctShell.Execute("scry unlock");
+distinctShell.Execute("scry duplicate");
+var duplicateSkipped = distinctRolls == 0 && distinctApo.Calls == 0;
+distinctLookup.Count = 7;
+distinctShell.Execute("scry distinct");
+Check(duplicateSkipped && distinctRolls == 1 && distinctApo.Calls == 1 &&
+    distinctApo.PastEvidence.Count == 7 && distinctApo.PastEvidence.Distinct().Count() == 7,
+    "AUTO-APO eligibility counts deduplicated evidence before rolling");
+
+var emptyCurrentLookup = new SyntheticColorLookup();
+var traceLookup = new SyntheticColorLookup();
+var traceOutput = new StringWriter();
+var traceRolls = new Queue<int>([99, 99, 0, 0]);
+var traceAtRoll = new List<string>();
+var traceShell = new Shell(traceOutput, null, traceLookup, new RecordingSpeculation(),
+    apocrypha: new RecordingApocrypha(), colorRoll: () =>
+    {
+        traceAtRoll.Add(traceOutput.ToString());
+        return traceRolls.Dequeue();
+    });
+for (var i = 0; i < 4; i++) traceShell.Execute("scry unlock");
+var beforeTrace = traceOutput.ToString();
+traceLookup.Sufficient = false;
+traceShell.Execute("scry first");
+var firstTrace = traceOutput.ToString()[beforeTrace.Length..];
+traceLookup.Sufficient = true;
+traceLookup.Count = 0;
+beforeTrace = traceOutput.ToString();
+traceShell.Execute("scry ineligible");
+var ineligibleTrace = traceOutput.ToString()[beforeTrace.Length..];
+traceLookup.Sufficient = false;
+traceLookup.Count = 7;
+beforeTrace = traceOutput.ToString();
+traceShell.Execute("scry success");
+var successTrace = traceOutput.ToString()[beforeTrace.Length..];
+traceLookup.Sufficient = true;
+traceLookup.Count = 0;
+beforeTrace = traceOutput.ToString();
+traceShell.Execute("scry reset");
+var resetTrace = traceOutput.ToString()[beforeTrace.Length..];
+Check(firstTrace.Contains("state=color speculation=5% apocrypha=5%") &&
+    ineligibleTrace.Contains("state=color speculation=10% apocrypha=10%") &&
+    successTrace.Contains("state=color speculation=10% apocrypha=10%") &&
+    resetTrace.Contains("state=color speculation=5% apocrypha=5%") &&
+    traceRolls.Count == 0,
+    "COLOR-TRACE entry displays pre-roll independent chances including ineligible growth and reset");
+Check(traceAtRoll.Count == 4 &&
+    traceAtRoll[0].Contains("state=color speculation=5% apocrypha=5%") &&
+    traceAtRoll[2].EndsWith("state=color speculation=10% apocrypha=10%" + Environment.NewLine),
+    "COLOR-TRACE entry precedes speculation and apocrypha checks");
+var rejectedTypedLookup = new RejectedTypedEvidenceLookup();
+var rejectedTypedApo = new RecordingApocrypha();
+var rejectedTypedRolls = 0;
+var rejectedTypedShell = new Shell(new StringWriter(), null, rejectedTypedLookup, apocrypha: rejectedTypedApo,
+    colorRoll: () => { rejectedTypedRolls++; return 0; });
+for (var i = 0; i < 4; i++) rejectedTypedShell.Execute("scry accepted");
+rejectedTypedShell.Execute("scry rejected");
+var rejectedSkippedAutomatic = rejectedTypedRolls == 0 && rejectedTypedApo.Calls == 0;
+rejectedTypedShell.Execute("apocrypha");
+Check(rejectedSkippedAutomatic && rejectedTypedApo.Calls == 1 &&
+    rejectedTypedApo.PastEvidence.Count == 7 &&
+    rejectedTypedApo.PastEvidence.All(item => item.Text.StartsWith("accepted ", StringComparison.Ordinal)),
+    "AUTO-APO rejected typed scry with seven evidence items neither rolls nor displaces validated evidence");
+var emptyCurrentApo = new RecordingApocrypha();
+var emptyCurrentRolls = 0;
+var emptyCurrentShell = new Shell(new StringWriter(), null, emptyCurrentLookup, apocrypha: emptyCurrentApo,
+    colorRoll: () => { emptyCurrentRolls++; return 0; });
+for (var i = 0; i < 4; i++) emptyCurrentShell.Execute("scry unlock");
+emptyCurrentLookup.Count = 0;
+emptyCurrentShell.Execute("scry empty");
+Check(emptyCurrentRolls == 0 && emptyCurrentApo.Calls == 0,
+    "AUTO-APO empty current scry skips roll despite earlier evidence");
+
+// AUTO-APO: eligibility uses distinct selected evidence; chances are independent
+// and only successful creative output resets the corresponding session chance.
+var autoApoLookup = new SyntheticColorLookup();
+var autoApo = new RecordingApocrypha();
+var autoApoRolls = new Queue<int>([5, 0, 5, 9]);
+var autoApoShell = new Shell(new StringWriter(), null, autoApoLookup, apocrypha: autoApo,
+    colorRoll: () => autoApoRolls.Dequeue());
+for (var i = 0; i < 4; i++) autoApoShell.Execute("scry unlock");
+autoApoLookup.Count = 0;
+autoApoShell.Execute("scry empty");
+autoApoLookup.Count = 6;
+autoApoShell.Execute("scry six");
+autoApoLookup.Count = 7;
+autoApoShell.Execute("scry seven");
+autoApo.Fail = true;
+autoApoShell.Execute("scry failure");
+autoApo.Fail = false;
+autoApoShell.Execute("scry success");
+autoApoShell.Execute("scry reset");
+Check(autoApo.Calls == 2 && autoApoRolls.Count == 0 && autoApo.Query is null && !autoApo.NewSearch,
+    "AUTO-APO eligibility, failure and success reset");
+
+var capApo = new RecordingApocrypha { Fail = true };
+var capApoShell = new Shell(new StringWriter(), null, new SyntheticColorLookup(), apocrypha: capApo, colorRoll: () => 99);
+for (var i = 0; i < 25; i++) capApoShell.Execute("scry cap");
+Check(capApo.Calls == 2, "AUTO-APO chance caps at 100 after failed generation");
+
+var orderLookup = new SyntheticColorLookup();
+var orderSpec = new RecordingSpeculation();
+var orderApo = new RecordingApocrypha();
+var orderRolls = new Queue<int>([0, 0]);
+var orderShell = new Shell(new StringWriter(), null, orderLookup, orderSpec, apocrypha: orderApo,
+    colorRoll: () => orderRolls.Dequeue());
+for (var i = 0; i < 4; i++) orderShell.Execute("scry unlock");
+orderLookup.Sufficient = false;
+orderShell.Execute("scry order");
+Check(orderSpec.Calls == 1 && orderApo.Calls == 1 && orderApo.History.Last().Kind == "speculate" &&
+    orderApo.History[^2].Kind == "scry" && orderRolls.Count == 0,
+    "AUTO-APO independent roll follows automatic speculation in history");
+
+var explicitRolls = new Queue<int>([5, 5, 9]);
+var explicitApo = new RecordingApocrypha();
+var explicitShell = new Shell(new StringWriter(), null, new SyntheticColorLookup(), apocrypha: explicitApo,
+    colorRoll: () => explicitRolls.Dequeue());
+for (var i = 0; i < 4; i++) explicitShell.Execute("scry unlock");
+explicitShell.Execute("scry failed-roll");
+explicitShell.Execute("apocrypha");
+explicitShell.Execute("scry reset");
+explicitShell.Execute("scry increased");
+Check(explicitApo.Calls == 2 && explicitRolls.Count == 0, "AUTO-APO explicit success resets chance");
+
+var validationSearch = new RecordingKnowledgeSearch(lipendSections[0]);
+var validationApoComposer = new RecordingApocryphaComposer { Reply = "" };
+var validationApoRolls = new Queue<int>([5, 0, 9]);
+var validationApoOutput = new StringWriter();
+var validationApoShell = new Shell(validationApoOutput, null, new SyntheticColorLookup(),
+    apocrypha: new Apocrypha(validationSearch, validationApoComposer), colorRoll: () => validationApoRolls.Dequeue());
+for (var i = 0; i < 7; i++) validationApoShell.Execute("scry validation");
+Check(validationApoOutput.ToString().Split("The apocrypha could not produce an acceptable response.").Length == 3 &&
+    validationSearch.Inquiry is null && validationApoShell.Execute("help"),
+    "AUTO-APO validation failure preserves chance and shell without search");
+
+var filterLookup = new ApocryphaFilterLookup();
+var wrappedComposer = new RecordingApocrypha();
+var wrappedLookup = new TypedRelationshipLookup();
+var wrappedShell = new Shell(new StringWriter(), null, wrappedLookup, apocrypha: wrappedComposer);
+wrappedShell.Execute("scry earlier");
+wrappedShell.Execute("scry anchor");
+wrappedShell.Execute("apocrypha");
+Check(wrappedComposer.PastEvidence.Select(e => e.Text).SequenceEqual(new[] { "earlier", "anchor" }) &&
+    wrappedLookup.Selections == 1,
+    "APO-01 typed outcome wrapper composes independent relationship capability");
+var filterComposer = new RecordingApocrypha();
+var filterShell = new Shell(new StringWriter(), null, filterLookup, apocrypha: filterComposer);
+foreach (var topic in new[] { "old", "same", "incoming", "outgoing", "transitive", "latest" })
+    filterShell.Execute("scry " + topic);
+filterShell.Execute("apocrypha");
+Check(filterComposer.PastEvidence.Select(e => e.Text).SequenceEqual(new[] { "same", "incoming", "outgoing", "latest" }),
+    "apocrypha includes same article and direct incoming and outgoing edges, not transitive");
+var missingFilterOutput = new StringWriter();
+var missingFilterComposer = new RecordingApocrypha();
+var missingFilterShell = new Shell(missingFilterOutput, null, filterLookup, apocrypha: missingFilterComposer);
+missingFilterShell.Execute("scry latest");
+missingFilterShell.Execute("scry empty");
+missingFilterShell.Execute("apocrypha question --new-search");
+Check(missingFilterComposer.Calls == 1 && missingFilterComposer.PastEvidence.Single().Text == "latest",
+    "apocrypha anchors prior validated scry after empty attempt");
+var relationshipGraph = new ApocryphaTestGraph();
+var relationshipLookup = new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), new RecordingComposer(), relationshipGraph);
+Check(relationshipLookup.DirectlyRelated("in", "anchor") && relationshipLookup.DirectlyRelated("out", "anchor") &&
+    !relationshipLookup.DirectlyRelated("indirect", "anchor") && !relationshipLookup.DirectlyRelated("anchor", "anchor") &&
+    relationshipLookup.DirectlyRelated("unknown", "anchor"),
+    "apocrypha graph checks directional endpoints without requiring authored IDs");
+relationshipGraph.SelfEdge = true;
+Check(relationshipLookup.DirectlyRelated("anchor", "anchor"), "apocrypha permits a real self-edge");
+filterLookup.ThrowOnGraph = true;
+var graphFailureOutput = new StringWriter();
+var graphFailureComposer = new RecordingApocrypha();
+var graphFailureShell = new Shell(graphFailureOutput, null, filterLookup, apocrypha: graphFailureComposer);
+graphFailureShell.Execute("scry incoming");
+graphFailureShell.Execute("scry latest");
+graphFailureShell.Execute("apocrypha question --new-search");
+Check(graphFailureComposer.Calls == 0 && graphFailureOutput.ToString().Contains("could not check evidence relationships"),
+    "apocrypha graph errors fail safely before generation");
+var apocryphaIntegrationDir = Path.Combine(Path.GetTempPath(), $"scryer-apocrypha-{Guid.NewGuid():N}");
+Directory.CreateDirectory(apocryphaIntegrationDir);
+try
+{
+    void SyntheticArticle(string name, string id, string body) =>
+        File.WriteAllText(Path.Combine(apocryphaIntegrationDir, name + ".md"), $"---\nid: {id}\n---\n# Detail\n{body}");
+    SyntheticArticle("priorquartz", "prior", "PRIOR_SECTION_MARKER");
+    SyntheticArticle("endpointtopaz", "endpoint", "ENDPOINT_BODY_MARKER");
+    SyntheticArticle("anchorzircon", "anchor", "ANCHOR_SECTION_MARKER");
+    SyntheticArticle("lonelyamber", "lonely", "UNRELATED_BODY_MARKER");
+    for (var i = 0; i < 18; i++) SyntheticArticle($"decoy{i}", $"decoy{i}", $"decoy material {i}");
+    var sidecar = new System.Text.StringBuilder("version: 1\nrelationships:\n");
+    void AddSyntheticEdge(string subject, string obj) => sidecar.Append(
+        $"  - subject: {subject}\n    predicate: private_relation_marker\n    object: {obj}\n    time: private_time_marker\n    sources: []\n");
+    AddSyntheticEdge("prior", "endpoint");
+    for (var i = 0; i < 18; i++) AddSyntheticEdge("prior", $"decoy{i}");
+    AddSyntheticEdge("prior", "anchor");
+    AddSyntheticEdge("anchor", "endpoint");
+    File.WriteAllText(Path.Combine(apocryphaIntegrationDir, "private-sidecar.relationships.yaml"), sidecar.ToString());
+    var syntheticCorpus = VaultCompiler.Compile(apocryphaIntegrationDir);
+    var syntheticPackage = Path.Combine(apocryphaIntegrationDir, "synthetic.sqlite");
+    SqliteKnowledgePackage.Create(syntheticPackage, syntheticCorpus);
+    var syntheticSearch = new SqliteKnowledgeSearch(syntheticPackage);
+    var syntheticScryComposer = new ApocryphaIntegrationScryComposer();
+    var syntheticHandler = new CompositionHandler();
+    var syntheticOutput = new StringWriter();
+    var countedGraph = new CountingSqliteGraph(syntheticSearch);
+    var syntheticShell = new Shell(syntheticOutput, null, new ScryLookup(countedGraph, syntheticScryComposer),
+        apocrypha: new Apocrypha(syntheticSearch, new OpenRouterComposer("test-key", new HttpClient(syntheticHandler))));
+    syntheticShell.Execute("scry priorquartz");
+    syntheticShell.Execute("scry lonelyamber");
+    syntheticShell.Execute("scry anchorzircon");
+    syntheticShell.Execute("apocrypha a story");
+    using var requestEnvelope = System.Text.Json.JsonDocument.Parse(syntheticHandler.Body);
+    using var requestInput = System.Text.Json.JsonDocument.Parse(
+        requestEnvelope.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!);
+    var sentEvidence = requestInput.RootElement.GetProperty("evidence").EnumerateArray().ToArray();
+    var sentTexts = sentEvidence.Select(e => e.GetProperty("text").GetString()!).ToArray();
+    Check(syntheticCorpus.Relationships!.Count == 21 && syntheticSearch.GetEdges("priorquartz.md").Count == 17 &&
+        syntheticSearch.GetAllEdges("priorquartz.md").Count == 20 &&
+        syntheticScryComposer.FollowedEndpoint &&
+        sentTexts.Any(t => t.Contains("PRIOR_SECTION_MARKER")) &&
+        sentTexts.Any(t => t.Contains("ENDPOINT_BODY_MARKER")) &&
+        sentTexts.Any(t => t.Contains("ANCHOR_SECTION_MARKER")) &&
+        sentTexts.All(t => !t.Contains("UNRELATED_BODY_MARKER")),
+        "APO-INTEGRATION SQLite shell captures starting and walked evidence across bidirectional edges beyond 17");
+    Check(sentEvidence.All(e => e.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(new[] { "heading", "id", "text", "title" })) &&
+        !syntheticHandler.Body.Contains(".md") && !syntheticHandler.Body.Contains("private_relation_marker") &&
+        !syntheticHandler.Body.Contains("private_time_marker") && !syntheticHandler.Body.Contains("private-sidecar") &&
+        !syntheticHandler.Body.Contains("source_path") && !syntheticHandler.Body.Contains("score"),
+        "APO-INTEGRATION provider request excludes paths relationships and retrieval metadata");
+    Check(countedGraph.RelationshipSelections == 1 && countedGraph.AllEdgeReads == 0,
+        "APO-INTEGRATION SQLite relationship selection batches distinct paths once");
+    var automaticGraph = new CountingSqliteGraph(syntheticSearch);
+    var automaticApo = new RecordingApocrypha();
+    var automaticShell = new Shell(new StringWriter(), null,
+        new ScryLookup(new AutoSqliteEvidenceSearch(), new AutoApoScryComposer(), automaticGraph),
+        apocrypha: automaticApo, colorRoll: () => 0);
+    for (var i = 0; i < 4; i++) automaticShell.Execute("scry unlock");
+    automaticShell.Execute("scry prior");
+    automaticShell.Execute("scry endpoint");
+    var selectionsBeforeAutomatic = automaticGraph.RelationshipSelections;
+    automaticShell.Execute("scry anchor");
+    Check(automaticApo.Calls == 1 && automaticApo.PastEvidence.Count == 7 &&
+        automaticGraph.RelationshipSelections == selectionsBeforeAutomatic + 1 && automaticGraph.AllEdgeReads == 0,
+        "APO-INTEGRATION SQLite automatic dispatch batches once and reuses selected evidence");
+
+    var expiredHandler = new CompositionHandler();
+    var expiredOutput = new StringWriter();
+    var expiredSearch = new CountingSqliteGraph(syntheticSearch);
+    var expiredShell = new Shell(expiredOutput, null, new ScryLookup(expiredSearch, new ApocryphaIntegrationScryComposer()),
+        new RecordingSpeculation(), apocrypha: new Apocrypha(expiredSearch, new OpenRouterComposer("test-key", new HttpClient(expiredHandler))));
+    expiredShell.Execute("scry anchorzircon");
+    for (var i = 0; i < 8; i++) expiredShell.Execute("speculate");
+    var searchesBeforeExpired = expiredSearch.SearchCalls;
+    expiredShell.Execute("apocrypha a story --new-search");
+    Check(expiredSearch.SearchCalls == searchesBeforeExpired + 1 && expiredHandler.Body.Length > 0,
+        "APO-INTEGRATION validated scry survives eight creative exchanges and permits fresh search");
+}
+finally { Directory.Delete(apocryphaIntegrationDir, true); }
 var apocryphaOutput = new StringWriter();
 var apocryphaParser = new RecordingParser();
 var apocryphaStub = new RecordingApocrypha();
@@ -1026,6 +1469,11 @@ Check(emptyApocryphaOutput.ToString().Contains("No active inquiry"),
 var apocryphaSearch = new RecordingKnowledgeSearch(lipendSections[0]);
 var apocryphaComposer = new RecordingApocryphaComposer();
 var apocryphaWorkflow = new Apocrypha(apocryphaSearch, apocryphaComposer);
+var emptyPriorRejected = false;
+try { apocryphaWorkflow.Generate("beacon", [], [], true); }
+catch (ScryException) { emptyPriorRejected = true; }
+Check(emptyPriorRejected && apocryphaSearch.Inquiry is null && apocryphaComposer.Evidence.Count == 0,
+    "apocrypha empty prior evidence stops before fresh search and composer");
 var priorApocryphaEvidence = new CompositionEvidence("Past", "Heading", "Prior evidence");
 apocryphaWorkflow.Generate("beacon", [], [priorApocryphaEvidence, priorApocryphaEvidence], true);
 Check(apocryphaSearch.Inquiry == "beacon" && apocryphaComposer.Evidence.Count == 2 &&
@@ -1039,17 +1487,20 @@ Check(apocryphaReproductionRejected, "APO-06 apocrypha rejects complete evidence
 var failedApocryphaOutput = new StringWriter();
 var failedApocrypha = new RecordingApocrypha { Fail = true };
 var failedApocryphaShell = new Shell(failedApocryphaOutput, null, new WindowEvidenceLookup(), apocrypha: failedApocrypha);
+failedApocryphaShell.Execute("scry beacon");
 Check(failedApocryphaShell.Execute("apocrypha beacon") && failedApocryphaShell.Execute("help") &&
     failedApocryphaOutput.ToString().Contains("Apocrypha failure") &&
     failedApocryphaOutput.ToString().Contains("> help"),
     "APO-07 provider failure returns control");
 var postApocryphaComposer = new RecordingComposer();
+var postApocryphaCreative = new RecordingApocrypha();
 var postApocryphaShell = new Shell(new StringWriter(), null,
     new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), postApocryphaComposer, new EmptyGraph()),
-    apocrypha: new RecordingApocrypha());
+    apocrypha: postApocryphaCreative);
+postApocryphaShell.Execute("scry lipend");
 postApocryphaShell.Execute("apocrypha a tale");
 postApocryphaShell.Execute("scry lipend");
-Check(postApocryphaComposer.Evidence.Count > 0 &&
+Check(postApocryphaCreative.Calls == 1 && postApocryphaComposer.Calls == 2 && postApocryphaComposer.Evidence.Count > 0 &&
     postApocryphaComposer.Evidence.All(e => !e.Text.Contains("imagined tale")),
     "APO-08 later factual scry retrieves evidence without apocrypha output");
 var missingApocryphaProvider = new SelectedComposer();
@@ -2068,6 +2519,172 @@ sealed class FailingSpeculation : ISpeculation
         throw new ScryException("Speculation unavailable.");
 }
 
+sealed class AutoApoSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry)
+    {
+        var count = inquiry is "prior" or "prior2" ? 3 : 1;
+        return Enumerable.Range(0, count).Select(i =>
+        {
+            var id = $"{inquiry}-{i}";
+            return new SearchHit(new KnowledgeSection(id, id, "", $"evidence {id}", id, [], []), 1, []);
+        }).ToArray();
+    }
+}
+
+sealed class AutoSqliteEvidenceSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry)
+    {
+        var path = inquiry switch {
+            "prior" => "priorquartz.md", "endpoint" => "endpointtopaz.md",
+            "anchor" => "anchorzircon.md", _ => "lonelyamber.md"
+        };
+        var count = inquiry is "prior" or "endpoint" ? 3 : 1;
+        return Enumerable.Range(0, count).Select(i => new SearchHit(
+            new KnowledgeSection(path, inquiry, $"heading{i}", $"evidence {inquiry} {i}", path, [], []), 1, [])).ToArray();
+    }
+}
+
+sealed class AutoApoScryComposer : IEntryComposer
+{
+    public bool Sufficient { get; set; } = true;
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => request.Candidates.Select(c => c.Handle).ToArray();
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => new(null, "A synthetic answer.", [1], Sufficient);
+}
+
+sealed class AutoApoGraph : IEdgeWalkGraph
+{
+    public bool ThrowOnRelationships { get; set; }
+    public int Selections { get; private set; }
+    public CompositionEvidence GetArticle(string path) => new(path, "", path);
+    public string? GetArticleId(string path) => path;
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => [];
+    public IReadOnlyList<EdgeWalkLink> GetAllEdges(string path)
+    {
+        if (ThrowOnRelationships) throw new InvalidOperationException("private graph error");
+        return path == "anchor-0"
+            ? Enumerable.Range(0, 3).SelectMany(i => new[] {
+                new EdgeWalkLink($"prior-{i}", path, "", "", ""),
+                new EdgeWalkLink($"prior2-{i}", path, "", "", "") }).ToArray()
+            : path.StartsWith("prior", StringComparison.Ordinal) ? [new(path, "anchor-0", "", "", "")] : [];
+    }
+    public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+    {
+        Selections++;
+        return anchors.SelectMany(GetAllEdges)
+            .SelectMany(edge => new[] { edge.SubjectPath, edge.ObjectPath })
+            .Where(candidates.Contains).ToHashSet(StringComparer.Ordinal);
+    }
+}
+
+sealed class SyntheticColorLookup : IAssessedLookup
+{
+    public int Count { get; set; } = 7;
+    public bool Sufficient { get; set; } = true;
+    public string Lookup(string inquiry) => "entry";
+    public string Lookup(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
+        => LookupWithAssessment(inquiry, trace, captureEvidence, researchTrace).Text;
+    public ScryOutcome LookupWithAssessment(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
+    {
+        captureEvidence(Enumerable.Range(0, Count).Select(i => new CompositionEvidence($"title{i}", "", $"text{i}"))
+            .Concat(Count == 6 ? [new CompositionEvidence("title0", "", "text0")] : []).ToArray());
+        return new("entry", Sufficient);
+    }
+}
+
+sealed class ApocryphaFilterLookup : ILocalEvidenceLookup
+{
+    public bool ThrowOnGraph { get; set; }
+    public string Lookup(string inquiry) => "entry";
+    public string Lookup(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
+        => LookupLocal(inquiry, trace, items => captureEvidence(items.Select(x => x.Evidence).ToArray()), researchTrace);
+    public string LookupLocal(string inquiry, Action<string> trace, Action<IReadOnlyList<LocalEvidence>> captureEvidence, Action<string>? researchTrace = null)
+    {
+        captureEvidence(inquiry == "empty" ? [] : [new(new(inquiry, "", inquiry), inquiry == "same" ? "latest" : inquiry)]);
+        return "entry";
+    }
+    public bool DirectlyRelated(string left, string right) =>
+        ThrowOnGraph ? throw new InvalidOperationException("private") :
+        (left, right) is ("incoming", "latest") or ("outgoing", "latest");
+}
+
+sealed class TypedRelationshipLookup : IScryOutcomeLookup, IEvidenceRelationships
+{
+    public int Selections { get; private set; }
+    public string Lookup(string inquiry) => "entry";
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
+        new("entry", true, true, false, [new(new(inquiry, "", inquiry), inquiry)]);
+    public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+    {
+        Selections++;
+        return anchors.Contains("anchor") && candidates.Contains("earlier")
+            ? new HashSet<string> { "earlier" } : new HashSet<string>();
+    }
+}
+
+sealed class RejectedTypedEvidenceLookup : IScryOutcomeLookup
+{
+    public string Lookup(string inquiry) => "entry";
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
+        new("entry", inquiry != "rejected", null, false,
+            Enumerable.Range(0, 7).Select(i => new LocalEvidence(new("title", $"heading {i}", $"{inquiry} {i}"), null)).ToArray());
+}
+
+sealed class CountingSqliteGraph(SqliteKnowledgeSearch inner) : IKnowledgeSearch, IEdgeWalkGraph
+{
+    public int SearchCalls { get; private set; }
+    public int RelationshipSelections { get; private set; }
+    public int AllEdgeReads { get; private set; }
+    public IReadOnlyList<SearchHit> Search(string inquiry) { SearchCalls++; return inner.Search(inquiry); }
+    public CompositionEvidence GetArticle(string path) => inner.GetArticle(path);
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => inner.GetEdges(path);
+    public IReadOnlyList<EdgeWalkLink> GetAllEdges(string path) { AllEdgeReads++; return inner.GetAllEdges(path); }
+    public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+    {
+        RelationshipSelections++;
+        return inner.RelatedPaths(anchors, candidates);
+    }
+    public string? GetArticleId(string path) => inner.GetArticleId(path);
+}
+
+sealed class ApocryphaIntegrationScryComposer : IEntryComposer
+{
+    private bool follow;
+    public bool FollowedEndpoint { get; private set; }
+    public IReadOnlyList<string> Select(StartSelectionRequest request)
+    {
+        follow = request.Inquiry == "priorquartz";
+        return [request.Candidates[0].Handle];
+    }
+    public EdgeWalkResponse Decide(EdgeWalkRequest request)
+    {
+        if (follow)
+        {
+            follow = false;
+            var endpoint = request.Offers.Single(o => o.Object == "endpointtopaz");
+            FollowedEndpoint = true;
+            return new(endpoint.Handle, null, [], null);
+        }
+        return new(null, "A short fictional answer.", [1], true);
+    }
+}
+
+sealed class ApocryphaTestGraph : IEdgeWalkGraph
+{
+    public bool SelfEdge { get; set; }
+    public CompositionEvidence GetArticle(string path) => new(path, "", "");
+    public string? GetArticleId(string path) => path == "unknown" ? null : path;
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) =>
+    [
+        new("in", "anchor", "", "", ""),
+        new("anchor", "out", "", "", ""),
+        new("indirect", "in", "", "", ""),
+        new("unknown", "anchor", "", "", ""),
+        .. SelfEdge ? new[] { new EdgeWalkLink("anchor", "anchor", "", "", "") } : Array.Empty<EdgeWalkLink>()
+    ];
+}
+
 sealed class RecordingApocrypha : IApocrypha
 {
     public int Calls { get; private set; }
@@ -2106,6 +2723,12 @@ sealed class RecordingApocryphaComposer : IApocryphaComposer
 sealed class SpeculationParser : IIntentParser
 {
     public CommandRequest? Parse(string input) => new("speculate", "");
+}
+
+sealed class EmptySpeculationComposer : ISpeculationComposer
+{
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) => "";
 }
 
 sealed class RecordingSpeculationComposer : ISpeculationComposer

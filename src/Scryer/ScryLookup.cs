@@ -14,7 +14,27 @@ public interface IEvidenceLookup : ILookup
         Action<string>? researchTrace = null);
 }
 
-public sealed record ScryOutcome(string Text, bool? SufficientEvidence);
+// Source paths stay local and are never part of the composer contract.
+public sealed record LocalEvidence(CompositionEvidence Evidence, string? Path);
+public interface IEvidenceRelationships
+{
+    IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates);
+}
+public interface ILocalEvidenceLookup : IEvidenceLookup, IEvidenceRelationships
+{
+    string LookupLocal(string inquiry, Action<string> trace, Action<IReadOnlyList<LocalEvidence>> captureEvidence, Action<string>? researchTrace = null);
+    bool DirectlyRelated(string left, string right);
+    IReadOnlySet<string> IEvidenceRelationships.RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+        => candidates.Where(candidate => anchors.Any(anchor => DirectlyRelated(candidate, anchor))).ToHashSet(StringComparer.Ordinal);
+}
+
+public sealed record ScryOutcome(string Text, bool? SufficientEvidence, bool NoMatch = false);
+public sealed record ValidatedScryOutcome(string Text, bool Accepted, bool? SufficientEvidence,
+    bool NoMatch, IReadOnlyList<LocalEvidence> Evidence);
+public interface IScryOutcomeLookup : ILookup
+{
+    ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null);
+}
 public interface IAssessedLookup : IEvidenceLookup
 {
     ScryOutcome LookupWithAssessment(string inquiry, Action<string> trace,
@@ -26,10 +46,19 @@ public interface IEdgeWalkGraph
     void Validate() { }
     CompositionEvidence GetArticle(string path);
     IReadOnlyList<EdgeWalkLink> GetEdges(string path);
+    IReadOnlyList<EdgeWalkLink> GetAllEdges(string path) => GetEdges(path);
+    IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+    {
+        var wanted = candidates.ToHashSet(StringComparer.Ordinal);
+        return anchors.SelectMany(GetAllEdges).SelectMany(edge =>
+            anchors.Contains(edge.SubjectPath) && wanted.Contains(edge.ObjectPath) ? new[] { edge.ObjectPath } :
+            anchors.Contains(edge.ObjectPath) && wanted.Contains(edge.SubjectPath) ? new[] { edge.SubjectPath } : [])
+            .ToHashSet(StringComparer.Ordinal);
+    }
     string? GetArticleId(string path) => null;
 }
 
-public sealed class ScryLookup : IAssessedLookup
+public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -45,20 +74,59 @@ public sealed class ScryLookup : IAssessedLookup
 
     public string Lookup(string inquiry) => Lookup(inquiry, _ => { }, _ => { });
 
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null)
+    {
+        IReadOnlyList<LocalEvidence> local = [];
+        search.Validate();
+        var activeGraph = graph ?? throw new ScryException("Edge walk is unavailable for this knowledge source.");
+        activeGraph.Validate();
+        bool? assessment = null;
+        var noMatch = false;
+        var accepted = false;
+        var text = ScryWorkflow.Execute(search, composer, activeGraph, inquiry, trace, researchTrace: researchTrace,
+            captureAssessment: value => assessment = value, captureNoMatch: () => noMatch = true,
+            captureLocal: items => local = items.ToArray(), captureAccepted: value => accepted = value);
+        return new(text, accepted, assessment, noMatch, local);
+    }
+
+    public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+        => graph?.RelatedPaths(anchors, candidates) ?? new HashSet<string>(StringComparer.Ordinal);
+
+    public string LookupLocal(string inquiry, Action<string> trace, Action<IReadOnlyList<LocalEvidence>> captureEvidence, Action<string>? researchTrace = null)
+    {
+        return LookupCore(inquiry, trace, _ => { }, researchTrace, captureEvidence).Text;
+    }
+
+    public ScryOutcome LookupLocalWithAssessment(string inquiry, Action<string> trace,
+        Action<IReadOnlyList<LocalEvidence>> captureEvidence, Action<string>? researchTrace = null)
+    {
+        return LookupCore(inquiry, trace, _ => { }, researchTrace, captureEvidence);
+    }
+
+    public bool DirectlyRelated(string left, string right)
+    {
+        if (graph is null) return false;
+        return graph.GetAllEdges(left).Any(edge =>
+            (edge.SubjectPath == left && edge.ObjectPath == right) ||
+            (edge.SubjectPath == right && edge.ObjectPath == left));
+    }
+
     public string Lookup(string inquiry, Action<string> trace,
         Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
         => LookupWithAssessment(inquiry, trace, captureEvidence, researchTrace).Text;
 
     public ScryOutcome LookupWithAssessment(string inquiry, Action<string> trace,
         Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
+        => LookupCore(inquiry, trace, captureEvidence, researchTrace, null);
+
+    private ScryOutcome LookupCore(string inquiry, Action<string> trace,
+        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace,
+        Action<IReadOnlyList<LocalEvidence>>? localCapture)
     {
-        search.Validate();
-        var activeGraph = graph ?? throw new ScryException("Edge walk is unavailable for this knowledge source.");
-        activeGraph.Validate();
-        bool? assessment = null;
-        var result = ScryWorkflow.Execute(search, composer, activeGraph, inquiry, trace, captureEvidence,
-            researchTrace, value => assessment = value);
-        return new(result, assessment);
+        var outcome = LookupOutcome(inquiry, trace, researchTrace);
+        captureEvidence(outcome.Evidence.Select(item => item.Evidence).ToArray());
+        localCapture?.Invoke(outcome.Evidence);
+        return new(outcome.Text, outcome.SufficientEvidence, outcome.NoMatch);
     }
 
     private sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
@@ -66,6 +134,9 @@ public sealed class ScryLookup : IAssessedLookup
         public void Validate() => _ = search.GetEdges("");
         public CompositionEvidence GetArticle(string path) => search.GetArticle(path);
         public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => search.GetEdges(path);
+        public IReadOnlyList<EdgeWalkLink> GetAllEdges(string path) => search.GetAllEdges(path);
+        public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+            => search.RelatedPaths(anchors, candidates);
         public string? GetArticleId(string path) => search.GetArticleId(path);
     }
 }
