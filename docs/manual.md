@@ -57,7 +57,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | `help` | Print available commands. No model call. |
 | `scry <inquiry>` | Search the package, let the selected model choose starting sections, and perform bounded relationship research before composing. |
 | `scry --help` | Print scry usage. No model call. |
-| `speculate [question] [--past-searches] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges, optionally including prior scry evidence, new search evidence, and a custom opening. |
+| `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and their scry evidence, optionally including new search evidence and a custom opening. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
 | `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
 | `exit` | End the session. No model call. |
@@ -79,30 +79,41 @@ See [provider setup](provider-setup.md) for credential removal and revocation.
 Speculation uses the selected composition provider and sends it up to eight
 recent inquiries and generated responses, including earlier hypotheses, whether
 or not session logging is enabled. With no question a previous exchange is
-required. Neither flag is enabled by default:
+required. By default, the request includes the projected sections or full
+article bodies actually sent to the scry composer for scrys among those eight
+exchanges, not all search results. Identical title, heading and text items are
+deduplicated; overlapping but different excerpts are not. The former
+`--past-searches` option is retired and rejected.
+There is no aggregate size cap on this accumulated speculation evidence, so
+long sessions or large retrieved articles can exceed provider context limits.
 
-- `--past-searches` includes the projected sections or full article bodies actually sent to the scry
-  composer for scrys among those eight exchanges, not
-  all search results. Repeated excerpts are deduplicated.
 - `--new-search` requires a question and includes up to three fresh excerpts.
-  A no-match still permits conjecture from the session. Both flags may be used
-  together, e.g. `speculate "why?" --past-searches --new-search`.
-- `--start-label "It's possible that"` replaces the default `Uncorroborated
-  speculation:` heading with that opening followed by the generated continuation
-  on the same line. Quote labels containing spaces. The opening is sent to the
+  A no-match still permits conjecture from the session, e.g.
+  `speculate "why?" --new-search`.
+- `--start-label "It's possible that"` adds that opening followed by the
+  generated continuation on the same line. Quote labels containing spaces. The opening is sent to the
   provider; grammatical continuation is not guaranteed.
 
 Excerpts and recent exchanges are sent to the selected provider. Inferred
-speculation preserves the original input as its question, but does not enable
-either flag. Subsequent factual scrys do not receive speculation history.
+speculation preserves the original input as its question, includes recent scry
+evidence, and does not enable a new search. Subsequent factual scrys do not
+receive speculation history.
 History and prior evidence are in memory only; a returned no-match or
 validation-failure message also counts as a scry exchange. A failed speculation
-is not recorded. There is no automatic speculation or randomly selected opening.
-Labels and prompts do not guarantee grounding or clearly hypothetical claims.
+is not recorded. There is no randomly selected opening.
+There is no default speculation heading. The explicit command, optional opening
+and prompt do not guarantee that the generated text is clearly hypothetical or
+grounded. This deliberately differs from the draft specification's requirement
+for a labeled speculation presentation.
 Both providers prepend the shared scryer contract to all text-composition modes.
-Factual scry instructions restrict claims to supplied evidence, while
-speculation requests clearly hypothetical inferences without treating previous
-responses as established facts. Edge-walk uses its own handle-or-entry output
+Factual scry instructions restrict claims to supplied evidence, while the
+current speculation prompt requests hypothetical inferences grounded in context.
+It does not explicitly instruct the model not to treat prior hypotheses as
+facts, invent factual premises or imply unsupported in-world attributions; nor
+does it explicitly ask for an uncertainty response when context is insufficient
+or for grammatical continuation of a supplied opening. The speculation output
+prompt asks the model not to include numeric evidence IDs in its entry; this is
+an instruction, not an enforced guarantee. Edge-walk uses its own handle-or-entry output
 protocol; other modes request an entry and evidence IDs. All supplied inquiry,
 history, opening, evidence and offers are treated as untrusted data by the
 instructions, not by a model-enforced security boundary.
@@ -121,6 +132,22 @@ the edge-walk prompt and reports the retrieved article's authored ID after each
 successful hop, not its handle or path. Missing, ambiguous, or unsafe-to-print
 IDs appear as `unavailable`; dotted IDs with nonempty safe segments are supported.
 Relationship metadata and source text are not included in the ordinary trace.
+
+Each finished scry response must include the model's boolean
+`sufficient_evidence` assessment: whether it believes the supplied evidence
+sufficiently answers the inquiry. It is a model judgment, not verified grounding
+or confidence. After the scry entry passes validation, a `false` deterministically
+dispatches the normal no-argument `speculate` command. The scry entry and its
+evidence are recorded first, so speculation receives them along with its usual
+recent history and evidence. It performs no new search by default. This adds
+another selected-provider call, which may incur cost where paid calls are
+enabled. If speculation fails, the accepted scry remains visible and control
+returns to the shell.
+No assessment is produced when scry stops before a finished model response.
+The opt-in development trace reports the value when research finishes, before
+the subsequent entry validation; rejected entries, failed scrys, no matches and
+empty selections do not trigger automatic speculation. The boolean is not
+displayed as part of the encyclopedia entry or saved to session history.
 
 With startup option `--dev-research-trace`, scrys additionally
 print development diagnostics to standard error: decision and hop budgets,
@@ -173,7 +200,10 @@ flowchart TD
     COMPOSE -->|response| VALIDATE[Validate]
     COMPOSE -->|provider failure| READY
     SEARCH -->|package or search failure| READY
-    VALIDATE -->|accepted or rejected| DONE
+    VALIDATE -->|accepted, sufficient| DONE
+    VALIDATE -->|accepted, insufficient| SPECULATE[Run speculate]
+    VALIDATE -->|rejected| DONE
+    SPECULATE --> DONE
     DONE --> READY
 ```
 

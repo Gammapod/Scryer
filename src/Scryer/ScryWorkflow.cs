@@ -16,12 +16,13 @@ public static class ScryWorkflow
     public const int ArticleCharacterLimit = 24000;
     public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer, IEdgeWalkGraph graph,
         string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null,
-        Action<string>? researchTrace = null)
+        Action<string>? researchTrace = null, Action<bool?>? captureAssessment = null)
     {
         var state = ScryState.Search;
         ScrySearchResult? search = null;
         CompositionEvidence[] evidence = [];
         string answer = "";
+        bool? sufficientEvidence = null;
         string[] selectedPaths = [];
         SearchHit[] selectedHits = [];
         while (state != ScryState.Done)
@@ -64,6 +65,7 @@ public static class ScryWorkflow
                         var result = EdgeWalk.Run(inquiry, evidence, selectedPaths, graph.GetArticle, graph.GetEdges, composer.Decide, trace, graph.GetArticleId, researchTrace);
                         evidence = result.Evidence.ToArray();
                         answer = result.Entry.Trim();
+                        sufficientEvidence = result.SufficientEvidence;
                     }
                     state = ScryState.Validate;
                     break;
@@ -73,7 +75,10 @@ public static class ScryWorkflow
                         evidence.Any(s => s.Text.Length > 0 && answer.Contains(s.Text, StringComparison.OrdinalIgnoreCase)) ||
                         selectedHits.Any(hit => hit.Section.Text.Trim().Length > 0 &&
                             answer.Contains(hit.Section.Text.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    {
                         answer = "The scry could not produce an acceptable entry. Please try again.";
+                        sufficientEvidence = null;
+                    }
                     state = ScryState.Done;
                     break;
                 default:
@@ -81,6 +86,7 @@ public static class ScryWorkflow
             }
         }
         captureEvidence?.Invoke(evidence);
+        captureAssessment?.Invoke(sufficientEvidence);
         return answer;
     }
 }

@@ -14,6 +14,13 @@ public interface IEvidenceLookup : ILookup
         Action<string>? researchTrace = null);
 }
 
+public sealed record ScryOutcome(string Text, bool? SufficientEvidence);
+public interface IAssessedLookup : IEvidenceLookup
+{
+    ScryOutcome LookupWithAssessment(string inquiry, Action<string> trace,
+        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null);
+}
+
 public interface IEdgeWalkGraph
 {
     void Validate() { }
@@ -22,7 +29,7 @@ public interface IEdgeWalkGraph
     string? GetArticleId(string path) => null;
 }
 
-public sealed class ScryLookup : IEvidenceLookup
+public sealed class ScryLookup : IAssessedLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -40,11 +47,18 @@ public sealed class ScryLookup : IEvidenceLookup
 
     public string Lookup(string inquiry, Action<string> trace,
         Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
+        => LookupWithAssessment(inquiry, trace, captureEvidence, researchTrace).Text;
+
+    public ScryOutcome LookupWithAssessment(string inquiry, Action<string> trace,
+        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
     {
         search.Validate();
         var activeGraph = graph ?? throw new ScryException("Edge walk is unavailable for this knowledge source.");
         activeGraph.Validate();
-        return ScryWorkflow.Execute(search, composer, activeGraph, inquiry, trace, captureEvidence, researchTrace);
+        bool? assessment = null;
+        var result = ScryWorkflow.Execute(search, composer, activeGraph, inquiry, trace, captureEvidence,
+            researchTrace, value => assessment = value);
+        return new(result, assessment);
     }
 
     private sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
@@ -114,8 +128,9 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
                 response_format = new { type = "json_schema", json_schema = new { name = "edge_walk", strict = true,
                     schema = new { type = "object", properties = new {
                         handle = new { type = new[] { "string", "null" } }, entry = new { type = new[] { "string", "null" } },
-                        evidence_ids = new { type = "array", items = new { type = "integer" } }
-                    }, required = new[] { "handle", "entry", "evidence_ids" }, additionalProperties = false } } },
+                        evidence_ids = new { type = "array", items = new { type = "integer" } },
+                        sufficient_evidence = new { type = new[] { "boolean", "null" } }
+                    }, required = new[] { "handle", "entry", "evidence_ids", "sufficient_evidence" }, additionalProperties = false } } },
                 max_tokens = 3072
             };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
@@ -129,12 +144,19 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
             if (choice.TryGetProperty("finish_reason", out var finish) && finish.GetString() == "length") throw new JsonException();
             using var json = JsonDocument.Parse(choice.GetProperty("message").GetProperty("content").GetString() ?? "");
             var root = json.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 3) throw new JsonException();
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 4) throw new JsonException();
             var handle = root.GetProperty("handle");
             var entry = root.GetProperty("entry");
+            var sufficient = root.GetProperty("sufficient_evidence");
             if (handle.ValueKind is not (JsonValueKind.Null or JsonValueKind.String) ||
-                entry.ValueKind is not (JsonValueKind.Null or JsonValueKind.String)) throw new JsonException();
-            return new(handle.GetString(), entry.GetString(), root.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+                entry.ValueKind is not (JsonValueKind.Null or JsonValueKind.String) ||
+                sufficient.ValueKind is not (JsonValueKind.Null or JsonValueKind.True or JsonValueKind.False)) throw new JsonException();
+            if (handle.ValueKind == JsonValueKind.Null
+                ? entry.ValueKind != JsonValueKind.String || sufficient.ValueKind == JsonValueKind.Null
+                : entry.ValueKind != JsonValueKind.Null || sufficient.ValueKind != JsonValueKind.Null)
+                throw new JsonException();
+            return new(handle.GetString(), entry.GetString(), root.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray(),
+                sufficient.ValueKind == JsonValueKind.Null ? null : sufficient.GetBoolean());
         }
         catch (ScryException) { throw; }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or

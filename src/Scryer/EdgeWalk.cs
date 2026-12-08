@@ -9,8 +9,8 @@ namespace Scryer;
 public sealed record EdgeWalkLink(string SubjectPath, string ObjectPath, string SubjectTitle, string Predicate, string ObjectTitle, string? Time = null);
 public sealed record EdgeWalkOffer(string Handle, string Subject, string Predicate, string Object, string? Time = null);
 public sealed record EdgeWalkRequest(string Inquiry, IReadOnlyList<CompositionEvidence> Evidence, IReadOnlyList<EdgeWalkOffer> Offers);
-public sealed record EdgeWalkResponse(string? Handle, string? Entry, IReadOnlyList<int> EvidenceIds);
-public sealed record EdgeWalkResult(string Entry, IReadOnlyList<CompositionEvidence> Evidence);
+public sealed record EdgeWalkResponse(string? Handle, string? Entry, IReadOnlyList<int> EvidenceIds, bool? SufficientEvidence);
+public sealed record EdgeWalkResult(string Entry, IReadOnlyList<CompositionEvidence> Evidence, bool SufficientEvidence);
 public interface IEdgeWalkComposer { EdgeWalkResponse Decide(EdgeWalkRequest request); }
 
 public static class EdgeWalk
@@ -68,11 +68,12 @@ public static class EdgeWalk
                 throw new ScryException("Edge walk provider returned invalid evidence IDs.");
             if (response.Handle is null)
             {
-                if (response.Entry is null) throw new ScryException("Edge walk provider returned an invalid answer.");
-                researchTrace?.Invoke($"research stop=finished hops={call - 1}/{MaxHops} decisions={call}/{MaxCalls} hop-budget-exhausted={(call > MaxHops ? "yes" : "no")}");
-                return new(response.Entry, evidence.ToArray());
+                if (response.Entry is null || response.SufficientEvidence is null)
+                    throw new ScryException("Edge walk provider returned an invalid answer.");
+                researchTrace?.Invoke($"research stop=finished hops={call - 1}/{MaxHops} decisions={call}/{MaxCalls} hop-budget-exhausted={(call > MaxHops ? "yes" : "no")} sufficient-evidence={response.SufficientEvidence.Value.ToString().ToLowerInvariant()}");
+                return new(response.Entry, evidence.ToArray(), response.SufficientEvidence.Value);
             }
-            if (response.Entry is not null || response.EvidenceIds.Count != 0)
+            if (response.Entry is not null || response.EvidenceIds.Count != 0 || response.SufficientEvidence is not null)
                 throw new ScryException("Edge walk provider returned an invalid request.");
             var choice = choices.FirstOrDefault(c => c.Offer.Handle == response.Handle);
             if (choice.Offer is null || !visited.Add(choice.Target))

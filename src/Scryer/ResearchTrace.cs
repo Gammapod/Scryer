@@ -38,11 +38,11 @@ public static class ResearchTrace
             if (request.Offers.Count == 0)
             {
                 output.WriteLine(calls > EdgeWalk.MaxHops ? "STOP: hop budget" : "STOP: no available offers");
-                return new(null, "Scripted completion.", []);
+                return new(null, "Scripted completion.", [], false);
             }
             var handle = request.Offers[0].Handle;
             output.WriteLine($"REQUEST: {handle} (scripted first offer)");
-            return new(handle, null, []);
+            return new(handle, null, [], null);
         }, message =>
         {
             hops++;

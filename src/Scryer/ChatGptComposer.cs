@@ -59,8 +59,9 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
                 schema = new { type = "object", properties = new {
                     handle = new { type = new[] { "string", "null" } },
                     entry = new { type = new[] { "string", "null" } },
-                    evidence_ids = new { type = "array", items = new { type = "integer" } }
-                }, required = new[] { "handle", "entry", "evidence_ids" }, additionalProperties = false } } }
+                    evidence_ids = new { type = "array", items = new { type = "integer" } },
+                    sufficient_evidence = new { type = new[] { "boolean", "null" } }
+                }, required = new[] { "handle", "entry", "evidence_ids", "sufficient_evidence" }, additionalProperties = false } } }
         });
     }
 
@@ -80,12 +81,19 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             using var reader = new StreamReader(stream, Encoding.UTF8);
             using var json = JsonDocument.Parse(await ChatGptResponseStream.ReadAsync(reader, deadline.Token));
             var root = json.RootElement;
-            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 3) throw new JsonException();
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 4) throw new JsonException();
             var handle = root.GetProperty("handle");
             var entry = root.GetProperty("entry");
+            var sufficient = root.GetProperty("sufficient_evidence");
             if (handle.ValueKind is not (JsonValueKind.Null or JsonValueKind.String) ||
-                entry.ValueKind is not (JsonValueKind.Null or JsonValueKind.String)) throw new JsonException();
-            return new(handle.GetString(), entry.GetString(), root.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray());
+                entry.ValueKind is not (JsonValueKind.Null or JsonValueKind.String) ||
+                sufficient.ValueKind is not (JsonValueKind.Null or JsonValueKind.True or JsonValueKind.False)) throw new JsonException();
+            if (handle.ValueKind == JsonValueKind.Null
+                ? entry.ValueKind != JsonValueKind.String || sufficient.ValueKind == JsonValueKind.Null
+                : entry.ValueKind != JsonValueKind.Null || sufficient.ValueKind != JsonValueKind.Null)
+                throw new JsonException();
+            return new(handle.GetString(), entry.GetString(), root.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray(),
+                sufficient.ValueKind == JsonValueKind.Null ? null : sufficient.GetBoolean());
         }
         catch (ScryException) { throw; }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or

@@ -98,7 +98,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry <inquiry>, scry --help, speculate [question] [--past-searches] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "connect":
             case "disconnect":
@@ -133,11 +133,19 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 Trace(depth + 1, $"lookup {Quote(argument)}");
                 string result;
                 IReadOnlyList<CompositionEvidence> usedEvidence = [];
+                bool? sufficientEvidence = null;
                 try
                 {
-                    result = lookup is IEvidenceLookup evidenced
-                        ? evidenced.Lookup(argument, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
-                        : lookup.Lookup(argument);
+                    if (lookup is IAssessedLookup assessed)
+                    {
+                        var outcome = assessed.LookupWithAssessment(argument, command => Trace(depth + 2, command),
+                            evidence => usedEvidence = evidence.ToArray(), researchTrace);
+                        result = outcome.Text;
+                        sufficientEvidence = outcome.SufficientEvidence;
+                    }
+                    else result = lookup is IEvidenceLookup evidenced
+                            ? evidenced.Lookup(argument, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
+                            : lookup.Lookup(argument);
                 }
                 catch (ScryException e)
                 {
@@ -147,15 +155,16 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 history.Add(new("scry", argument, result));
                 historyEvidence.Add(usedEvidence);
                 output.WriteLine(result);
+                if (sufficientEvidence == false)
+                    return Run(new("speculate", ""), depth + 1);
                 break;
             case "speculate":
                 var question = argument;
-                var pastSearches = false;
                 var newSearch = false;
                 string? startLabel = null;
-                if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out pastSearches, out newSearch, out startLabel))
+                if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out newSearch, out startLabel))
                 {
-                    output.WriteLine("Usage: speculate [question] [--past-searches] [--new-search] [--start-label <label>] (new search requires a question).");
+                    output.WriteLine("Usage: speculate [question] [--new-search] [--start-label <label>] (new search requires a question).");
                     break;
                 }
                 if (newSearch && question.Length == 0)
@@ -176,10 +185,9 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 try
                 {
                     var recent = history.TakeLast(8).ToArray();
-                    var past = pastSearches ? historyEvidence.TakeLast(8).SelectMany(items => items).ToArray() : [];
+                    var past = historyEvidence.TakeLast(8).SelectMany(items => items).ToArray();
                     var hypothesis = speculation.Speculate(question.Length == 0 ? null : question, recent, past, newSearch, startLabel);
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
-                    if (startLabel is null) output.WriteLine("Uncorroborated speculation:");
                     output.WriteLine(presented);
                     history.Add(new("speculate", question, presented));
                     historyEvidence.Add([]);
@@ -198,9 +206,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
 
     private static string Quote(string value) => $"\"{value.Replace("\"", "\\\"")}\"";
 
-    private static bool TrySpeculationArguments(string argument, out string question, out bool pastSearches, out bool newSearch, out string? startLabel)
+    private static bool TrySpeculationArguments(string argument, out string question, out bool newSearch, out string? startLabel)
     {
-        pastSearches = false;
         newSearch = false;
         startLabel = null;
         var parts = new List<string>();
@@ -213,7 +220,6 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 if (token.Length < 2 || token[^1] != token[0]) { question = ""; return false; }
                 parts.Add(token[1..^1]);
             }
-            else if (token == "--past-searches" && !pastSearches) pastSearches = true;
             else if (token == "--new-search" && !newSearch) newSearch = true;
             else if (token == "--start-label" && startLabel is null)
             {

@@ -115,6 +115,63 @@ try
         d with { Markdown = $"---\nid: {d.RecordId}\n---\n{d.Markdown}" }).ToArray() });
     var selectingComposer = new SelectingWalkComposer();
     var selectionSearch = new SqliteKnowledgeSearch(package);
+    var autoOutput = new StringWriter();
+    var autoSpeculation = new RecordingSpeculation();
+    var insufficientComposer = new SelectingWalkComposer { Sufficient = false };
+    var autoShell = new Shell(autoOutput, null, new ScryLookup(selectionSearch, insufficientComposer), autoSpeculation);
+    Check(autoShell.Execute("scry Beacon") && autoSpeculation.Calls == 1 && autoSpeculation.Query is null &&
+        !autoSpeculation.NewSearch && autoSpeculation.StartLabel is null &&
+        autoSpeculation.History.Last().Query == "Beacon" && autoSpeculation.PastEvidence.Count == 1 &&
+        autoOutput.ToString().IndexOf("A short answer.", StringComparison.Ordinal) <
+        autoOutput.ToString().IndexOf("> speculate", StringComparison.Ordinal) &&
+        autoShell.Execute("help"),
+        "AUTO-SPEC-01 insufficient validated scry dispatches normal speculation with evidence");
+    var sufficientSpeculation = new RecordingSpeculation();
+    new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), sufficientSpeculation)
+        .Execute("scry Beacon");
+    Check(sufficientSpeculation.Calls == 0, "AUTO-SPEC-02 sufficient scry skips automatic speculation");
+    var rejectedSpeculation = new RecordingSpeculation();
+    var rejectedOutput = new StringWriter();
+    var rejectedShell = new Shell(rejectedOutput, null,
+        new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false, Reply = "" }), rejectedSpeculation);
+    Check(rejectedShell.Execute("scry Beacon") && rejectedSpeculation.Calls == 0 &&
+        rejectedOutput.ToString().Contains("could not produce") && rejectedShell.Execute("help"),
+        "AUTO-SPEC-03 rejected scry does not trigger speculation");
+    var noMatchSpeculation = new RecordingSpeculation();
+    var noMatchShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }), noMatchSpeculation);
+    noMatchShell.Execute("scry zzzxxyynonexistent");
+    new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Empty = true, Sufficient = false }), noMatchSpeculation).Execute("scry Beacon");
+    Check(noMatchSpeculation.Calls == 0, "AUTO-SPEC-04 no match or no selected evidence skips speculation");
+    var autoSpecSearch = new RecordingKnowledgeSearch(navVault.Sections[0]);
+    var autoSpecComposer = new RecordingSpeculationComposer();
+    var integratedOutput = new StringWriter();
+    new Shell(integratedOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }),
+        new Speculation(autoSpecSearch, autoSpecComposer)).Execute("Beacon");
+    Check(autoSpecSearch.Inquiry is null && autoSpecComposer.History.Single().Query == "Beacon" &&
+        autoSpecComposer.Evidence.Count == 1 && integratedOutput.ToString().Contains("Perhaps there is a connection."),
+        "AUTO-SPEC-05 literal scry uses normal speculation without fresh search");
+    var parserCount = new CountingScryParser();
+    var inferredAuto = new RecordingSpeculation();
+    new Shell(new StringWriter(), parserCount, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }),
+        inferredAuto).Execute("find Beacon");
+    Check(parserCount.Calls == 1 && inferredAuto.Calls == 1 && inferredAuto.History.Single().Query == "Beacon",
+        "AUTO-SPEC-06 inferred scry dispatches once without reparsing");
+    var failedAutoOutput = new StringWriter();
+    var failedAutoShell = new Shell(failedAutoOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }),
+        new FailingSpeculation());
+    Check(failedAutoShell.Execute("scry Beacon") && failedAutoOutput.ToString().Contains("A short answer.") &&
+        failedAutoOutput.ToString().Contains("Speculation unavailable.") && failedAutoShell.Execute("help"),
+        "AUTO-SPEC-07 speculation failure preserves scry and returns control");
+    var failedScrySpeculation = new RecordingSpeculation();
+    var failedScryShell = new Shell(new StringWriter(), null,
+        new ScryLookup(selectionSearch, new SelectingWalkComposer { Invalid = true, Sufficient = false }), failedScrySpeculation);
+    Check(failedScryShell.Execute("scry Beacon") && failedScrySpeculation.Calls == 0 && failedScryShell.Execute("help"),
+        "AUTO-SPEC-08 failed selection does not trigger speculation");
+    var providerFailureSpeculation = new RecordingSpeculation();
+    var providerFailureShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new FailingComposer()),
+        providerFailureSpeculation);
+    Check(providerFailureShell.Execute("scry Beacon") && providerFailureSpeculation.Calls == 0 && providerFailureShell.Execute("help"),
+        "AUTO-SPEC-09 provider failure does not trigger speculation");
     var selectionTrace = new List<string>();
     var selectionAnswer = new ScryLookup(selectionSearch, selectingComposer).Lookup("Beacon", selectionTrace.Add, _ => { });
     Check(selectingComposer.SelectionCalls == 1 && selectingComposer.WalkCalls == 1 &&
@@ -206,7 +263,7 @@ try
         {
             EdgeWalk.Run("Beacon", [new("Beacon", "", "safe evidence")], ["Beacon.md"],
                 p => SqliteKnowledgePackage.ReadArticleBody(badBodyPackage, p), p => EdgeWalk.ReadEdges(badBodyPackage, p),
-                r => { decisionsBeforeFailure++; return new(r.Offers[0].Handle, null, []); });
+                r => { decisionsBeforeFailure++; return new(r.Offers[0].Handle, null, [], null); });
         }
         catch (ScryException) { invalidBodyRejected = true; }
         Check(invalidBodyRejected && decisionsBeforeFailure == 1,
@@ -220,7 +277,7 @@ try
         p => EdgeWalk.ReadEdges(package, p), r =>
         {
             decisions.Add(r);
-            return decisions.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "An answer.", [1, 2]);
+            return decisions.Count == 1 ? new(r.Offers[0].Handle, null, [], null) : new(null, "An answer.", [1, 2], true);
         }, walkTrace.Add, p => EdgeWalk.ReadArticleId(package, p));
     Check(walked.Evidence.Count == 2 && decisions[0].Offers[0].Time == "at night" &&
         decisions[1].Offers.Any(o => o.Subject == "island" && o.Object == "harbor"),
@@ -237,7 +294,7 @@ try
     var researchWalk = EdgeWalk.Run("private inquiry", [new("start", "", "private initial evidence")], ["a"],
         _ => new("target", "", "private retrieved evidence"),
         _ => [new("a", "b", subjectTitle, predicate, objectTitle, qualifier)],
-        r => r.Evidence.Count == 1 ? new(r.Offers.Single().Handle, null, []) : new(null, "private answer", [1, 2]),
+        r => r.Evidence.Count == 1 ? new(r.Offers.Single().Handle, null, [], null) : new(null, "private answer", [1, 2], true),
         ordinaryEvents.Add, _ => "target-id", researchTrace: researchEvents.Add);
     var researchText = string.Join("\n", researchEvents);
     Check(researchWalk.Evidence.Count == 2 && researchEvents.Count > 0 &&
@@ -247,7 +304,7 @@ try
         researchText.Contains("w1-1") &&
         researchText.Contains("request", StringComparison.OrdinalIgnoreCase) &&
         researchText.Contains("read", StringComparison.OrdinalIgnoreCase) &&
-        researchText.Contains("finish", StringComparison.OrdinalIgnoreCase) &&
+        researchText.Contains("research stop=finished") && researchText.Contains("sufficient-evidence=true") &&
         !researchText.Contains("private inquiry") && !researchText.Contains("private initial evidence") &&
         !researchText.Contains("private retrieved evidence") && !researchText.Contains("private answer") &&
         ordinaryEvents.SequenceEqual(["edge-walk followed article-id=target-id"]),
@@ -260,7 +317,7 @@ try
             EdgeWalk.Run("q", [new("start", "", "private evidence")], ["a"],
                 _ => throw new Exception("unvalidated request was read"),
                 _ => [new("a", "b", "A", "links", "B")],
-                _ => new(handle, null, []), researchTrace: events.Add);
+                _ => new(handle, null, [], null), researchTrace: events.Add);
         }
         catch (ScryException) { return events; }
         throw new Exception("Untrusted handle was accepted");
@@ -278,7 +335,7 @@ try
         EdgeWalk.Run("q", [new("t", "", "e")], ["a"],
             _ => throw new ScryException("private read error"),
             _ => [new("a", "b", "A", "links", "B")],
-            r => new(r.Offers[0].Handle, null, []), researchTrace: readFailureEvents.Add);
+            r => new(r.Offers[0].Handle, null, [], null), researchTrace: readFailureEvents.Add);
     }
     catch (ScryException) { }
     Check(readFailureEvents.Any(e => e.Contains("request=w1-1")) &&
@@ -317,8 +374,8 @@ try
         {
             twoHopRequests.Add(r);
             return twoHopRequests.Count <= 2
-                ? new(r.Offers.Single().Handle, null, [])
-                : new(null, "Answer.", [1, 2, 3]);
+                ? new(r.Offers.Single().Handle, null, [], null)
+                : new(null, "Answer.", [1, 2, 3], true);
         }, twoHopTrace.Add, p => EdgeWalk.ReadArticleId(package, p));
     Check(twoHop.Evidence.Count == 3 && twoHopRequests.Count == 3 &&
         twoHopRequests[1].Evidence.Count == 2 && twoHopRequests[1].Offers.Single().Subject == "island" &&
@@ -334,7 +391,7 @@ try
     var missingTrace = new List<string>();
     EdgeWalk.Run("q", [new("t", "", "e")], ["Beacon.md"],
         _ => new("t", "", "secret text"), p => EdgeWalk.ReadEdges(missingIdPackage, p),
-        r => r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "answer", [1]),
+        r => r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, [], null) : new(null, "answer", [1], true),
         missingTrace.Add, p => EdgeWalk.ReadArticleId(missingIdPackage, p));
     Check(EdgeWalk.ReadArticleId(missingIdPackage, "Harbor.md") is null &&
         EdgeWalk.ReadArticleId(ambiguousPackage, "Harbor.md") is null &&
@@ -351,7 +408,7 @@ try
         r =>
         {
             dottedRequests.Add(r);
-            return r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "answer", [1]);
+            return r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, [], null) : new(null, "answer", [1], true);
         }, dottedTrace.Add, p => EdgeWalk.ReadArticleId(dottedPackage, p));
     Check(dottedTrace.SequenceEqual(["edge-walk followed article-id=example.harbor"]) &&
         dottedRequests.All(r => !System.Text.Json.JsonSerializer.Serialize(r).Contains("example.harbor")),
@@ -362,7 +419,7 @@ try
             var trace = new List<string>();
             EdgeWalk.Run("q", [new("t", "", "e")], ["a"],
                 _ => new("t", "", "e"), _ => [new("a", "b", "A", "links", "B")],
-                r => r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, []) : new(null, "answer", [1]),
+                r => r.Evidence.Count == 1 ? new(r.Offers[0].Handle, null, [], null) : new(null, "answer", [1], true),
                 trace.Add, _ => id);
             return trace.SequenceEqual(["edge-walk followed article-id=unavailable"]);
         }), "EW-17 unsafe trace IDs fail closed");
@@ -372,21 +429,21 @@ try
         var n = 0;
         EdgeWalk.Run("Beacon", [new("Beacon", "", "Evidence")], ["Beacon.md"],
             _ => new("Harbor", "", "Evidence"), p => EdgeWalk.ReadEdges(package, p),
-            r => ++n == 1 ? new(r.Offers[0].Handle, null, []) : new("w1-1", null, []));
+            r => ++n == 1 ? new(r.Offers[0].Handle, null, [], null) : new("w1-1", null, [], null));
     }
     catch (ScryException) { staleRejected = true; }
     Check(staleRejected, "EW-03 stale handles fail closed");
     var walkRequest = new EdgeWalkRequest("question", [new("Beacon", "", "Evidence")],
         [new("w1-1", "Beacon", "guides_to", "Harbor", "at night")]);
-    var edgeRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer.\",\"evidence_ids\":[1]}"}}]}""" };
+    var edgeRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer.\",\"evidence_ids\":[1],\"sufficient_evidence\":true}"}}]}""" };
     var routerResult = new OpenRouterComposer("key", new HttpClient(edgeRouterHandler)).Decide(walkRequest);
-    Check(routerResult.Entry == "Answer." && edgeRouterHandler.Body.Contains("at night") &&
+    Check(routerResult.Entry == "Answer." && routerResult.SufficientEvidence == true && edgeRouterHandler.Body.Contains("at night") &&
         edgeRouterHandler.Body.Contains("allow_fallbacks") && !edgeRouterHandler.Body.Contains("Beacon.md") &&
         !edgeRouterHandler.Body.Contains("\"profile\""),
         "EW-04 OpenRouter mock uses selected model and projected timed offers");
-    var chatHandler = new ChatGptHandler { Entry = """{"handle":null,"entry":"Answer.","evidence_ids":[1]}""" };
+    var chatHandler = new ChatGptHandler { Entry = """{"handle":null,"entry":"Answer.","evidence_ids":[1],"sufficient_evidence":false}""" };
     var chatResult = new ChatGptComposer("token", "model", new HttpClient(chatHandler)).Decide(walkRequest);
-    Check(chatResult.Entry == "Answer." && chatHandler.Body.Contains("at night") && !chatHandler.Body.Contains("Beacon.md") &&
+    Check(chatResult.Entry == "Answer." && chatResult.SufficientEvidence == false && chatHandler.Body.Contains("at night") && !chatHandler.Body.Contains("Beacon.md") &&
         !chatHandler.Body.Contains("\\\"profile\\\""),
         "EW-05 ChatGPT mock uses projected timed offers");
     edgeRouterHandler.Response = """{"choices":[{"message":{"content":"{\"handle\":\"w1-1\"}"}}]}""";
@@ -394,9 +451,75 @@ try
     try { new OpenRouterComposer("key", new HttpClient(edgeRouterHandler)).Decide(walkRequest); }
     catch (ScryException) { invalidWalk = true; }
     Check(invalidWalk, "EW-06 malformed provider response fails safely");
+    foreach (var provider in new[] { "OpenRouter", "ChatGPT" })
+    {
+        EdgeWalkResponse ProviderDecision(string json)
+        {
+            if (provider == "ChatGPT")
+            {
+                chatHandler.Entry = json;
+                return new ChatGptComposer("token", "model", new HttpClient(chatHandler)).Decide(walkRequest);
+            }
+            edgeRouterHandler.Response = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                choices = new[] { new { message = new { content = json } } }
+            });
+            return new OpenRouterComposer("key", new HttpClient(edgeRouterHandler)).Decide(walkRequest);
+        }
+        var navigation = ProviderDecision("""{"handle":"w1-1","entry":null,"evidence_ids":[],"sufficient_evidence":null}""");
+        var finishedTrue = ProviderDecision("""{"handle":null,"entry":"Answer","evidence_ids":[1],"sufficient_evidence":true}""");
+        var finishedFalse = ProviderDecision("""{"handle":null,"entry":"Answer","evidence_ids":[1],"sufficient_evidence":false}""");
+        Check(navigation.Handle == "w1-1" && navigation.SufficientEvidence is null &&
+            finishedTrue.SufficientEvidence == true && finishedFalse.SufficientEvidence == false,
+            $"EW-26 {provider} accepts navigation null and finished true or false");
+        foreach (var (label, json) in new[]
+        {
+            ("malformed", "{"),
+            ("missing", """{"handle":null,"entry":"Answer","evidence_ids":[1]}"""),
+            ("string", """{"handle":null,"entry":"Answer","evidence_ids":[1],"sufficient_evidence":"true"}"""),
+            ("number", """{"handle":null,"entry":"Answer","evidence_ids":[1],"sufficient_evidence":1}"""),
+            ("finished null", """{"handle":null,"entry":"Answer","evidence_ids":[1],"sufficient_evidence":null}"""),
+            ("navigation true", """{"handle":"w1-1","entry":null,"evidence_ids":[],"sufficient_evidence":true}"""),
+            ("navigation false", """{"handle":"w1-1","entry":null,"evidence_ids":[],"sufficient_evidence":false}""")
+        })
+        {
+            var rejected = false;
+            try { ProviderDecision(json); }
+            catch (ScryException) { rejected = true; }
+            Check(rejected, $"EW-27 {provider} rejects {label} sufficiency response");
+        }
+    }
+    foreach (var sufficient in new[] { true, false })
+    {
+        var events = new List<string>();
+        var result = EdgeWalk.Run("q", [new("t", "", "e")], ["a"],
+            _ => throw new Exception("unexpected read"), _ => [],
+            _ => new(null, "answer", [1], sufficient), researchTrace: events.Add);
+        Check(result.SufficientEvidence == sufficient &&
+            events.Any(e => e.StartsWith("research stop=finished") &&
+                e.Contains($"sufficient-evidence={sufficient.ToString().ToLowerInvariant()}")),
+            $"EW-28 finished {sufficient.ToString().ToLowerInvariant()} propagates to result and trace");
+    }
+    foreach (var response in new EdgeWalkResponse[]
+    {
+        new(null, "answer", [1], null),
+        new("w1-1", null, [], true),
+        new("w1-1", null, [], false)
+    })
+    {
+        var rejected = false;
+        try
+        {
+            EdgeWalk.Run("q", [new("t", "", "e")], ["a"],
+                _ => throw new Exception("invalid response was read"),
+                _ => [new("a", "b", "A", "links", "B")], _ => response);
+        }
+        catch (ScryException) { rejected = true; }
+        Check(rejected, $"EW-29 walk rejects invalid sufficiency combination {response.Handle ?? "finished"} {response.SufficientEvidence}");
+    }
     var invalidEvidence = false;
     try { EdgeWalk.Run("q", [new("t", "", "e")], ["a"], _ => throw new Exception(),
-        _ => [], _ => new(null, "answer", [2])); }
+        _ => [], _ => new(null, "answer", [2], true)); }
     catch (ScryException) { invalidEvidence = true; }
     var overLimit = false;
     try { EdgeWalk.Run(new string('x', EdgeWalk.MaxInquiry + 1), [], [], _ => throw new Exception(),
@@ -582,8 +705,8 @@ shell.Execute("nonsense");
 Check(output.ToString().Contains("Could not determine"), "indeterminate input returns control");
 output.GetStringBuilder().Clear();
 shell.Execute("speculate");
-Check(output.ToString().Contains("Uncorroborated speculation:") && speculationStub.History.Single().Query == "what is a lipend",
-    "speculation uses recent inquiry and is labeled");
+Check(!output.ToString().Contains("Uncorroborated speculation:") && speculationStub.History.Single().Query == "what is a lipend",
+    "speculation uses recent inquiry without a heading");
 shell.Execute("speculate \"why?\"");
 Check(speculationStub.Query == "why?" && speculationStub.History.Count == 2 &&
     speculationStub.History[1].Kind == "speculate", "directed speculation receives prior speculation");
@@ -834,16 +957,23 @@ Check(speculativeSearch.Inquiry == "why lamps?" && speculativeComposer.Evidence.
 speculativeWorkflow.Speculate("consider this", recentHistory, [new("Past", "Section", "Earlier text")], false);
 Check(speculativeSearch.Inquiry == "why lamps?" && speculativeComposer.Evidence.Single().Text == "Earlier text",
     "past evidence can be supplied without a new search");
+var duplicateEvidence = new CompositionEvidence("Past", "Section", "Earlier text");
+speculativeWorkflow.Speculate("consider this", recentHistory, [duplicateEvidence, duplicateEvidence, new("Past", "Different", "Earlier text")], false);
+Check(speculativeComposer.Evidence.Count == 2, "speculation deduplicates identical past evidence");
 var optionStub = new RecordingSpeculation();
 var optionOutput = new StringWriter();
 var optionShell = new Shell(optionOutput, parser, new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), new RecordingComposer(), new EmptyGraph()), optionStub);
 optionShell.Execute("scry lipend");
-optionShell.Execute("speculate \"why lamps?\" --past-searches --new-search");
+optionShell.Execute("speculate \"why lamps?\" --new-search");
 Check(optionStub.Query == "why lamps?" && optionStub.NewSearch && optionStub.PastEvidence.Count == 2,
     "speculation options pass prior scry evidence and request new search");
 optionShell.Execute("speculate further");
-Check(optionStub.Query == "further" && !optionStub.NewSearch && optionStub.PastEvidence.Count == 0,
-    "speculation defaults to history without search evidence");
+Check(optionStub.Query == "further" && !optionStub.NewSearch && optionStub.PastEvidence.Count == 2,
+    "speculation defaults to recent scry evidence without new search");
+optionOutput.GetStringBuilder().Clear();
+optionShell.Execute("speculate --past-searches");
+Check(optionOutput.ToString().Contains("Usage: speculate") && optionStub.Query == "further",
+    "retired past-searches option is rejected");
 optionShell.Execute("speculate --new-search");
 Check(optionOutput.ToString().Contains("--new-search requires"), "new search requires a query");
 optionShell.Execute("speculate --unknown");
@@ -853,14 +983,24 @@ optionShell.Execute("speculate \"why lamps?\" --start-label \"It's possible that
 Check(optionStub.StartLabel == "It's possible that" && optionStub.NewSearch &&
     optionOutput.ToString().Contains("It's possible that Perhaps a connection exists.") &&
     !optionOutput.ToString().Contains("Uncorroborated speculation:"),
-    "custom speculation opening replaces label and shares the response line");
+    "custom speculation opening shares the response line");
 optionShell.Execute("speculate --start-label");
 Check(optionOutput.ToString().Contains("Usage: speculate"), "missing speculation opening rejected");
 var inferredStub = new RecordingSpeculation();
-var inferredShell = new Shell(new StringWriter(), new SpeculationParser(), lookup, inferredStub);
+var inferredShell = new Shell(new StringWriter(), new SpeculationParser(),
+    new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), new RecordingComposer(), new EmptyGraph()), inferredStub);
+inferredShell.Execute("scry lipend");
 inferredShell.Execute("Why are the gith militaristic?");
-Check(inferredStub.Query == "Why are the gith militaristic?" && !inferredStub.NewSearch,
-    "inferred speculation preserves original question");
+Check(inferredStub.Query == "Why are the gith militaristic?" && !inferredStub.NewSearch && inferredStub.PastEvidence.Count == 2,
+    "inferred speculation preserves original question and receives past evidence");
+var windowSpeculation = new RecordingSpeculation();
+var windowShell = new Shell(new StringWriter(), null, new WindowEvidenceLookup(), windowSpeculation);
+for (var i = 1; i <= 9; i++) windowShell.Execute($"scry topic{i}");
+windowShell.Execute("speculate");
+Check(windowSpeculation.History.Count == 8 && windowSpeculation.PastEvidence.Count == 8 &&
+    windowSpeculation.PastEvidence.All(e => e.Text != "evidence topic1") &&
+    windowSpeculation.PastEvidence.Any(e => e.Text == "evidence topic9"),
+    "speculation receives evidence only from the last eight exchanges");
 var secretSection = new KnowledgeSection("PRIVATE_RECORD_ID", "Public title", "Public heading", "Permitted evidence text.",
     "PRIVATE_SOURCE_PATH", ["PRIVATE_ALIAS"], ["PRIVATE_LINK"], "PRIVATE_FRONTMATTER");
 var evidenceBoundaryComposer = new RecordingComposer();
@@ -899,8 +1039,8 @@ foreach (var mode in new[] { "edge-walk", "speculate" })
     var evidence = new[] { new CompositionEvidence("Title", "Heading", "DATA_MARKER") };
     if (mode == "edge-walk")
     {
-        routerMock.Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer\",\"evidence_ids\":[1]}"}}]}""";
-        chatMock.Entry = """{"handle":null,"entry":"Answer","evidence_ids":[1]}""";
+        routerMock.Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer\",\"evidence_ids\":[1],\"sufficient_evidence\":true}"}}]}""";
+        chatMock.Entry = """{"handle":null,"entry":"Answer","evidence_ids":[1],"sufficient_evidence":true}""";
         var request = new EdgeWalkRequest("INQUIRY_MARKER", evidence, [new("h1", "A", "relates_to", "B", null)]);
         if (provider == "OpenRouter") router.Decide(request); else chat.Decide(request);
     }
@@ -926,7 +1066,12 @@ foreach (var mode in new[] { "edge-walk", "speculate" })
         (mode != "speculate" || !instructions.Contains(PromptFiles.Read("scry-factual.md"))) &&
         !instructions.Contains("INQUIRY_MARKER") && !instructions.Contains("DATA_MARKER") &&
         input.Contains("INQUIRY_MARKER") && input.Contains("DATA_MARKER") &&
-        schema.GetProperty("properties").TryGetProperty("handle", out _) == (mode == "edge-walk"),
+        schema.GetProperty("properties").TryGetProperty("handle", out _) == (mode == "edge-walk") &&
+        schema.GetProperty("properties").TryGetProperty("sufficient_evidence", out _) == (mode == "edge-walk") &&
+        (mode != "edge-walk" ||
+            (schema.GetProperty("required").EnumerateArray().Any(x => x.GetString() == "sufficient_evidence") &&
+             schema.GetProperty("properties").GetProperty("sufficient_evidence").GetProperty("type")
+                 .EnumerateArray().Select(x => x.GetString()).Order().SequenceEqual(new[] { "boolean", "null" }))),
         $"PROMPT-01 {provider} {mode} request assembles contract and task");
 }
 openRouterComposer.Speculate("why lamps?", recentHistory, [directEvidence], "Perhaps");
@@ -963,7 +1108,7 @@ try { openRouterComposer.Speculate("lipend", [], [directEvidence]); }
 catch (ScryException) { }
 finally { Console.SetError(oldError); }
 Check(defaultDiagnostics.ToString().Length == 0, "provider response is not logged by default");
-var evidenceHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer\",\"evidence_ids\":[1]}"}}]}""" };
+var evidenceHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handle\":null,\"entry\":\"Answer\",\"evidence_ids\":[1],\"sufficient_evidence\":true}"}}]}""" };
 new OpenRouterComposer("test-key", new HttpClient(evidenceHandler)).Decide(new("public inquiry",
     [new CompositionEvidence(secretSection.Title, secretSection.Heading, secretSection.Text)], []));
 using (var requestJson = System.Text.Json.JsonDocument.Parse(evidenceHandler.Body))
@@ -1766,6 +1911,8 @@ sealed class SelectingWalkComposer : IEntryComposer, IEdgeWalkComposer, IStartSe
     public EdgeWalkRequest? FirstWalk { get; private set; }
     public bool Empty { get; set; }
     public bool Invalid { get; set; }
+    public bool Sufficient { get; set; } = true;
+    public string Reply { get; set; } = "A short answer.";
     public string? SelectedHandle { get; set; }
     public IReadOnlyList<string> Select(StartSelectionRequest request)
     {
@@ -1777,7 +1924,7 @@ sealed class SelectingWalkComposer : IEntryComposer, IEdgeWalkComposer, IStartSe
     {
         WalkCalls++;
         FirstWalk = request;
-        return new(null, "A short answer.", [1]);
+        return new(null, Reply, [1], Sufficient);
     }
 }
 
@@ -1789,8 +1936,8 @@ sealed class ScriptedResearchComposer : IEntryComposer, IEdgeWalkComposer, IStar
     {
         Calls++;
         return Calls == 1 && request.Offers.Count > 0
-            ? new(request.Offers[0].Handle, null, [])
-            : new(null, "A concise answer.", [1]);
+            ? new(request.Offers[0].Handle, null, [], null)
+            : new(null, "A concise answer.", [1], true);
     }
 }
 
@@ -1801,6 +1948,23 @@ sealed class RecordingLookup : ILookup
     {
         Task = inquiry;
         return "[Test lookup]";
+    }
+}
+
+sealed class CountingScryParser : IIntentParser
+{
+    public int Calls { get; private set; }
+    public CommandRequest? Parse(string input) { Calls++; return new("scry", "Beacon"); }
+}
+
+sealed class WindowEvidenceLookup : IEvidenceLookup
+{
+    public string Lookup(string inquiry) => "entry";
+    public string Lookup(string inquiry, Action<string> trace,
+        Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
+    {
+        captureEvidence([new("title", "heading", $"evidence {inquiry}")]);
+        return "entry";
     }
 }
 
@@ -1816,6 +1980,7 @@ sealed class RecordingKnowledgeSearch(KnowledgeSection section) : IKnowledgeSear
 
 sealed class RecordingSpeculation : ISpeculation
 {
+    public int Calls { get; private set; }
     public string? Query { get; private set; }
     public IReadOnlyList<SessionExchange> History { get; private set; } = [];
     public IReadOnlyList<CompositionEvidence> PastEvidence { get; private set; } = [];
@@ -1823,6 +1988,7 @@ sealed class RecordingSpeculation : ISpeculation
     public string? StartLabel { get; private set; }
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
     {
+        Calls++;
         Query = query;
         History = history;
         PastEvidence = pastEvidence;
@@ -1830,6 +1996,13 @@ sealed class RecordingSpeculation : ISpeculation
         StartLabel = startLabel;
         return "Perhaps a connection exists.";
     }
+}
+
+sealed class FailingSpeculation : ISpeculation
+{
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null) =>
+        throw new ScryException("Speculation unavailable.");
 }
 
 sealed class SpeculationParser : IIntentParser
@@ -1891,7 +2064,7 @@ sealed class RecordingComposer : IEntryComposer
         Calls++;
         Inquiry = request.Inquiry;
         Evidence = request.Evidence;
-        return new(null, Reply, [1]);
+        return new(null, Reply, [1], true);
     }
     public string? Inquiry { get; private set; }
     public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];

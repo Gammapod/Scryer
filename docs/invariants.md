@@ -59,25 +59,31 @@ reinterpreted`; `START-11 explicit scry rejects retired option --deep`;
 explicit, literal and inferred checks under START-01.
 Missing-inquiry handling has **no dedicated test**.
 
-### CMD-04 — Speculation is labeled and uses recent exchanges
-The experimental command defaults to the `Uncorroborated speculation:` label,
-or uses the user's `--start-label` inline opening, and sends up to eight
-recent scry/speculation exchanges to the selected composer. Both search flags
-are off by default. `--past-searches` includes projected scry evidence from
-those exchanges; `--new-search` requires a question and adds up to three
+### CMD-04 — Speculation uses recent exchanges and evidence
+The experimental command has no default heading; it uses the user's optional
+`--start-label` inline opening, and sends up to eight
+recent scry/speculation exchanges and deduplicated projected scry evidence from
+those exchanges to the selected composer by default. `--past-searches` is
+retired and rejected; `--new-search` requires a question and adds up to three
 projected results. An undirected request requires a previous exchange.
-Factual composition does not receive history. Prompt instructions distinguish
-previous hypotheses from fact; semantic compliance is not guaranteed.
+Factual composition does not receive history. The current speculation prompt
+requests hypothetical inferences but does not explicitly instruct the model
+not to treat prior hypotheses as fact; semantic compliance is not guaranteed.
+Heading-free presentation deliberately differs from the draft F-09/F-14
+requirement for visibly labeled speculation.
 
-**Tests:** `speculation uses recent inquiry and is labeled`; `directed
+**Tests:** `speculation uses recent inquiry without a heading`; `directed
 speculation receives prior speculation`; `speculation requires active inquiry`;
 `speculation without question uses history without searching`; `directed
 speculation searches and projects evidence`; `past evidence can be supplied
 without a new search`; `speculation options pass prior scry evidence and request
-new search`; `speculation defaults to history without search evidence`; `new
+new search`; `speculation defaults to recent scry evidence without new search`;
+`speculation deduplicates identical past evidence`; `retired past-searches
+option is rejected`; `speculation receives evidence only from the last eight
+exchanges`; `new
 search requires a query`; `unknown speculation options are rejected`; `inferred
-speculation preserves original question`; `custom speculation opening replaces
-label and shares the response line`; `missing speculation opening rejected`;
+speculation preserves original question and receives past evidence`; `custom
+speculation opening shares the response line`; `missing speculation opening rejected`;
 `OpenRouter speculation sends
 history and question`; `ChatGPT speculation request includes session history`.
 Live speculation quality and history isolation in a full mixed session are
@@ -110,8 +116,13 @@ Scry uses a shared contract, factual instructions and the edge-walk protocol.
 OpenRouter and ChatGPT prepend `contract.md` to scry and speculation
 text-composition requests. Scry receives the evidence-only grounding instruction;
 edge offers are navigation clues, not evidence. Speculation receives the
-entry/evidence-ID output instruction; scry uses the handle-or-entry protocol. Speculation
-asks for hypothetical inferences without treating history as established fact.
+entry/evidence-ID output instruction, including a request not to place numeric
+evidence IDs in the entry; scry uses the handle-or-entry protocol. This is not
+an enforced output guarantee. Speculation asks for hypothetical inferences but
+does not explicitly instruct the model not to treat prior hypotheses as fact,
+invent factual premises, or imply an unsupported in-world attribution; nor
+does it explicitly instruct it to acknowledge insufficient context or continue
+a supplied opening. Semantic compliance is not guaranteed.
 Inquiry, evidence, history, opening and offers are untrusted data. These are
 prompt instructions, not enforced semantic guarantees. Intent parsers are
 separate structured command requests, not text composition.
@@ -214,6 +225,45 @@ within hop limit`; `EW-15 missing or ambiguous authored ID is unavailable`;
 another decision`; `EW-25 unterminated endpoint frontmatter stops before another
 decision`.
 These checks do not cover every limit or error path.
+
+### EVAL-01 — Model-reported evidence sufficiency
+The final edge-walk response must include `sufficient_evidence` as a boolean.
+Intermediate handle requests use null for that required field. The runtime
+rejects missing, incorrectly typed or incompatible values; the selected
+provider's assessment is reported in the opt-in research trace before entry
+validation and is not stored in session history. After successful entry
+validation, `false` deterministically dispatches the normal no-argument
+`speculate` command, after the scry entry and evidence are recorded. `true`,
+rejection, failure, no match and no selected starts do not trigger the
+transition. Automatic speculation uses the usual history/evidence and performs
+no new search; failure returns control with the accepted scry preserved.
+The boolean does not establish actual grounding.
+
+**Tests:** `EW-26 OpenRouter accepts navigation null and finished true or false`;
+`EW-26 ChatGPT accepts navigation null and finished true or false`;
+`EW-27 OpenRouter rejects missing sufficiency response`;
+`EW-27 ChatGPT rejects missing sufficiency response`;
+`EW-27 OpenRouter rejects string sufficiency response`;
+`EW-27 ChatGPT rejects string sufficiency response`;
+`EW-27 OpenRouter rejects finished null sufficiency response`;
+`EW-27 ChatGPT rejects finished null sufficiency response`;
+`EW-27 OpenRouter rejects navigation true sufficiency response`;
+`EW-27 ChatGPT rejects navigation true sufficiency response`;
+`EW-28 finished true propagates to result and trace`;
+`EW-28 finished false propagates to result and trace`;
+`EW-21 no-match trace makes no provider decision`;
+`START-05 no selected starts or no candidates skips edge walk`;
+`AUTO-SPEC-01 insufficient validated scry dispatches normal speculation with evidence`;
+`AUTO-SPEC-02 sufficient scry skips automatic speculation`;
+`AUTO-SPEC-03 rejected scry does not trigger speculation`;
+`AUTO-SPEC-04 no match or no selected evidence skips speculation`;
+`AUTO-SPEC-05 literal scry uses normal speculation without fresh search`;
+`AUTO-SPEC-06 inferred scry dispatches once without reparsing`;
+`AUTO-SPEC-07 speculation failure preserves scry and returns control`;
+`AUTO-SPEC-08 failed selection does not trigger speculation`;
+`AUTO-SPEC-09 provider failure does not trigger speculation`.
+These validate protocol behavior with mocks and do not establish model judgment
+quality.
 
 ### EW-18 — Offline scripted research trace
 The development trace runs the production `EdgeWalk.Run` against the exact top

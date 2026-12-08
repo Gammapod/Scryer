@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `80bbc09` — allowing the LLM to choose its starting evidences.
+**Latest commit:** `2d2a739` — removed deep vs shallow scry; LLM-directed research.
 
 ## Now
 
@@ -31,6 +31,10 @@ states are not a claim of implemented transitions.
 - Evaluate search and response behavior separately: use representative inquiries
   and observable traces, and distinguish no result, weak results and provider
   failure. Do not treat mock checks as proof of relevance or grounding.
+- A validated finished scry with `sufficient_evidence=false` now dispatches
+  ordinary speculation after recording the scry and evidence. The model's
+  judgment is also shown in opt-in diagnostics; it is not verified grounding.
+  Evaluate this transition and speculation quality separately with consent.
 - **Prioritize starting search.** Standard scry now uses provider selection from
   up to 20 candidate titles/headings before bounded research. Four user-run
   paired cases of the earlier opt-in selector were promising, but selection
@@ -77,11 +81,16 @@ states are not a claim of implemented transitions.
 - **Retrieval arguments:** compare deterministic and model-assisted search-term
   selection while preserving the original inquiry for composition. Evaluate
   subject-only versus aspect-aware searches before wiring either in.
-- **Session and speculation:** evaluate the experimental labeled speculation
-  with and without direction on live sessions; compare past scry output against
-  the optional past-evidence, new-search and custom-opening options. Explore
-  random opening phrases and
-  automatic speculation later. Strengthen provenance-aware history and tests
+- **Session and speculation:** evaluate the experimental speculation command
+  with and without direction on live sessions; prior scry evidence now goes by
+  default, while new search and custom opening remain optional. Review context
+  size and evidence eligibility before broader use. The current speculation prompt
+  does not explicitly separate prior hypotheses from fact or prohibit invented
+  premises and unsupported attribution; it also lacks explicit insufficient-context
+  and custom-opening instructions. Evaluate and resolve these gaps with the user.
+  Automatic speculation now runs after a validated
+  insufficient-evidence scry; evaluate its frequency and quality. Explore
+  random opening phrases later. Strengthen provenance-aware history and tests
   preventing hypotheses from becoming canon.
 - **Inquiry and navigation:** subject/aspect resolution, false premises,
   ambiguity, related-topic menus and back navigation. Allow for bounded
