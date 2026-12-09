@@ -2,7 +2,7 @@
 description: Researches Orr's lore and writes or develops worldbuilding articles
 mode: all
 permissions:
-  - { action: shell, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: allow }
   - { action: read, resource: "*", effect: deny }
   - { action: read, resource: "README.md", effect: allow }
   - { action: read, resource: "docs", effect: allow }

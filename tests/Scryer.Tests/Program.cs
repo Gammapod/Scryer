@@ -49,6 +49,47 @@ try { new ChatGptComposer("token", "model", new HttpClient(startChatHandler)).Se
 catch (ScryException) { malformedSelection = true; }
 Check(malformedSelection, "START-07 malformed provider selection fails closed");
 
+var optionSection = new KnowledgeSection("id", "Beacon", "Overview", "A coastal beacon.", "Beacon.md", ["Lantern"], []);
+var optionComposer = new ExperimentalComposer();
+var optionLookup = new ScryLookup(new SensitiveKnowledgeSearch(optionSection), optionComposer, new EmptyGraph());
+var oneCall = optionLookup.LookupOutcome("Lantern", new ScryOptions(true, false), _ => { });
+Check(oneCall.Accepted && optionComposer.SingleCalls == 1 && optionComposer.SelectCalls == 0 &&
+    optionComposer.Evidence.Single().Aliases is null, "OPTIONS one-call bypasses selection and hides aliases by default");
+var withAlias = optionLookup.LookupOutcome("Lantern", new ScryOptions(true, true), _ => { });
+Check(withAlias.Accepted && optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]),
+    "OPTIONS one-call supplies authored aliases when requested");
+optionLookup.LookupOutcome("Lantern", new ScryOptions(false, true), _ => { });
+Check(optionComposer.SelectCalls == 1 && optionComposer.WalkEvidence.Single().Aliases!.SequenceEqual(["Lantern"]),
+    "OPTIONS alias works independently with iterative research");
+var scryOptionOutput = new StringWriter();
+var scryOptionShell = new Shell(scryOptionOutput, null, optionLookup);
+scryOptionShell.Execute("scry --one-call --alias Lantern");
+Check(optionComposer.SingleCalls == 3 && optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]),
+    "OPTIONS shell forwards combined flags");
+var beforeInvalid = optionComposer.SingleCalls;
+scryOptionShell.Execute("scry --one-call --one-call Lantern");
+scryOptionShell.Execute("scry --alias");
+Check(optionComposer.SingleCalls == beforeInvalid && scryOptionOutput.ToString().Contains("Unknown option") &&
+    scryOptionOutput.ToString().Contains("An inquiry is required"), "OPTIONS duplicate and empty options do not invoke provider");
+var singleChatHandler = new ChatGptHandler { Entry = """{"entry":"Answer.","evidence_ids":[1],"sufficient_evidence":true}""" };
+var singleChat = new ChatGptComposer("token", "model", new HttpClient(singleChatHandler));
+singleChat.ComposeScry("question", [new("Title", "Heading", "Source.", ["Alias"])]);
+Check(singleChatHandler.Body.Contains("single_scry") && singleChatHandler.Body.Contains("Alias") &&
+    !singleChatHandler.Body.Contains("\\\"handle\\\""), "OPTIONS ChatGPT one-call request contains aliases and no handle schema");
+var singleRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"entry\":\"Answer.\",\"evidence_ids\":[1],\"sufficient_evidence\":true}"}}]}""" };
+new OpenRouterComposer("key", new HttpClient(singleRouterHandler)).ComposeScry("question", [new("Title", "Heading", "Source.")]);
+Check(singleRouterHandler.Body.Contains("single_scry") && !singleRouterHandler.Body.Contains("aliases"),
+    "OPTIONS OpenRouter one-call omits aliases by default");
+var hopComposer = new AliasHopComposer();
+var hopLookup = new ScryLookup(new SensitiveKnowledgeSearch(optionSection), hopComposer, new AliasHopGraph());
+hopLookup.LookupOutcome("Lantern", new ScryOptions(false, true), _ => { });
+Check(hopComposer.LastEvidence.Count == 2 && hopComposer.LastEvidence[1].Aliases!.SequenceEqual(["Harbor Alias"]),
+    "OPTIONS iterative aliases include followed article metadata");
+var invalidSingle = false;
+try { SingleScryProtocol.Parse("""{"entry":"ok","evidence_ids":[2],"sufficient_evidence":true}""", 1); }
+catch (System.Text.Json.JsonException) { invalidSingle = true; }
+Check(invalidSingle, "OPTIONS one-call rejects unavailable evidence IDs");
+
 var navVault = OfflineNavigation.SyntheticVault();
 var nav = OfflineNavigation.Run(navVault, "Beacon.md", r =>
     r.Offers.FirstOrDefault(o => o.OtherId == (r.Evidence.Count == 1 ? "harbor" : "island"))?.Handle);
@@ -1513,7 +1554,7 @@ var secretSection = new KnowledgeSection("PRIVATE_RECORD_ID", "Public title", "P
 var evidenceBoundaryComposer = new RecordingComposer();
 new ScryLookup(new SensitiveKnowledgeSearch(secretSection), evidenceBoundaryComposer, new EmptyGraph()).Lookup("public inquiry");
 Check(evidenceBoundaryComposer.Evidence.SequenceEqual([new CompositionEvidence("Public title", "Public heading", "Permitted evidence text.")]) &&
-    typeof(CompositionEvidence).GetProperties().Select(p => p.Name).Order().SequenceEqual(new[] { "Heading", "Text", "Title" }),
+    evidenceBoundaryComposer.Evidence.All(e => e.Aliases is null),
     "EVID-01 composer receives only projected evidence fields");
 composer.Reply = composer.Evidence[0].Text;
 answer = realLookup.Lookup("what is a lipend");
@@ -2414,6 +2455,38 @@ sealed class ScriptedStartSelector(Func<StartSelectionRequest, IReadOnlyList<str
     {
         Request = request;
         return decide(request);
+    }
+}
+
+sealed class ExperimentalComposer : IEntryComposer, ISingleScryComposer
+{
+    public int SingleCalls { get; private set; }
+    public int SelectCalls { get; private set; }
+    public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
+    public IReadOnlyList<CompositionEvidence> WalkEvidence { get; private set; } = [];
+    public IReadOnlyList<string> Select(StartSelectionRequest request) { SelectCalls++; return [request.Candidates[0].Handle]; }
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) { WalkEvidence = request.Evidence; return new(null, "A short answer.", [1], true); }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    { SingleCalls++; Evidence = evidence; return new("A short answer.", [1], true); }
+}
+
+sealed class AliasHopGraph : IEdgeWalkGraph
+{
+    public CompositionEvidence GetArticle(string path) => new("Harbor", "(full article)", "Harbor evidence.");
+    public string[] GetAliases(string path) => ["Harbor Alias"];
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) =>
+        [new("Beacon.md", "Harbor.md", "Beacon", "near", "Harbor")];
+}
+
+sealed class AliasHopComposer : IEntryComposer
+{
+    private int calls;
+    public IReadOnlyList<CompositionEvidence> LastEvidence { get; private set; } = [];
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => [request.Candidates[0].Handle];
+    public EdgeWalkResponse Decide(EdgeWalkRequest request)
+    {
+        LastEvidence = request.Evidence;
+        return ++calls == 1 ? new(request.Offers[0].Handle, null, [], null) : new(null, "A short answer.", [1], true);
     }
 }
 

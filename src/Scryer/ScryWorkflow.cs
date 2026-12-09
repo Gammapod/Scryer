@@ -17,7 +17,7 @@ public static class ScryWorkflow
     public static string Execute(IKnowledgeSearch searchKnowledge, IEntryComposer composer, IEdgeWalkGraph graph,
         string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>>? captureEvidence = null,
         Action<string>? researchTrace = null, Action<bool?>? captureAssessment = null, Action? captureNoMatch = null,
-        Action<IReadOnlyList<LocalEvidence>>? captureLocal = null, Action<bool>? captureAccepted = null)
+        Action<IReadOnlyList<LocalEvidence>>? captureLocal = null, Action<bool>? captureAccepted = null, bool includeAliases = false)
     {
         var state = ScryState.Search;
         ScrySearchResult? search = null;
@@ -59,7 +59,8 @@ public static class ScryWorkflow
                         }
                         selectedHits = selected;
                         selectedPaths = selected.Select(hit => hit.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
-                        evidence = selected.Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text)).ToArray();
+                        evidence = selected.Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text,
+                            includeAliases ? hit.Section.Aliases : null)).ToArray();
                         local.AddRange(selected.Zip(evidence, (hit, item) => new LocalEvidence(item, hit.Section.Path)));
                         state = ScryState.Compose;
                     }
@@ -67,7 +68,10 @@ public static class ScryWorkflow
                 case ScryState.Compose:
                     trace($"state=compose prompt=scry-edge-walk evidence={evidence.Length}");
                     {
-                        var result = EdgeWalk.Run(inquiry, evidence, selectedPaths, graph.GetArticle, graph.GetEdges, composer.Decide, trace, graph.GetArticleId, researchTrace,
+                        var result = EdgeWalk.Run(inquiry, evidence, selectedPaths, path => {
+                            var article = graph.GetArticle(path);
+                            return includeAliases ? article with { Aliases = graph.GetAliases(path) } : article;
+                        }, graph.GetEdges, composer.Decide, trace, graph.GetArticleId, researchTrace,
                             (item, path) => local.Add(new(item, path)));
                         evidence = result.Evidence.ToArray();
                         answer = result.Entry.Trim();

@@ -56,7 +56,7 @@ public static class EdgeWalk
                         choices.Add((new($"w{call}-{choices.Count + 1}", link.SubjectTitle, link.Predicate, link.ObjectTitle, link.Time), target));
                     }
             if (evidence.Any(e => e.Text.Length > ScryWorkflow.ArticleCharacterLimit) ||
-                inquiry.Length + evidence.Sum(e => (long)e.Title.Length + e.Heading.Length + e.Text.Length) +
+                inquiry.Length + evidence.Sum(e => (long)e.Title.Length + e.Heading.Length + e.Text.Length + (e.Aliases?.Sum(a => (long)a.Length) ?? 0)) +
                 choices.Sum(c => (long)c.Offer.Handle.Length + c.Offer.Subject.Length + c.Offer.Predicate.Length + c.Offer.Object.Length + (c.Offer.Time?.Length ?? 0)) > MaxContext)
                 throw new ScryException("Edge walk evidence or context exceeds the limit.");
             researchTrace?.Invoke($"research decision={call}/{MaxCalls} hops={call - 1}/{MaxHops} evidence={evidence.Count} offers={choices.Count}");

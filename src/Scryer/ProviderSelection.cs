@@ -34,9 +34,12 @@ public sealed class ProviderSelectionStore(string directory)
     }
 }
 
-public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector
+public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer
 {
     public IEntryComposer? Current { get; set; }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
+        (Current as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider."))
+        .ComposeScry(inquiry, evidence);
 
     public IReadOnlyList<string> Select(StartSelectionRequest request) =>
         (Current as IStartSelector ?? throw new ScryException("Start selection is unavailable for the selected provider."))

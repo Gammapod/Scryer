@@ -55,7 +55,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | Command | Implemented behavior |
 | --- | --- |
 | `help` | Print available commands. No model call. |
-| `scry <inquiry>` | Search the package, let the selected model choose starting sections, and perform bounded relationship research before composing. |
+| `scry [--one-call] [--alias] <inquiry>` | Search and answer; optional experimental flags independently choose one-call synthesis and include article aliases. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
 | `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
@@ -143,7 +143,7 @@ instructions, not by a model-enforced security boundary.
 
 ## Current scry workflow
 
-Each scry uses the selected OpenRouter or ChatGPT composer and a v5 package.
+By default, each scry uses the selected OpenRouter or ChatGPT composer and a v5 package.
 It offers relationships for all selected articles.
 The model can finish or request another endpoint; newly read articles also
 contribute offers. It makes at most three decisions and two hops, never revisits
@@ -216,11 +216,35 @@ skips the walk; no search candidates skip selection. Invalid handles, oversized
 candidate labels or provider failure return an error rather than falling back.
 Each candidate title and heading is limited to 256 UTF-16 characters and the
 inquiry to 2,000. This adds one provider call before the up-to-three
-edge-walk decisions. There are no shallow/deep profiles or scry options.
+edge-walk decisions. There are no shallow/deep profiles.
 With `--dev-research-trace`, candidate labels and validated selections are also
 shown on standard error. Even the selection call transmits setting metadata;
 there is no eligibility filter, and live provider compatibility and selection
 quality are not established.
+
+### Experimental scry options
+
+`scry --one-call <inquiry>` skips the model's starting-selection call and
+relationship walk. It sends the top three ranked sections directly to a dedicated
+synthesis request, with a structured answer, evidence IDs and sufficiency
+assessment. It retains the ordinary entry validation and session handling. This
+is one synthesis call, not a guarantee of one network request: provider model
+catalog or credential operations and the usual automatic color behavior can
+add requests. No-match scrys make no synthesis call. This mode can miss useful
+sections outside the top three.
+
+`scry --alias <inquiry>` independently includes parsed authored aliases for
+the selected sections and, in iterative mode, any subsequently read articles.
+Aliases are sent as naming metadata associated with the article's evidence ID;
+the prompt treats them as canonical names, subject to prose taking precedence
+and shared aliases remaining ambiguous. The selector itself still receives only
+titles and headings. Alias metadata does not establish the uniqueness of a name,
+and prompts and evidence IDs do not guarantee correct use or grounding.
+
+Use both together with `scry --one-call --alias <inquiry>`. These options apply
+only to the explicit command, are not remembered for future scrys, and do not
+change search ranking. They transmit additional metadata when `--alias` is used;
+neither mode implements a disclosure or access filter.
 
 Offers contain only a request-local handle, subject title, predicate, object
 title, and optional authored time. Time is a deliberate safety-motivated addition

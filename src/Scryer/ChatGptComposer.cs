@@ -5,8 +5,34 @@ using System.Text.Json;
 namespace Scryer;
 
 // Used by the explicitly selected saved-login composer.
-public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector
+public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer
 {
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
+        ComposeScryAsync(inquiry, evidence).GetAwaiter().GetResult();
+
+    private async Task<SingleScryResponse> ComposeScryAsync(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken)) throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
+        try
+        {
+            var input = JsonSerializer.Serialize(new { inquiry, evidence = evidence.Select(SingleScryProtocol.Project) });
+            var body = new { model, instructions = SingleScryProtocol.Instructions(evidence),
+                input = new[] { new { role = "user", content = input } }, store = false, stream = true,
+                text = new { format = new { type = "json_schema", name = "single_scry", strict = true, schema = SingleScryProtocol.Schema } } };
+            using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));
+            using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return SingleScryProtocol.Parse(await ChatGptResponseStream.ReadAsync(reader, deadline.Token), evidence.Count);
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException or KeyNotFoundException or FormatException)
+        { throw new ScryException("ChatGPT one-call scry unavailable or returned an invalid response."); }
+    }
     public IReadOnlyList<string> Select(StartSelectionRequest request) => SelectAsync(request).GetAwaiter().GetResult();
 
     private async Task<IReadOnlyList<string>> SelectAsync(StartSelectionRequest request)
@@ -48,12 +74,12 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         var input = JsonSerializer.Serialize(new
         {
             inquiry = request.Inquiry,
-            evidence = request.Evidence.Select((e, i) => new { id = i + 1, title = e.Title, heading = e.Heading, text = e.Text }),
+            evidence = request.Evidence.Select(SingleScryProtocol.Project),
             offers = request.Offers.Select(o => new { handle = o.Handle, subject = o.Subject, predicate = o.Predicate, @object = o.Object, time = o.Time })
         });
         return JsonSerializer.Serialize(new
         {
-            model, instructions = PromptFiles.Instructions("scry-edge-walk"),
+            model, instructions = PromptFiles.Instructions("scry-edge-walk") + SingleScryProtocol.AliasInstructions(request.Evidence),
             input = new[] { new { role = "user", content = input } }, store = false, stream = true,
             text = new { format = new { type = "json_schema", name = "edge_walk", strict = true,
                 schema = new { type = "object", properties = new {

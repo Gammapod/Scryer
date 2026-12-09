@@ -56,9 +56,10 @@ public interface IEdgeWalkGraph
             .ToHashSet(StringComparer.Ordinal);
     }
     string? GetArticleId(string path) => null;
+    string[] GetAliases(string path) => [];
 }
 
-public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup
+public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup, IOptionsScryLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -75,9 +76,38 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     public string Lookup(string inquiry) => Lookup(inquiry, _ => { }, _ => { });
 
     public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null)
+        => LookupOutcome(inquiry, new(), trace, researchTrace);
+
+    public ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, Action<string> trace, Action<string>? researchTrace = null)
     {
         IReadOnlyList<LocalEvidence> local = [];
         search.Validate();
+        if (options.OneCall)
+        {
+            trace("state=search");
+            var hits = search.Search(inquiry).Take(ScryWorkflow.EvidenceLimit).ToArray();
+            trace($"state=assess candidates={hits.Length}");
+            if (hits.Length == 0) return new("No matching material was found in the experimental corpus.", false, null, true, []);
+            if (inquiry.Length > EdgeWalk.MaxInquiry) throw new ScryException("Inquiry exceeds the 2,000 character limit.");
+            var evidence = hits.Select(h => new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text,
+                options.Alias ? h.Section.Aliases : null)).ToArray();
+            if (evidence.Any(e => e.Text.Length > ScryWorkflow.ArticleCharacterLimit) ||
+                inquiry.Length + evidence.Sum(e => (long)e.Title.Length + e.Heading.Length + e.Text.Length +
+                    (e.Aliases?.Sum(a => (long)a.Length) ?? 0)) > EdgeWalk.MaxContext)
+                throw new ScryException("Scry evidence or context exceeds the limit.");
+            trace($"state=compose prompt=scry-one-call evidence={evidence.Length}");
+            var response = (composer as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider."))
+                .ComposeScry(inquiry, evidence);
+            if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > evidence.Length))
+                throw new ScryException("One-call scry returned invalid evidence IDs.");
+            var answer = response.Entry.Trim();
+            var valid = answer.Length is > 0 and <= 3000 && !evidence.Any(e => e.Text.Trim().Length > 0 &&
+                answer.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            trace("state=validate");
+            return new(valid ? answer : "The scry could not produce an acceptable entry. Please try again.", valid,
+                valid ? response.SufficientEvidence : null, false,
+                hits.Zip(evidence, (h, e) => new LocalEvidence(e, h.Section.Path)).ToArray());
+        }
         var activeGraph = graph ?? throw new ScryException("Edge walk is unavailable for this knowledge source.");
         activeGraph.Validate();
         bool? assessment = null;
@@ -85,7 +115,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         var accepted = false;
         var text = ScryWorkflow.Execute(search, composer, activeGraph, inquiry, trace, researchTrace: researchTrace,
             captureAssessment: value => assessment = value, captureNoMatch: () => noMatch = true,
-            captureLocal: items => local = items.ToArray(), captureAccepted: value => accepted = value);
+            captureLocal: items => local = items.ToArray(), captureAccepted: value => accepted = value, includeAliases: options.Alias);
         return new(text, accepted, assessment, noMatch, local);
     }
 
@@ -138,12 +168,39 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
             => search.RelatedPaths(anchors, candidates);
         public string? GetArticleId(string path) => search.GetArticleId(path);
+        public string[] GetAliases(string path) => search.GetAliases(path);
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer
 {
     public string? ApiKey { get; set; } = apiKey;
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    {
+        if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable scry composition.");
+        try
+        {
+            var input = JsonSerializer.Serialize(new { inquiry, evidence = evidence.Select(SingleScryProtocol.Project) });
+            var body = new { model, provider = model == "openrouter/free"
+                    ? (object)new { require_parameters = true } : new { require_parameters = true, allow_fallbacks = false },
+                messages = new[] { new { role = "system", content = SingleScryProtocol.Instructions(evidence) }, new { role = "user", content = input } },
+                response_format = new { type = "json_schema", json_schema = new { name = "single_scry", strict = true, schema = SingleScryProtocol.Schema } },
+                max_tokens = 3072 };
+            using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
+            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var response = client.SendAsync(message).GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode) throw new ScryException($"One-call scry unavailable (HTTP {(int)response.StatusCode}).");
+            response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
+            using var envelope = JsonDocument.Parse(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            var choice = envelope.RootElement.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var finish) && finish.GetString() == "length") throw new JsonException();
+            return SingleScryProtocol.Parse(choice.GetProperty("message").GetProperty("content").GetString() ?? "", evidence.Count);
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
+        { throw new ScryException("OpenRouter one-call scry unavailable or returned an invalid response."); }
+    }
     public IReadOnlyList<string> Select(StartSelectionRequest request)
     {
         if (string.IsNullOrWhiteSpace(ApiKey))
@@ -190,12 +247,12 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         {
             var input = JsonSerializer.Serialize(new {
                 inquiry = walk.Inquiry,
-                evidence = walk.Evidence.Select((e, i) => new { id = i + 1, title = e.Title, heading = e.Heading, text = e.Text }),
+                evidence = walk.Evidence.Select(SingleScryProtocol.Project),
                 offers = walk.Offers.Select(o => new { handle = o.Handle, subject = o.Subject, predicate = o.Predicate, @object = o.Object, time = o.Time })
             });
             var body = new {
                 model, provider = new { require_parameters = true, allow_fallbacks = false },
-                messages = new[] { new { role = "system", content = PromptFiles.Instructions("scry-edge-walk") }, new { role = "user", content = input } },
+                messages = new[] { new { role = "system", content = PromptFiles.Instructions("scry-edge-walk") + SingleScryProtocol.AliasInstructions(walk.Evidence) }, new { role = "user", content = input } },
                 response_format = new { type = "json_schema", json_schema = new { name = "edge_walk", strict = true,
                     schema = new { type = "object", properties = new {
                         handle = new { type = new[] { "string", "null" } }, entry = new { type = new[] { "string", "null" } },

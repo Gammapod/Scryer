@@ -367,6 +367,21 @@ public static class SqliteKnowledgePackage
         }
     }
 
+    public static string[] ReadAliases(string path, string sourcePath)
+    {
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT aliases_json FROM sections WHERE source_path = $path LIMIT 1";
+            command.Parameters.AddWithValue("$path", sourcePath);
+            return command.ExecuteScalar() is string json ? JsonSerializer.Deserialize<string[]>(json) ?? [] : [];
+        }
+        catch (Exception e) when (e is SqliteException or JsonException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        { throw new ScryException("Could not read article aliases from the knowledge package."); }
+    }
+
     public static CompositionEvidence ReadArticleBody(string path, string sourcePath)
     {
         try

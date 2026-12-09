@@ -18,4 +18,5 @@ public sealed class SqliteKnowledgeSearch(string packagePath) : IKnowledgeSearch
     public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
         => EdgeWalk.ReadRelatedPaths(packagePath, anchors, candidates);
     public string? GetArticleId(string path) => EdgeWalk.ReadArticleId(packagePath, path);
+    public string[] GetAliases(string path) => SqliteKnowledgePackage.ReadAliases(packagePath, path);
 }
