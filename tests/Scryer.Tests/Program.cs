@@ -13,6 +13,41 @@ void Check(bool condition, string name)
 var startHits = Enumerable.Range(1, 25).Select(i => new SearchHit(
     new KnowledgeSection($"id{i}", $"Title {i}", $"Heading {i}", $"secret body {i}", $"path{i}", [], []),
     26 - i, [])).ToArray();
+var flatDefaultComposer = new FlatDefaultComposer();
+try
+{
+    new ScryLookup(new FlatDefaultTestSearch(), flatDefaultComposer, new EmptyGraph())
+        .LookupOutcome("question", _ => { });
+}
+catch (ScryException) { }
+Check(flatDefaultComposer.SingleCalls == 1 && flatDefaultComposer.SelectCalls == 1 && flatDefaultComposer.LegacyCalls == 0 &&
+    flatDefaultComposer.Request!.Candidates[0].Aliases.SequenceEqual(["Alias"]) &&
+    flatDefaultComposer.Evidence[0].Aliases!.SequenceEqual(["Alias"]),
+    "FLAT-01 default scry selects then synthesizes without an edge walk");
+foreach (var choices in new[] { new[] { "c1", "c1" }, new[] { "c2" }, new[] { "c1", "c1", "c1", "c1" } })
+{
+    var invalidComposer = new FlatDefaultComposer { Choices = choices };
+    var rejected = false;
+    try { new ScryLookup(new FlatDefaultTestSearch(), invalidComposer).Lookup("question"); }
+    catch (ScryException) { rejected = true; }
+    Check(rejected && invalidComposer.SingleCalls == 0, "FLAT-02 invalid selection fails before synthesis");
+}
+var twoCallRequest = new TwoCallRequest("question",
+    [new("c1", "Title", "Heading", "Excerpt", "Introduction", ["Shared alias"])]);
+var twoCallRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handles\":[\"c1\"]}"}}]}""" };
+var twoCallChatHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
+var twoCallRouter = new OpenRouterComposer("key", new HttpClient(twoCallRouterHandler), model: "example/model");
+var twoCallChat = new ChatGptComposer("token", "model", new HttpClient(twoCallChatHandler));
+Check(twoCallRouter.SelectTwoCall(twoCallRequest).SequenceEqual(["c1"]) &&
+    twoCallChat.SelectTwoCall(twoCallRequest).SequenceEqual(["c1"]) &&
+    twoCallRouterHandler.Body.Contains("Shared alias") && twoCallChatHandler.Body.Contains("Shared alias") &&
+    twoCallRouterHandler.Body.Contains("Introduction") && twoCallChatHandler.Body.Contains("Excerpt"),
+    "FLAT-03 both provider mocks receive candidate context and aliases");
+twoCallChatHandler.Entry = """{"handles":["c1"],"extra":true}""";
+var invalidTwoCallResponse = false;
+try { twoCallChat.SelectTwoCall(twoCallRequest); }
+catch (ScryException) { invalidTwoCallResponse = true; }
+Check(invalidTwoCallResponse, "FLAT-04 malformed provider selection fails closed");
 var selector = new ScriptedStartSelector(r => ["s20", "s1"]);
 var selectedStartHits = StartSelection.Choose("original inquiry", startHits, selector);
 Check(selector.Request is { Inquiry: "original inquiry", Candidates.Count: 20 } &&
@@ -59,12 +94,12 @@ var withAlias = optionLookup.LookupOutcome("Lantern", new ScryOptions(true, true
 Check(withAlias.Accepted && optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]),
     "OPTIONS one-call supplies authored aliases when requested");
 optionLookup.LookupOutcome("Lantern", new ScryOptions(false, true), _ => { });
-Check(optionComposer.SelectCalls == 1 && optionComposer.WalkEvidence.Single().Aliases!.SequenceEqual(["Lantern"]),
-    "OPTIONS alias works independently with iterative research");
+Check(optionComposer.SelectCalls == 1 && optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]),
+    "OPTIONS alias works independently with default selection");
 var scryOptionOutput = new StringWriter();
 var scryOptionShell = new Shell(scryOptionOutput, null, optionLookup);
 scryOptionShell.Execute("scry --one-call --alias Lantern");
-Check(optionComposer.SingleCalls == 3 && optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]),
+Check(optionComposer.SingleCalls == 4 && optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]),
     "OPTIONS shell forwards combined flags");
 var beforeInvalid = optionComposer.SingleCalls;
 scryOptionShell.Execute("scry --one-call --one-call Lantern");
@@ -80,11 +115,6 @@ var singleRouterHandler = new CompositionHandler { Response = """{"choices":[{"m
 new OpenRouterComposer("key", new HttpClient(singleRouterHandler)).ComposeScry("question", [new("Title", "Heading", "Source.")]);
 Check(singleRouterHandler.Body.Contains("single_scry") && !singleRouterHandler.Body.Contains("aliases"),
     "OPTIONS OpenRouter one-call omits aliases by default");
-var hopComposer = new AliasHopComposer();
-var hopLookup = new ScryLookup(new SensitiveKnowledgeSearch(optionSection), hopComposer, new AliasHopGraph());
-hopLookup.LookupOutcome("Lantern", new ScryOptions(false, true), _ => { });
-Check(hopComposer.LastEvidence.Count == 2 && hopComposer.LastEvidence[1].Aliases!.SequenceEqual(["Harbor Alias"]),
-    "OPTIONS iterative aliases include followed article metadata");
 var invalidSingle = false;
 try { SingleScryProtocol.Parse("""{"entry":"ok","evidence_ids":[2],"sufficient_evidence":true}""", 1); }
 catch (System.Text.Json.JsonException) { invalidSingle = true; }
@@ -345,17 +375,17 @@ try
     var selectionTrace = new List<string>();
     var selectionAnswer = new ScryLookup(selectionSearch, selectingComposer).Lookup("Beacon", selectionTrace.Add, _ => { });
     Check(selectingComposer.SelectionCalls == 1 && selectingComposer.WalkCalls == 1 &&
-        selectingComposer.StartInquiry == "Beacon" && selectingComposer.FirstWalk?.Evidence.Count == 1 &&
-        selectingComposer.FirstWalk.Offers.Count > 0 && selectionAnswer == "A short answer." &&
+        selectingComposer.StartInquiry == "Beacon" && selectingComposer.SynthesisEvidence.Count == 1 &&
+        selectingComposer.FirstWalk is null && selectionAnswer == "A short answer." &&
         selectionTrace.Any(t => t.StartsWith("state=select-starts")),
-        "START-04 workflow selects starts before existing edge walk");
+        "START-04 default workflow selects evidence before synthesis without walking edges");
     var emptySelection = new SelectingWalkComposer { Empty = true };
     var emptySelectionAnswer = new ScryLookup(selectionSearch, emptySelection).Lookup("Beacon");
     var noCandidateSelector = new SelectingWalkComposer();
     new ScryLookup(selectionSearch, noCandidateSelector).Lookup("zzzxxyynonexistent");
     Check(emptySelectionAnswer.Contains("No suitable") && emptySelection.WalkCalls == 0 &&
         noCandidateSelector.SelectionCalls == 0 && noCandidateSelector.WalkCalls == 0,
-        "START-05 no selected starts or no candidates skips edge walk");
+        "START-05 no selection or no candidates skips synthesis");
     var badSelectionOutput = new StringWriter();
     var badSelection = new SelectingWalkComposer { Invalid = true };
     var badSelectionShell = new Shell(badSelectionOutput, null, new ScryLookup(selectionSearch, badSelection));
@@ -370,12 +400,12 @@ try
     selectedShell.Execute("Beacon");
     Check(shellSelectionComposer.SelectionCalls == 2 && shellSelectionComposer.WalkCalls == 2 &&
         selectedShellOutput.ToString().Contains("A short answer."),
-        "START-08 explicit and literal scry select starts and walk edges");
+        "START-08 explicit and literal scry select and synthesize");
     var inferredComposer = new SelectingWalkComposer();
     new Shell(new StringWriter(), new BeaconScryParser(), new ScryLookup(selectionSearch, inferredComposer))
         .Execute("find Beacon");
     Check(inferredComposer.SelectionCalls == 1 && inferredComposer.WalkCalls == 1 &&
-        inferredComposer.StartInquiry == "Beacon", "START-09 inferred scry selects starts and walks edges");
+        inferredComposer.StartInquiry == "Beacon", "START-09 inferred scry selects and synthesizes");
     foreach (var retired in new[] { "--deep", "--edge-walk", "--select-starts" })
     {
         var before = shellSelectionComposer.SelectionCalls;
@@ -395,10 +425,10 @@ try
         "START-14 explicit scry rejects unknown trailing option");
     var fifthSections = Enumerable.Range(1, 4).Select(i =>
         new KnowledgeSection($"n{i}", $"Title{i}", $"Heading{i}", $"distinct evidence {i}", "Beacon.md", [], [])).ToArray();
-    var fifthComposer = new SelectingWalkComposer { SelectedHandle = "s4" };
+    var fifthComposer = new SelectingWalkComposer { SelectedHandle = "c4" };
     new ScryLookup(new ScriptedKnowledgeSearch(fifthSections), fifthComposer, new TestGraph(selectionSearch)).Lookup("original");
-    Check(fifthComposer.FirstWalk?.Inquiry == "original" &&
-        fifthComposer.FirstWalk.Evidence.Single().Text == "distinct evidence 4",
+    Check(fifthComposer.StartInquiry == "original" &&
+        fifthComposer.SynthesisEvidence.Single().Text == "distinct evidence 4",
         "START-10 selection can supply a section below the original top three");
     var researchCli = CliProcess.Run("--trace-research", package, "Beacon");
     Check(researchCli.ExitCode == 0 && researchCli.Output.Contains("SCRIPTED") &&
@@ -517,18 +547,15 @@ try
     var researchComposer = new ScriptedResearchComposer();
     new Shell(researchShellOutput, null, new ScryLookup(new SqliteKnowledgeSearch(package), researchComposer),
         researchTrace: shellResearch.Add).Execute("scry Beacon");
-    Check(researchComposer.Calls >= 2 && shellResearch.Count > 0 &&
-        shellResearch.All(e => e.StartsWith("research ")) &&
-        shellResearch.Any(e => e.Contains("w1-1")) &&
-        shellResearch.Any(e => e.Contains("finish", StringComparison.OrdinalIgnoreCase)) &&
+    Check(researchComposer.Calls == 1 && shellResearch.Count == 0 &&
         !researchShellOutput.ToString().Contains("research "),
-        "EW-20 shell forwards opt-in research trace to the actual edge walk separately from normal output");
+        "EW-20 default scry does not emit edge-walk research traces");
     shellResearch.Clear();
     var beforeNoMatchCalls = researchComposer.Calls;
     new Shell(new StringWriter(), null, new ScryLookup(new SqliteKnowledgeSearch(package), researchComposer),
         researchTrace: shellResearch.Add).Execute("scry zzzxxyynonexistent");
-    Check(shellResearch.SequenceEqual(["research stop=no-match"]) && researchComposer.Calls == beforeNoMatchCalls,
-        "EW-21 no-match trace makes no provider decision");
+    Check(shellResearch.Count == 0 && researchComposer.Calls == beforeNoMatchCalls,
+        "EW-21 no-match makes no provider decision or edge-walk trace");
     var traceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace");
     var duplicateTraceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace", "--dev-research-trace");
     var noTraceStartup = CliProcess.Run("--knowledge", package);
@@ -1004,8 +1031,8 @@ try
     var boundedComposer = new SelectingWalkComposer();
     new Shell(new StringWriter(), null, new ScryLookup(new SqliteKnowledgeSearch(autoPackage), boundedComposer))
         .Execute("scry quasar");
-    Check(boundedComposer.SelectionCalls == 1 && boundedComposer.FirstWalk is not null &&
-        boundedComposer.FirstWalk.Evidence.All(e => !e.Text.Contains("Unmatched article body.") &&
+    Check(boundedComposer.SelectionCalls == 1 && boundedComposer.SynthesisEvidence.Count > 0 &&
+        boundedComposer.SynthesisEvidence.All(e => !e.Text.Contains("Unmatched article body.") &&
             !e.Text.Contains("hidden-frontmatter")),
         "AUTO-01 repeated matches and high salience do not expand starting evidence to full article");
 }
@@ -1091,16 +1118,15 @@ Check(answer == "A concise answer." && composer.Inquiry == "what is a lipend" &&
     trace.Count == 5 && trace[0] == "state=search" &&
     trace[1].StartsWith("state=assess candidates=") &&
     trace[2].StartsWith("state=select-starts") &&
-    trace[3].StartsWith("state=compose prompt=scry-edge-walk") && trace[4] == "state=validate" &&
+    trace[3].StartsWith("state=compose prompt=scry-one-call") && trace[4] == "state=validate" &&
     !trace.Any(line => composer.Evidence.Any(item => line.Contains(item.Text))),
-    "F-04 K-05 K-13: edge walk receives bounded selected evidence");
+    "F-04 K-05 K-13: synthesis receives bounded selected evidence");
 composer.Calls = 0;
 trace.Clear();
 answer = realLookup.Lookup("what is a dragon", trace.Add, _ => { });
 Check(composer.Calls == 0 && answer.Contains("experimental corpus"),
     "F-07 K-13: no match does not invoke composition or claim nonexistence");
-Check(trace.Count == 2 && trace[0] == "state=search" &&
-    trace[1].StartsWith("state=assess candidates=0"),
+Check(trace.SequenceEqual(["state=search", "state=assess candidates=0"]),
     "SW-05 no-match trace");
 var rejectedCompilation = new ScryLookup(new FailingKnowledgeSearch(), composer);
 trace.Clear();
@@ -1112,7 +1138,8 @@ var contractSearch = new RecordingKnowledgeSearch(lipendSections[0]);
 var contractComposer = new RecordingComposer();
 new ScryLookup(contractSearch, contractComposer, new EmptyGraph()).Lookup("contract inquiry");
 Check(contractSearch.Inquiry == "contract inquiry" && contractComposer.Evidence.Count == 1 &&
-    contractComposer.Evidence[0] == new CompositionEvidence(lipendSections[0].Title, lipendSections[0].Heading, lipendSections[0].Text),
+    contractComposer.Evidence[0].Text == lipendSections[0].Text &&
+    contractComposer.Evidence[0].Aliases!.SequenceEqual(lipendSections[0].Aliases),
     "SW-09 workflow consumes knowledge search through an implementation-independent contract");
 var speculativeSearch = new RecordingKnowledgeSearch(lipendSections[0]);
 var speculativeComposer = new RecordingSpeculationComposer();
@@ -1445,12 +1472,12 @@ try
     var sentTexts = sentEvidence.Select(e => e.GetProperty("text").GetString()!).ToArray();
     Check(syntheticCorpus.Relationships!.Count == 21 && syntheticSearch.GetEdges("priorquartz.md").Count == 17 &&
         syntheticSearch.GetAllEdges("priorquartz.md").Count == 20 &&
-        syntheticScryComposer.FollowedEndpoint &&
+        !syntheticScryComposer.FollowedEndpoint &&
         sentTexts.Any(t => t.Contains("PRIOR_SECTION_MARKER")) &&
-        sentTexts.Any(t => t.Contains("ENDPOINT_BODY_MARKER")) &&
+        sentTexts.All(t => !t.Contains("ENDPOINT_BODY_MARKER")) &&
         sentTexts.Any(t => t.Contains("ANCHOR_SECTION_MARKER")) &&
         sentTexts.All(t => !t.Contains("UNRELATED_BODY_MARKER")),
-        "APO-INTEGRATION SQLite shell captures starting and walked evidence across bidirectional edges beyond 17");
+        "APO-INTEGRATION SQLite shell captures selected evidence without following edges");
     Check(sentEvidence.All(e => e.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(new[] { "heading", "id", "text", "title" })) &&
         !syntheticHandler.Body.Contains(".md") && !syntheticHandler.Body.Contains("private_relation_marker") &&
         !syntheticHandler.Body.Contains("private_time_marker") && !syntheticHandler.Body.Contains("private-sidecar") &&
@@ -1553,9 +1580,9 @@ var secretSection = new KnowledgeSection("PRIVATE_RECORD_ID", "Public title", "P
     "PRIVATE_SOURCE_PATH", ["PRIVATE_ALIAS"], ["PRIVATE_LINK"], "PRIVATE_FRONTMATTER");
 var evidenceBoundaryComposer = new RecordingComposer();
 new ScryLookup(new SensitiveKnowledgeSearch(secretSection), evidenceBoundaryComposer, new EmptyGraph()).Lookup("public inquiry");
-Check(evidenceBoundaryComposer.Evidence.SequenceEqual([new CompositionEvidence("Public title", "Public heading", "Permitted evidence text.")]) &&
-    evidenceBoundaryComposer.Evidence.All(e => e.Aliases is null),
-    "EVID-01 composer receives only projected evidence fields");
+Check(evidenceBoundaryComposer.Evidence.Single() is { Title: "Public title", Heading: "Public heading", Text: "Permitted evidence text." } projectedEvidence &&
+    projectedEvidence.Aliases!.SequenceEqual(["PRIVATE_ALIAS"]),
+    "EVID-01 default synthesis receives projected evidence and authored aliases");
 composer.Reply = composer.Evidence[0].Text;
 answer = realLookup.Lookup("what is a lipend");
 Check(!answer.Contains(composer.Reply) && answer.Contains("could not"),
@@ -2458,14 +2485,38 @@ sealed class ScriptedStartSelector(Func<StartSelectionRequest, IReadOnlyList<str
     }
 }
 
-sealed class ExperimentalComposer : IEntryComposer, ISingleScryComposer
+sealed class ExperimentalComposer : IEntryComposer, ISingleScryComposer, ITwoCallSelector
 {
     public int SingleCalls { get; private set; }
     public int SelectCalls { get; private set; }
     public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
     public IReadOnlyList<CompositionEvidence> WalkEvidence { get; private set; } = [];
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) { SelectCalls++; return [request.Candidates[0].Handle]; }
     public IReadOnlyList<string> Select(StartSelectionRequest request) { SelectCalls++; return [request.Candidates[0].Handle]; }
     public EdgeWalkResponse Decide(EdgeWalkRequest request) { WalkEvidence = request.Evidence; return new(null, "A short answer.", [1], true); }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    { SingleCalls++; Evidence = evidence; return new("A short answer.", [1], true); }
+}
+
+sealed class FlatDefaultTestSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new("id", "Title", "Heading", "Evidence", "path", ["Alias"], []), 1, [])];
+}
+
+sealed class FlatDefaultComposer : IEntryComposer, ISingleScryComposer, ITwoCallSelector
+{
+    public int SingleCalls { get; private set; }
+    public int SelectCalls { get; private set; }
+    public int LegacyCalls { get; private set; }
+    public IReadOnlyList<string>? Choices { get; set; }
+    public TwoCallRequest? Request { get; private set; }
+    public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
+    { SelectCalls++; Request = request; return Choices ?? [request.Candidates[0].Handle]; }
+    public IReadOnlyList<string> Select(StartSelectionRequest request) { LegacyCalls++; return [request.Candidates[0].Handle]; }
+    public EdgeWalkResponse Decide(EdgeWalkRequest request)
+    { LegacyCalls++; return new(null, "A short answer.", [1], true); }
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
     { SingleCalls++; Evidence = evidence; return new("A short answer.", [1], true); }
 }
@@ -2490,17 +2541,30 @@ sealed class AliasHopComposer : IEntryComposer
     }
 }
 
-sealed class SelectingWalkComposer : IEntryComposer, IEdgeWalkComposer, IStartSelector
+sealed class SelectingWalkComposer : IEntryComposer, IEdgeWalkComposer, IStartSelector, ITwoCallSelector, ISingleScryComposer
 {
     public int SelectionCalls { get; private set; }
     public int WalkCalls { get; private set; }
     public string? StartInquiry { get; private set; }
     public EdgeWalkRequest? FirstWalk { get; private set; }
+    public IReadOnlyList<CompositionEvidence> SynthesisEvidence { get; private set; } = [];
     public bool Empty { get; set; }
     public bool Invalid { get; set; }
     public bool Sufficient { get; set; } = true;
     public string Reply { get; set; } = "A short answer.";
     public string? SelectedHandle { get; set; }
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
+    {
+        SelectionCalls++;
+        StartInquiry = request.Inquiry;
+        return Invalid ? ["unoffered"] : Empty ? [] : [SelectedHandle ?? request.Candidates[0].Handle];
+    }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    {
+        WalkCalls++;
+        SynthesisEvidence = evidence;
+        return new(Reply, [1], Sufficient);
+    }
     public IReadOnlyList<string> Select(StartSelectionRequest request)
     {
         SelectionCalls++;
@@ -2515,9 +2579,12 @@ sealed class SelectingWalkComposer : IEntryComposer, IEdgeWalkComposer, IStartSe
     }
 }
 
-sealed class ScriptedResearchComposer : IEntryComposer, IEdgeWalkComposer, IStartSelector
+sealed class ScriptedResearchComposer : IEntryComposer, IEdgeWalkComposer, IStartSelector, ITwoCallSelector, ISingleScryComposer
 {
     public int Calls { get; private set; }
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => [request.Candidates[0].Handle];
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    { Calls++; return new("A concise answer.", [1], true); }
     public IReadOnlyList<string> Select(StartSelectionRequest request) => [request.Candidates[0].Handle];
     public EdgeWalkResponse Decide(EdgeWalkRequest request)
     {
@@ -2619,9 +2686,11 @@ sealed class AutoSqliteEvidenceSearch : IKnowledgeSearch
     }
 }
 
-sealed class AutoApoScryComposer : IEntryComposer
+sealed class AutoApoScryComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
 {
     public bool Sufficient { get; set; } = true;
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => request.Candidates.Take(3).Select(c => c.Handle).ToArray();
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) => new("A synthetic answer.", [1], Sufficient);
     public IReadOnlyList<string> Select(StartSelectionRequest request) => request.Candidates.Select(c => c.Handle).ToArray();
     public EdgeWalkResponse Decide(EdgeWalkRequest request) => new(null, "A synthetic answer.", [1], Sufficient);
 }
@@ -2721,10 +2790,13 @@ sealed class CountingSqliteGraph(SqliteKnowledgeSearch inner) : IKnowledgeSearch
     public string? GetArticleId(string path) => inner.GetArticleId(path);
 }
 
-sealed class ApocryphaIntegrationScryComposer : IEntryComposer
+sealed class ApocryphaIntegrationScryComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
 {
     private bool follow;
     public bool FollowedEndpoint { get; private set; }
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => [request.Candidates[0].Handle];
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
+        new("A short fictional answer.", [1], true);
     public IReadOnlyList<string> Select(StartSelectionRequest request)
     {
         follow = request.Inquiry == "priorquartz";
@@ -2850,8 +2922,16 @@ sealed class FakeHandler : HttpMessageHandler
     }
 }
 
-sealed class RecordingComposer : IEntryComposer
+sealed class RecordingComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
 {
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => request.Candidates.Take(3).Select(c => c.Handle).ToArray();
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    {
+        Calls++;
+        Inquiry = inquiry;
+        Evidence = evidence;
+        return new(Reply, [1], true);
+    }
     public IReadOnlyList<string> Select(StartSelectionRequest request) => request.Candidates.Take(3).Select(c => c.Handle).ToArray();
     public EdgeWalkResponse Decide(EdgeWalkRequest request)
     {

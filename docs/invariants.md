@@ -12,7 +12,8 @@ describe broader product intent; an unchecked requirement there is not proven
 by a prototype check. Resolve conflicts explicitly rather than silently changing
 either document.
 
-Run `dotnet run --project tests/Scryer.Tests` from the workspace root. Unless
+Run `dotnet run --project tests/Scryer.Tests` and
+`dotnet run --project tests/TwoCallChecks` from the workspace root. Unless
 otherwise stated, test names below refer to named checks in
 [`tests/Scryer.Tests/Program.cs`](../tests/Scryer.Tests/Program.cs). These use
 fixtures, scripted adapters, mocked HTTP or offline child processes—not live
@@ -124,7 +125,7 @@ apocrypha output`; `APO-09 disconnected apocrypha does not fall back`;
 `apocrypha graph errors fail safely before generation`;
 `apocrypha empty prior evidence stops before fresh search and composer`;
 `APO-01 typed outcome wrapper composes independent relationship capability`;
-`APO-INTEGRATION SQLite shell captures starting and walked evidence across bidirectional edges beyond 17`;
+`APO-INTEGRATION SQLite shell captures selected evidence without following edges`;
 `APO-INTEGRATION provider request excludes paths relationships and retrieval metadata`;
 `APO-INTEGRATION validated scry survives eight creative exchanges and permits fresh search`;
 `APO-INTEGRATION SQLite relationship selection batches distinct paths once`;
@@ -140,26 +141,24 @@ Vault metadata warnings do not currently block package creation.
 **Test:** `SW-02 search validation failure stops workflow`.
 
 ### SW-03 — Composition context is bounded
-Composition starts with at most three provider-selected projected sections and
-may add two full endpoint articles; each body is capped at 24,000 UTF-16
+Composition uses at most three provider-selected sections plus their available
+deduplicated introductions; each item is capped at 24,000 UTF-16
 characters and combined context at 80,000. Factual scry does not include
 session history. These bounds do not prove grounding or an access policy.
 
-**Tests:** `START-04 workflow selects starts before existing edge walk`;
-`EW-14 two requests follow newly retrieved offers within hop limit`;
-`SW-07 SQLite scry composes from ranked bounded package evidence`.
+**Tests:** `TwoCallChecks` checks introduction deduplication and oversized
+evidence; `SW-07 SQLite scry composes from ranked bounded package evidence`.
 
 ### SW-04 — Composition uses the editorial research prompt
-Scry uses a shared contract, factual instructions and the edge-walk protocol.
-**Tests:** `PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
-`PROMPT-01 ChatGPT edge-walk request assembles contract and task`.
+Scry synthesis uses the shared contract, factual instructions and structured
+single-scry protocol. The selection request has separate instructions.
 
 ### PROMPT-01 — Shared composition instructions
 OpenRouter and ChatGPT prepend `contract.md` to scry, speculation and apocrypha
 text-composition requests. Scry receives the evidence-only grounding instruction;
-edge offers are navigation clues, not evidence. Speculation and apocrypha
+scry does not offer edges. Speculation and apocrypha
 receive the entry/evidence-ID output instruction, including a request not to place numeric
-evidence IDs in the entry; scry uses the handle-or-entry protocol. This is not
+evidence IDs in the entry; scry also requires sufficiency. This is not
 an enforced output guarantee. Speculation asks for hypothetical inferences but
 does not explicitly instruct the model not to treat prior hypotheses as fact,
 invent factual premises, or imply an unsupported in-world attribution; nor
@@ -169,13 +168,13 @@ Inquiry, evidence, history, opening and offers are untrusted data. These are
 prompt instructions, not enforced semantic guarantees. Intent parsers are
 separate structured command requests, not text composition.
 
-**Tests:** `PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
-`PROMPT-01 OpenRouter speculate request assembles contract and task`;
+**Tests:** `PROMPT-01 OpenRouter speculate request assembles contract and task`;
 `PROMPT-01 OpenRouter apocrypha request assembles contract and task`;
-`PROMPT-01 ChatGPT edge-walk request assembles contract and task`;
 `PROMPT-01 ChatGPT speculate request assembles contract and task`;
 `PROMPT-01 ChatGPT apocrypha request assembles contract and task`.
-These mocked requests establish assembly, not provider compliance or grounding.
+These mocked requests establish creative-mode assembly, not provider compliance
+or grounding. The separate edge-walk prompt checks exercise the retained legacy
+adapter, not the interactive scry path.
 
 ### SW-05 — No-match and trace reflect actual execution
 No candidates skips composition and reports no match in the experimental
@@ -196,7 +195,7 @@ error path safe.
 
 ### SW-07 — SQLite retrieval is used by interactive scry
 The application ranks package sections, allows selection of up to three
-projected sections and permits bounded endpoint reads. No-match does not invoke
+sections and adds available introductions. No-match does not invoke
 the composer.
 
 **Tests:** `SW-07 SQLite scry composes from ranked bounded package evidence`;
@@ -217,8 +216,7 @@ implementation-independent contract`.
 
 ### AUTO-01 — No automatic depth or full-article substitution
 Salience and repeated section matches do not select a profile or replace
-selected sections with a full article. Endpoint reads remain explicitly requested
-through the research loop and bounded separately.
+selected sections with a full article. Interactive scry does not perform endpoint reads.
 
 **Test:** `AUTO-01 repeated matches and high salience do not expand starting
 evidence to full article`.
@@ -226,11 +224,11 @@ evidence to full article`.
 ### EVID-01 — Model-facing evidence must be narrowly projected
 The workflow projects search candidates into `CompositionEvidence` before
 invoking the composer. The current projection contains only title, heading and
-text; record IDs, source paths, aliases, links, frontmatter, scores and match
-reasons remain outside that contract. The provider adapter assigns
+text and, for default scry, aliases; record IDs, source paths, links,
+frontmatter, scores and match reasons remain outside that contract. The provider adapter assigns
 request-local evidence IDs.
 
-**Tests:** `EVID-01 composer receives only projected evidence fields`;
+**Tests:** `EVID-01 default synthesis receives projected evidence and authored aliases`;
 `EVID-01 serialized composition excludes retrieval-only metadata`. The tests
 cover the composition boundary and mocked provider request, not whether the
 selected text or its title and heading are eligible for disclosure. No general
@@ -238,64 +236,46 @@ access policy is implemented.
 
 ## Knowledge compilation and search
 
-### EW-01 — Bounded provider research
-Scry begins with provider-selected sections without match-count-driven full-body
-substitution. It offers
-directed semantic relationships from every selected and subsequently visited
-article. A current request-local handle selects an unvisited other endpoint;
-at most two hops and three calls are allowed. Offers carry only handle, subject
-title, predicate, object title and optional authored time (a safety-motivated
-addition to the minimal fields); IDs, paths and source metadata stay local.
-Time, evidence and relationship text are untrusted, and edges are navigation
-clues, not evidence. Inquiry, fields, article and combined context are bounded.
-The ordinary trace identifies the edge-walk prompt and each retrieved article's authored
-ID, not its handle or path; dotted IDs with nonempty safe segments are supported.
-Missing, ambiguous or unsafe-to-print IDs are `unavailable`. It excludes source
-text and relationship metadata. The selected provider is used without fallback.
-No live model quality, provider compatibility, eligibility or
-grounding is established.
+### FLAT-01 — Two-call scry; interactive edge walk retired
+The default does not offer or follow relationships. It preserves the top 12 of
+up to 50 ranked hits, promotes up to four hits from additional distinct article
+paths with a title or alias matching consecutive inquiry words ignoring case
+(with a word longer than one character), then fills to 20 in rank order.
+The selector sees handles, titles, headings, aliases, leading 500-character
+excerpts and available introductions; it may choose zero to three distinct
+offered handles. The application rejects invalid selections. Selected full
+sections and deduplicated introductions become synthesis and session evidence,
+with local paths retained for apocrypha filtering. Aliases are sent by default.
+There is no access policy or live relevance, compatibility or grounding proof.
 
-**Tests:** `EW-01 package preserves authored time in edge offers`; `EW-02
-requested other endpoint adds evidence and offers incoming edges`; `EW-03 stale
-handles fail closed`; `EW-04 OpenRouter mock uses selected model and projected
-timed offers`; `EW-05 ChatGPT mock uses projected timed offers`; `EW-06 malformed
-provider response fails safely`; `EW-07 evidence IDs and inquiry budget are
-enforced`; `EW-08 no match skips edge walk provider`;
-`EW-10 followed edge trace contains retrieved authored ID only`;
-`EW-14 two requests follow newly retrieved offers
-within hop limit`; `EW-15 missing or ambiguous authored ID is unavailable`;
-`EW-16 dotted authored ID is traced locally but not exposed in offers`;
-`EW-17 unsafe trace IDs fail closed`; `EW-24 oversized endpoint stops before
-another decision`; `EW-25 unterminated endpoint frontmatter stops before another
-decision`.
-These checks do not cover every limit or error path.
+Inquiry is capped at 2,000 UTF-16 characters, titles and headings at 256,
+introductions at 4,000, and total candidate and synthesis contexts separately at
+80,000. An oversized introduction or candidate context fails before selection;
+an evidence item over 24,000 or oversized synthesis context fails before
+synthesis. Excerpts avoid splitting surrogate pairs. Missing introductions are
+allowed; SQLite uses a nonempty preceding H1, not a preamble or selected H1.
+No match makes no provider call; empty selection makes no synthesis call.
+
+**Tests:** `FLAT-01 default scry selects then synthesizes without an edge walk`;
+`FLAT-02 invalid selection fails before synthesis`;
+`FLAT-03 both provider mocks receive candidate context and aliases`;
+`FLAT-04 malformed provider selection fails closed`.
+`tests/TwoCallChecks/Program.cs` checks candidate head, subject
+promotion and lexical fill, aliases, introduction association/deduplication,
+SQLite H1 cases, local provenance, limits and validation. Its checks are
+separate from `tests/Scryer.Tests`. Provider selection uses mocked checks
+`FLAT-04` in the latter. These checks are offline, not live model evaluation.
 
 ### EVAL-01 — Model-reported evidence sufficiency
-The final edge-walk response must include `sufficient_evidence` as a boolean.
-Intermediate handle requests use null for that required field. The runtime
-rejects missing, incorrectly typed or incompatible values; the selected
-provider's assessment is reported in the opt-in research trace before entry
-validation and is not stored in session history. After successful entry
+The synthesis response must include `sufficient_evidence` as a boolean.
+The runtime rejects missing or incorrectly typed values; the assessment is not
+reported by the current opt-in research trace or stored in session history. After successful entry
 validation, either assessment contributes to the session's color unlock. It does
 not establish actual grounding. Automatic speculation and no-match handling are
 covered separately under COLOR-01.
 
-**Tests:** `EW-26 OpenRouter accepts navigation null and finished true or false`;
-`EW-26 ChatGPT accepts navigation null and finished true or false`;
-`EW-27 OpenRouter rejects missing sufficiency response`;
-`EW-27 ChatGPT rejects missing sufficiency response`;
-`EW-27 OpenRouter rejects string sufficiency response`;
-`EW-27 ChatGPT rejects string sufficiency response`;
-`EW-27 OpenRouter rejects finished null sufficiency response`;
-`EW-27 ChatGPT rejects finished null sufficiency response`;
-`EW-27 OpenRouter rejects navigation true sufficiency response`;
-`EW-27 ChatGPT rejects navigation true sufficiency response`;
-`EW-28 finished true propagates to result and trace`;
-`EW-28 finished false propagates to result and trace`;
-`EW-21 no-match trace makes no provider decision`;
-`START-05 no selected starts or no candidates skips edge walk`.
-These validate protocol behavior with mocks and do not establish model judgment
-quality.
+**Tests:** Color checks below exercise propagated assessments with scripted
+lookups; these do not establish model judgment quality.
 
 ### COLOR-01 — Session-gated probabilistic color
 After four validated scrys, whether assessed `true` or `false`, subsequent scrys enter color;
@@ -357,7 +337,7 @@ control.
 These are offline synthetic checks, not live model or provider evaluation.
 
 ### EW-18 — Offline scripted research trace
-The development trace runs the production `EdgeWalk.Run` against the exact top
+The development trace runs the retained `EdgeWalk.Run` against the exact top
 three search sections, choosing the first offered handle until no offer or the
 two-hop limit. It reports starting section metadata, offered relationships,
 scripted requests, successful safe-ID reads, budgets and stop reason, but not
@@ -370,52 +350,21 @@ text`; `research trace handles no match and missing package`; `research trace
 stops when no relationship offers are available`. These synthetic tests do not
 establish relevance, live-provider behavior, or disclosure eligibility.
 
-### EW-19 — Opt-in interactive research diagnostics
-The explicit startup option `--dev-research-trace` routes a separate diagnostic
-callback to scrys. It shows actual offered handles and
-JSON-escaped relationship fields, budget counts, validated handle requests,
-successful safe-ID reads, and model finish or fixed failure. No-match is
-reported without a provider decision. It does not emit article bodies, raw
-provider responses or invalid handle text, change the ordinary trace or alter
-requests, budgets or provider selection. Relationship metadata is sensitive;
-diagnostics go to standard error, outside session-log output. It is off by
-default and does not prove provider compatibility, grounding or disclosure.
+### EW-19 — Interactive diagnostics retired with edge walk
+`--dev-research-trace` still supplies a callback, but current scry does not
+invoke it, even for no match or failure. Normal trace reports assessment,
+selection and synthesis stages, not candidate text or relationship offers.
+The offline research trace above is separate and may expose sensitive metadata.
 
-**Tests:** `EW-18 opt-in research trace escapes offers and records validated walk
-without evidence or answer`; `EW-19 rejected handles produce a fixed research
-failure without untrusted response`; `EW-20 shell forwards opt-in research trace
-to the actual edge walk separately from normal output`; `EW-21 no-match trace
-makes no provider decision`; `EW-22 research diagnostics require explicit startup
-option`; `EW-23 failed reads do not trace a successful read or exception text`.
-These use offline synthetic fixtures and scripted decisions; live behavior is
-untested.
-
-### START-01 — Provider-selected starting sections
-Explicit, literal and inferred scrys use this workflow.
-Up to 20 ranked section candidates are projected to request-local handles,
-titles and headings, with no paths, body text, scores or aliases. The selected
-provider receives the original inquiry and returns zero to three distinct
-currently offered handles; the application rejects unknown, duplicate and excess
-handles without fallback. The inquiry is bounded to 2,000 and each label to 256
-UTF-16 characters before the selector call. No candidates skip the selector;
-empty selection skips edge walk. Selected sections become initial evidence and
-their paths seed the existing edge walk and validation checks their text.
-One selection call is additional to the
-existing edge-walk budget. Optional development diagnostics expose candidate
-labels and selected handles. There is no publication or eligibility policy.
-
-**Tests:** `START-01 selector receives bounded projected candidates and selects
-original sections`; `START-02 selector rejects unknown duplicate and excess
-handles but allows no selection`; `START-03 oversized labels stop before
-provider selection`; `START-04 workflow selects starts before existing edge
-walk`; `START-05 no selected starts or no candidates skips edge walk`;
-`START-06 both provider mocks send scoped candidate labels with selected model`;
-`START-07 malformed provider selection fails closed`; `START-08 explicit and
-literal scry select starts and walk edges`; `START-09 inferred scry selects starts
-and walks edges`; `START-10 selection can supply a section below the original
-top three`; `START-12 invalid selected handle fails closed and shell recovers`.
-These offline synthetic and mocked checks do not establish
-live provider compatibility, selection relevance, grounding or disclosure.
+### START-01 — Selection and experimental one-call
+Explicit, literal and inferred scrys use FLAT-01 unless explicit `--one-call`
+selects the top three ranked sections for direct synthesis. In one-call mode
+`--alias` includes aliases; default two-call includes them regardless. Flags are
+not persisted. Both paths validate the answer and retain accepted local evidence
+for session use. One-call means one synthesis call, not necessarily one network
+request or one call including automatic color. The coordinated normal trace uses
+`state=assess candidates=...` including no match and `state=select-starts` for
+selection. No live proof of relevance, grounding or disclosure exists.
 
 ### NAV-01 — Offline synthetic navigation experiment
 The standalone experiment starts at a built-in synthetic article, offers

@@ -1,0 +1,56 @@
+[
+  {"id":"R01","question":"Who built Lighthouse Port, and where is it?"},
+  {"id":"R02","question":"Why do ships use hyperspace to cross between star systems?"},
+  {"id":"R03","question":"Which parties formalized a partnership at Pharos, and how does the station relate to Concordian ownership?"},
+  {"id":"R04","question":"How do messages leave the lighthouse station for distant systems?"},
+  {"id":"R05","question":"Is the network that carries deliberate messages the same thing as the reservoir of living thoughts Scryers can search?"},
+  {"id":"R06","question":"Can a Scryer search the collective unconscious to retrieve a direct historical record of what really happened?"},
+  {"id":"R07","question":"How did a stolen dragon hoard help a charitable Dohwar venture begin, and what did that venture become?"},
+  {"id":"R08","question":"How did Vlaakith use both Illithid research and the Fey assault during the Gith revolt?"},
+  {"id":"R09","question":"How does a crew join the Unseen Hand, and who governs it?"},
+  {"id":"R10","question":"What do the Egalitarians do with the Thieves Guild’s verses?"},
+  {"id":"R11","question":"Why is a spelljammer’s fuel not simply the pure aether used for life support?"},
+  {"id":"R12","question":"Why does bringing someone back become harder as their soul drifts, and when is it impossible?"},
+  {"id":"R13","question":"What connects ordinary thought, the Astral, and a searchable collective unconscious?"},
+  {"id":"R14","question":"Is the Dream Realm just another name for the Aethernet?"},
+  {"id":"R15","question":"What is the personal name of the Dohwar merchant who founded the Trust?"},
+  {"id":"R16","question":"Who is the central ruler of the Thieves Guild?"},
+  {
+    "id":"H01","question":"What happens to Concordian criminals sent to Pandemonium, and what controls access?",
+    "anchors":[["Orr/2-Locations/Orr/Valyria/Exile on Pandemonium.md","Exile on Pandemonium"],["Orr/2-Locations/Orr/Valyria/Pandemonium.md","🌑 Pandemonium"]],
+    "criteria":"They are exiled to a prison world in eternal disharmony; destructive resonance and overwhelming pulses affect the world; Warden Station controls access."
+  },
+  {
+    "id":"H02","question":"What is the relationship between Lolth and the collapsed gnomish megastructure?",
+    "anchors":[["Orr/1-Factions/Lolth.md","Lolth"],["Orr/2-Locations/Orr/Deep Space/Underdark Station.md","Narrative"]],
+    "criteria":"The megastructure is Underdark Station; Lolth was its automated repair and integration system. Distinguish the system from the station itself."
+  },
+  {
+    "id":"H03","question":"How does the Gith Wind Farm supply fleets, and what does it do to Kalausi's weather?",
+    "anchors":[["Orr/2-Locations/Orr/Kalausi/Gith Wind Farm.md","Gith Wind Farm"]],
+    "criteria":"It collects solar winds at the Wall and refines bulk phlogiston for fleets; redirected winds seed chaotic system-wide storms."
+  },
+  {
+    "id":"H04","question":"How do Hades and Heaven differ in the way they receive souls?",
+    "anchors":[["Orr/2-Locations/Orr/Achernar/The Hadean Process.md","Judgment and administration"],["Orr/2-Locations/Orr/Achernar/The Heavenly Process.md","Judgment and administration"]],
+    "criteria":"Hades handles initial sorting and balanced or weak signatures; Heaven judges and receives lawful or dutiful good souls. Do not claim the two courts use identical criteria."
+  },
+  {
+    "id":"H05","question":"How does distance in Meatspace compare to travel through the Astral?",
+    "anchors":[["Orr/0-Metaphysics/Planes/Material Plane.md","Appearance"],["Orr/0-Metaphysics/Planes/Astral Plane.md","Overview"]],
+    "criteria":"Meatspace is an alias for Realspace, where distances are vast; Astral travel compresses interstellar distances."
+  },
+  {
+    "id":"H06","question":"How are souls sorted at Hades, and what can happen to souls that remain there?",
+    "anchors":[["Orr/0-Metaphysics/Soul Cycle.md","Stages of the Cycle"],["Orr/2-Locations/Orr/Achernar/The Hadean Process.md","Judgment and administration"]],
+    "criteria":"Intake sorts by Luxon composition, routing strongly light or dark souls elsewhere; balanced or trivial signatures remain, and the Hadean account describes dissolution or possible reincarnation depending on coherence."
+  },
+  {"id":"U01","question":"Was The Trust corrupted by Dragon Sickness?","user_context":"The user expects yes, as an inference between the Trust's past, Quatl's description, and indirect Thieves Guild connections. It might be more appropriate for speculation than a factual scry."},
+  {"id":"U02","question":"Why is Orr so weird?","user_context":"An open-ended newcomer question with multiple possible answers, ideally relating to metaphysics and differences from the real world."},
+  {"id":"U03","question":"I thought Elementals came from the elemental planes, not Fornax?","user_context":"Contrasts Orr-specific facts with established non-Orr D&D canon."},
+  {"id":"U04","question":"Fire isn't an element.","user_context":"Contrasts Orr-specific facts with real-world chemistry."},
+  {"id":"U05","question":"What is the molecular structure of Water?","user_context":"Contrasts Orr-specific facts with real-world chemistry."},
+  {"id":"U06","question":"Can I breathe in space?","user_context":"Contrasts with real-world physics; the answer may differ between realspace, hyperspace, and subspace."},
+  {"id":"U07","question":"Who are the yuan-ti?","user_context":"The user says this is currently not established, with only a passing mention in the Far Realms article."},
+  {"id":"V01","question":"will Vlaakith go to Heaven?"}
+]

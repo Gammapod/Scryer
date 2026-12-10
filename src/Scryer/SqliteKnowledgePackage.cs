@@ -382,6 +382,37 @@ public static class SqliteKnowledgePackage
         { throw new ScryException("Could not read article aliases from the knowledge package."); }
     }
 
+    public static CompositionEvidence? ReadArticleContext(string path, KnowledgeSection selected)
+    {
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT heading,body FROM sections WHERE source_path=$path ORDER BY id";
+            command.Parameters.AddWithValue("$path", selected.Path);
+            using var reader = command.ExecuteReader();
+            var sections = new List<(string Heading, string Body)>();
+            while (reader.Read()) sections.Add((reader.GetString(0), reader.GetString(1)));
+            var matches = sections.Select((section, index) => (section, index))
+                .Where(x => x.section.Heading == selected.Heading && x.section.Body == selected.Text).ToArray();
+            if (matches.Length != 1) throw new ScryException("Selected section context is missing or ambiguous.");
+            if (Markdig.Markdown.Parse(selected.Text).FirstOrDefault() is Markdig.Syntax.HeadingBlock { Level: 1 }) return null;
+            for (var i = matches[0].index - 1; i >= 0; i--)
+            {
+                var blocks = Markdig.Markdown.Parse(sections[i].Body).ToArray();
+                if (blocks.FirstOrDefault() is not Markdig.Syntax.HeadingBlock { Level: 1 }) continue;
+                if (!blocks.Skip(1).Any(b => b is not Markdig.Syntax.ThematicBreakBlock)) return null;
+                return new(selected.Title, sections[i].Heading, sections[i].Body, selected.Aliases);
+            }
+            return null;
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        { throw new ScryException("Article context is unavailable. Rebuild or check the knowledge package."); }
+    }
+
     public static CompositionEvidence ReadArticleBody(string path, string sourcePath)
     {
         try

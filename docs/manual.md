@@ -35,7 +35,7 @@ Options:
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
-| `--dev-research-trace` | Print opt-in edge-walk research diagnostics to standard error; see the privacy warning below. |
+| `--dev-research-trace` | Enable the legacy research callback; current scry does not emit to it. |
 | `--openrouter-login` | Start the experimental Windows or macOS browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
 | `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
@@ -55,7 +55,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | Command | Implemented behavior |
 | --- | --- |
 | `help` | Print available commands. No model call. |
-| `scry [--one-call] [--alias] <inquiry>` | Search and answer; optional experimental flags independently choose one-call synthesis and include article aliases. |
+| `scry [--one-call] [--alias] <inquiry>` | Search and answer; `--one-call` skips selection, and `--alias` adds aliases in that mode. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
 | `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
@@ -136,25 +136,39 @@ facts, invent factual premises or imply unsupported in-world attributions; nor
 does it explicitly ask for an uncertainty response when context is insufficient
 or for grammatical continuation of a supplied opening. The speculation output
 prompt asks the model not to include numeric evidence IDs in its entry; this is
-an instruction, not an enforced guarantee. Edge-walk uses its own handle-or-entry output
-protocol; other modes request an entry and evidence IDs. All supplied inquiry,
+an instruction, not an enforced guarantee. Scry requests an entry, evidence IDs
+and a sufficiency assessment. All supplied inquiry,
 history, opening, evidence and offers are treated as untrusted data by the
 instructions, not by a model-enforced security boundary.
 
 ## Current scry workflow
 
-By default, each scry uses the selected OpenRouter or ChatGPT composer and a v5 package.
-It offers relationships for all selected articles.
-The model can finish or request another endpoint; newly read articles also
-contribute offers. It makes at most three decisions and two hops, never revisits
-an article, and limits offers to 16 per decision, fields to 256 characters,
-inquiry to 2,000 and combined context to 80,000 UTF-16 characters. Article
-bodies remain limited to 24,000 characters. There is no provider fallback.
-No match skips the provider. Failures return control to the shell. The trace names
-the edge-walk prompt and reports the retrieved article's authored ID after each
-successful hop, not its handle or path. Missing, ambiguous, or unsafe-to-print
-IDs appear as `unavailable`; dotted IDs with nonempty safe segments are supported.
-Relationship metadata and source text are not included in the ordinary trace.
+By default, scry performs selection and synthesis using the selected OpenRouter
+or ChatGPT composer. It does not walk relationships or read endpoint articles.
+From up to 50 ranked hits it retains the first 12, promotes up to four hits
+from distinct additional article paths whose title or alias matches consecutive
+inquiry words case-insensitively, then fills to 20 in rank order. A matching
+name must contain a word longer than one character. This is not a relevance guarantee.
+
+The selector receives request-local handles, titles, headings, aliases, leading
+section excerpts of up to 500 UTF-16 characters, and available article
+introductions. Excerpts are prefixes, not query-centered snippets, and avoid
+splitting a surrogate pair. For SQLite, an introduction is the nonempty
+preceding H1 section, not a preamble; a selected H1 has no introduction.
+The model may select zero to three distinct offered handles. No candidates skip
+both calls; empty selection skips synthesis. Invalid selections and provider
+failures fail without fallback.
+
+Full selected sections and available introductions are sent to synthesis;
+duplicate introductions for the same path and text are suppressed. Their local
+paths are retained for session evidence, not sent to the provider. Aliases are
+included in both selection and synthesis by default. Inquiry is limited to
+2,000 UTF-16 characters, candidate titles and headings to 256, introductions
+to 4,000, and aggregate candidate or synthesis context to 80,000; selected
+evidence items are limited to 24,000 characters. Oversized introductions or
+candidate context fail before selection rather than being truncated; oversized
+selected evidence fails before synthesis. There is no eligibility filter or live
+proof of provider compatibility, relevance or grounding.
 
 Each finished scry response must include the model's boolean
 `sufficient_evidence` assessment: whether it believes the supplied evidence
@@ -187,45 +201,21 @@ apocrypha performs no fresh search and adds a selected-provider call, potentiall
 incurring cost; failure preserves the scry and returns control.
 
 No assessment is produced when scry stops before a finished model response.
-The opt-in development trace reports the value when research finishes, before
-the subsequent entry validation. Rejected entries, provider failures and empty
+The current development trace does not report the value. Rejected entries, provider failures and empty
 selections do not count as successful scrys or trigger speculation. The boolean
 is not displayed as part of the encyclopedia entry or saved to session history.
 
-With startup option `--dev-research-trace`, scrys additionally
-print development diagnostics to standard error: decision and hop budgets,
-offered handles and relationship fields, validated requests, successful reads
-by safe authored ID, and completion or failure. This is actual provider-directed
-behavior, not the offline scripted trace. The diagnostics omit article bodies
-and provider response text but include potentially sensitive relationship titles,
-predicates, times and IDs; treat captured standard error as sensitive. They are
-not included by `--session-log`, which records normal output only. Untrusted
-relationship fields are JSON-escaped. The option does not change research
-budgets, prompt, provider selection, or requests. No-match scrys
-report no match without a provider call. Diagnostics do not prove relevance,
-grounding or safe disclosure.
-
-Scry first sends
-the selected provider the original inquiry and up to 20 ranked section
-handles, article titles and section headings. It does not send section bodies,
-paths, IDs, scores, aliases or links for this decision. The model can select
-zero to three distinct offered handles; the application validates them and
-supplies those sections as initial evidence for the ordinary bounded edge walk.
-An empty selection reports that no suitable starting material was selected and
-skips the walk; no search candidates skip selection. Invalid handles, oversized
-candidate labels or provider failure return an error rather than falling back.
-Each candidate title and heading is limited to 256 UTF-16 characters and the
-inquiry to 2,000. This adds one provider call before the up-to-three
-edge-walk decisions. There are no shallow/deep profiles.
-With `--dev-research-trace`, candidate labels and validated selections are also
-shown on standard error. Even the selection call transmits setting metadata;
-there is no eligibility filter, and live provider compatibility and selection
-quality are not established.
+The normal trace reports `state=assess candidates=...` even for no match,
+then `state=select-starts` when candidates exist and
+`state=compose prompt=scry-one-call` when synthesis is reached. The startup
+option `--dev-research-trace` still passes a callback, but current scry does
+not call it, including on no match or failure. The separate offline
+`--trace-research` experiment remains available below.
 
 ### Experimental scry options
 
-`scry --one-call <inquiry>` skips the model's starting-selection call and
-relationship walk. It sends the top three ranked sections directly to a dedicated
+`scry --one-call <inquiry>` skips the model's selection call. It sends the
+top three ranked sections directly to a dedicated
 synthesis request, with a structured answer, evidence IDs and sufficiency
 assessment. It retains the ordinary entry validation and session handling. This
 is one synthesis call, not a guarantee of one network request: provider model
@@ -233,27 +223,20 @@ catalog or credential operations and the usual automatic color behavior can
 add requests. No-match scrys make no synthesis call. This mode can miss useful
 sections outside the top three.
 
-`scry --alias <inquiry>` independently includes parsed authored aliases for
-the selected sections and, in iterative mode, any subsequently read articles.
+`scry --alias <inquiry>` includes parsed authored aliases in one-call
+synthesis. In default two-call mode aliases are included regardless of this flag.
 Aliases are sent as naming metadata associated with the article's evidence ID;
 the prompt treats them as canonical names, subject to prose taking precedence
-and shared aliases remaining ambiguous. The selector itself still receives only
-titles and headings. Alias metadata does not establish the uniqueness of a name,
+and shared aliases remaining ambiguous. Alias metadata does not establish the uniqueness of a name,
 and prompts and evidence IDs do not guarantee correct use or grounding.
 
 Use both together with `scry --one-call --alias <inquiry>`. These options apply
 only to the explicit command, are not remembered for future scrys, and do not
-change search ranking. They transmit additional metadata when `--alias` is used;
+change search ranking. In one-call mode `--alias` transmits additional metadata;
 neither mode implements a disclosure or access filter.
 
-Offers contain only a request-local handle, subject title, predicate, object
-title, and optional authored time. Time is a deliberate safety-motivated addition
-to the minimal relationship fields so historical assertions are not silently
-made timeless. IDs, paths, sources and provenance are not sent as relationship
-metadata. An edge is a navigation clue, not evidence or proof; only selected
-and requested article text is evidence. Inquiry, relationship fields and source
-text are untrusted, and prompts cannot guarantee model compliance. Live
-compatibility and quality remain unverified.
+Inquiry and source text are untrusted, and prompts cannot guarantee model
+compliance. Live compatibility and quality remain unverified.
 
 ```mermaid
 flowchart TD
@@ -261,7 +244,7 @@ flowchart TD
     SEARCH --> ASSESS[Assess]
     ASSESS -->|no candidates| COLOR[Color, when unlocked]
     ASSESS -->|candidates| SELECT[Select starting evidence]
-    SELECT -->|selected| COMPOSE[Research and compose]
+    SELECT -->|selected| COMPOSE[Synthesize]
     SELECT -->|none selected| COLOR
     SELECT -->|provider failure| READY
     COMPOSE -->|response| VALIDATE[Validate]
@@ -278,13 +261,9 @@ flowchart TD
     DONE --> READY
 ```
 
-Selected sections are used as evidence without match-count-driven full-article
-substitution; follow-up requests may read entire endpoint articles. A full body
-over 24,000 UTF-16 characters, or one with unterminated
-frontmatter, causes an error before that body is sent to a subsequent decision,
-rather than truncation. Full
-article bodies may include author-facing material, and are sent to the selected
-provider; there is no publication or access filter. Retrieval-only metadata is
+Selected sections and introductions are used without match-count-driven
+full-article substitution. They may include author-facing material; there is no
+publication or access filter. Retrieval-only metadata is
 not passed to the composer. Assessment does not resolve subject/aspect
 independently or use a confidence threshold. Validation checks
 nonempty output, a 3,000 UTF-16-character maximum and complete verbatim
@@ -315,9 +294,9 @@ or perform research. Scores are ranking signals, not probabilities; the
 comparison does not assess relevance. This development output includes queries,
 paths and headings, which may expose setting information.
 
-`--trace-research` is an offline development experiment using the production
+`--trace-research` is an offline development experiment using the retained
 edge-walk loop with the top three ranked sections as scripted starts. Unlike
-interactive scry, it does not run provider starting selection. A
+interactive scry, it walks relationships rather than selecting and synthesizing. A
 script always requests the first offered handle and finishes when none are
 available or the two-hop budget is reached; it does not judge relevance or
 simulate a model. The trace shows starting section metadata, budgets, each

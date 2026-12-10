@@ -12,9 +12,18 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `d298970` — apocrypha unlocked.
+**Latest commit:** `60da10d` — added alias support and one-call scry.
 
 ## Now
+
+**Evaluate two-stage scry.** Default scry now selects and composes separately,
+with aliases, bounded introductions and subject-aware candidates from existing
+lexical hits; scry no longer walks edges. Offline checks do not establish retrieval
+quality, grounding or provider compatibility. Compare query-relevant selection
+windows with the current leading excerpts next, using independently reviewed
+questions and preserving qualifications. Conduct live evaluation only with
+explicit consent. Graph-slot policies, graph presentation, local rerankers and
+BM25 retuning remain separate experiments.
 
 **Explore editorial investigation.** The user endorsed a working conceptual
 flow: Ready → Scry (Search → Research → Compose → Present) → Ready. Search
@@ -44,17 +53,16 @@ states are not a claim of implemented transitions.
   the frequency separately. Evaluate its generated anecdotes and
   provenance separately with consent; no canonical promotion is implemented.
 - **Prioritize starting search.** Standard scry now uses provider selection from
-  up to 20 candidate titles/headings before bounded research. Four user-run
-  paired cases of the earlier opt-in selector were promising, but selection
-  relevance and broad provider compatibility are not yet established.
+  up to 20 candidates before synthesis. Earlier paired cases of a different
+  selector were promising, but relevance and broad provider compatibility of the
+  new workflow are not yet established.
   Compare hand-selected search phrases offline too. Include multiple subjects,
   aspect-sensitive questions and missing or ambiguous subjects. The retired
   shallow/deep prompts were consolidated for the new workflow; hold further
   editorial prompt tuning and judgments of model research quality until starting
   search is more consistent. Live selector evaluation requires user consent.
-- An offline scripted trace observes the production edge-walk loop; the opt-in
-  provider-decision trace is mock-tested but needs a separately authorized live
-  evaluation. Scripted choices are not evidence of model behavior.
+- The offline scripted edge-walk trace remains a development experiment, not
+  the default scry workflow or evidence of model behavior.
 - Review full-article evidence size, author-facing content and disclosure risks
   before broader use; no publication or eligibility policy is implemented.
 
@@ -80,7 +88,8 @@ states are not a claim of implemented transitions.
   with consent, without assuming prompt instructions enforce either.
 - Expand the starting-search evaluation set with weak matches, aliases,
   multiple subjects, ambiguity and no result. Assess SQLite ranking independently
-  from generated-answer quality.
+  from generated-answer quality. Existing, non-held-out question sets are indexed
+  in [search experiment queries](search-experiments/queries.md).
 - Continue the incremental v2 architectural cleanup where concrete tests and
   responsibilities justify it. Avoid a generic workflow or agent framework.
 
@@ -104,12 +113,11 @@ states are not a claim of implemented transitions.
   ambiguity, related-topic menus and back navigation. Allow for bounded
   model-requested operations such as following authored links; runtime
   validation and state remain application-owned.
-- **Typed relationships and edge walk:** use for bounded research experiments.
+- **Typed relationships and edge walk:** retain for separate offline research experiments.
   The v5 package compiles distributed relationship sidecars separately from
   wiki links; offline reports and scripted navigation can inspect them. The
-  standard `scry` starts with up to three model-selected sections and permits
-  two model-requested hops. One user-reported ChatGPT session exercised
-  this workflow; mocks and that session do not establish broad provider
+  former standard `scry` permitted two model-requested hops. One user-reported ChatGPT session exercised
+  that retired workflow; mocks and that session do not establish broad provider
   compatibility, retrieval quality, grounding or disclosure safety. Review
   relationship and link warnings, source eligibility and
   disclosure, and compare initial-result and offer budgets on labeled queries.
