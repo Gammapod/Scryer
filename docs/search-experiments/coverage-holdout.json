@@ -1,0 +1,55 @@
+[
+  {
+    "id": "H01",
+    "question": "What happens to Concordian criminals sent to Pandemonium, and what controls access?",
+    "anchors": [
+      ["Orr/2-Locations/Orr/Valyria/Exile on Pandemonium.md", "Exile on Pandemonium"],
+      ["Orr/2-Locations/Orr/Valyria/Pandemonium.md", "🌑 Pandemonium"]
+    ],
+    "criteria": "They are exiled to a prison world in eternal disharmony; destructive resonance and overwhelming pulses affect the world; Warden Station controls access."
+  },
+  {
+    "id": "H02",
+    "question": "What is the relationship between Lolth and the collapsed gnomish megastructure?",
+    "anchors": [
+      ["Orr/1-Factions/Lolth.md", "Lolth"],
+      ["Orr/2-Locations/Orr/Deep Space/Underdark Station.md", "Narrative"]
+    ],
+    "criteria": "The megastructure is Underdark Station; Lolth was its automated repair and integration system. Distinguish the system from the station itself."
+  },
+  {
+    "id": "H03",
+    "question": "How does the Gith Wind Farm supply fleets, and what does it do to Kalausi's weather?",
+    "anchors": [
+      ["Orr/2-Locations/Orr/Kalausi/Gith Wind Farm.md", "Gith Wind Farm"]
+    ],
+    "criteria": "It collects solar winds at the Wall and refines bulk phlogiston for fleets; redirected winds seed chaotic system-wide storms."
+  },
+  {
+    "id": "H04",
+    "question": "How do Hades and Heaven differ in the way they receive souls?",
+    "anchors": [
+      ["Orr/2-Locations/Orr/Achernar/The Hadean Process.md", "Judgment and administration"],
+      ["Orr/2-Locations/Orr/Achernar/The Heavenly Process.md", "Judgment and administration"]
+    ],
+    "criteria": "Hades handles initial sorting and balanced or weak signatures; Heaven judges and receives lawful or dutiful good souls. Do not claim the two courts use identical criteria."
+  },
+  {
+    "id": "H05",
+    "question": "How does distance in Meatspace compare to travel through the Astral?",
+    "anchors": [
+      ["Orr/0-Metaphysics/Planes/Material Plane.md", "Appearance"],
+      ["Orr/0-Metaphysics/Planes/Astral Plane.md", "Overview"]
+    ],
+    "criteria": "Meatspace is an alias for Realspace, where distances are vast; Astral travel compresses interstellar distances."
+  },
+  {
+    "id": "H06",
+    "question": "How are souls sorted at Hades, and what can happen to souls that remain there?",
+    "anchors": [
+      ["Orr/0-Metaphysics/Soul Cycle.md", "Stages of the Cycle"],
+      ["Orr/2-Locations/Orr/Achernar/The Hadean Process.md", "Judgment and administration"]
+    ],
+    "criteria": "Intake sorts by Luxon composition, routing strongly light or dark souls elsewhere; balanced or trivial signatures remain, and the Hadean account describes dissolution or possible reincarnation depending on coherence."
+  }
+]

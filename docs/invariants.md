@@ -44,7 +44,10 @@ dispatcher`; `indeterminate input returns control`. The allowlist rejection
 itself has **no dedicated direct test**.
 
 ### CMD-03 — Scry dispatch validates the inquiry
-`scry` requires an inquiry. Retired explicit `--deep`, `--edge-walk` and
+`scry` requires an inquiry. Explicit `--one-call`, `--two-call`, `--graph-view` and `--alias`
+select experimental per-command behavior; the two call-count options are
+mutually exclusive, graph-view requires two-call, and inferred and literal inquiries do
+not activate them. Retired explicit `--deep`, `--edge-walk` and
 `--select-starts` options are rejected; they cannot select a different workflow.
 Literal and inferred inquiries remain data.
 
@@ -55,9 +58,14 @@ reinterpreted`; `START-11 explicit scry rejects retired option --deep`;
 `START-13 explicit scry rejects trailing retired option --deep`;
 `START-13 explicit scry rejects trailing retired option --edge-walk`;
 `START-13 explicit scry rejects trailing retired option --select-starts`;
-`START-14 explicit scry rejects unknown trailing option`. See the
+`START-14 explicit scry rejects unknown trailing option`;
+`OPTIONS shell forwards combined flags`;
+`OPTIONS duplicate and empty options do not invoke provider`;
+`TWO-05 shell combines alias and rejects conflicting call modes`;
+`GRAPHVIEW-05 shell requires explicit two-call option`. See the
 explicit, literal and inferred checks under START-01.
-Missing-inquiry handling has **no dedicated test**.
+Missing-inquiry handling with an experimental flag is covered by the latter
+check; a separate bare-`scry` missing-inquiry check is not identified.
 
 ### CMD-04 — Speculation uses recent exchanges and evidence
 The experimental command has no default heading; it uses the user's optional
@@ -87,8 +95,10 @@ speculation preserves original question and receives past evidence`; `custom
 speculation opening shares the response line`; `missing speculation opening rejected`;
 `OpenRouter speculation sends
 history and question`; `ChatGPT speculation request includes session history`.
-Live speculation quality and history isolation in a full mixed session are
-**untested**.
+A limited [live evaluation](search-experiments/seven-questions-live-2026-12-09.md)
+tested four undirected speculations immediately after one Trust scry each.
+General speculation quality and history isolation in a full mixed session remain
+unverified.
 
 ### APO-01 — Explicit apocrypha uses creative session context
 `apocrypha [question] [--new-search] [--start-label <label>]` bypasses semantic
@@ -133,6 +143,62 @@ offline scripted or mocked checks, not live narrative quality or grounding.
 
 ## Inquiry workflow and evidence
 
+### SW-QWEN — Explicit local two-call selector
+Only explicit `--qwen-selector <trusted-model.gguf>` replaces the selection
+decision for `--two-call`; other workflows and the selected synthesis provider
+remain independent. The application validates the returned handles using the
+same two-call protocol; local failure or invalid output does not fall back to a
+provider selector. A model input is bounded by a token budget and selection
+uses a fresh inference context. GGUF model files and native inference are
+trusted local dependencies, not an access-control or injection guarantee.
+
+**Tests:** `QWEN local selector replaces only two-call selection including graph view`;
+`QWEN invalid local handles fail without fallback and shell recovers`;
+`QWEN inference failure does not fall back and shell recovers`;
+`QWEN selector has no impact on no-match and one-call`;
+`QWEN missing model fails explicitly`;
+`QWEN CLI enables local selector independently of provider`;
+`QWEN CLI rejects missing invalid and duplicate model options`.
+The following conditional tests ran successfully with the downloaded
+Qwen3-1.7B Q8 model when `SCRYER_TEST_QWEN_MODEL` was explicitly supplied:
+`QWEN real model generates parseable offered handles locally`;
+`QWEN repeated inference does not retain prior request history`;
+`QWEN real tokenizer rejects over-budget prompt before inference`.
+This single smoke and mocks do not establish general model behavior, selection
+quality, representative performance or native safety.
+
+### SW-RERANK — Explicit local search reranking
+Only the explicit host option `--local-reranker <model.onnx> <vocab.txt>`
+wraps session search in a local in-process ONNX scorer. It scores at most the
+first 20 lexical hits and returns only those hits, in score order with stable
+lexical tie-breaking. The model and vocabulary are supplied locally; missing
+assets, malformed inputs, non-finite scores and inference failures do not
+silently fall back. This session-wide option affects fresh searches, while
+provider choice and evidence validation remain independent. Scores are not
+probabilities, access-control decisions, or proof of relevance.
+
+**Tests:** `RERANK local scoring reorders existing lexical candidates`;
+`RERANK missing local assets fail safely`;
+`RERANK oversized query fails before scoring`;
+`RERANK equal scores retain lexical order`;
+`RERANK invalid score fails without lexical fallback`;
+`RERANK scores and retains only first 20 lexical hits`;
+`RERANK inference failure does not fall back and shell remains usable`;
+`RERANK WordPiece handles accents whitespace punctuation CJK special tokens and unknown words`;
+`RERANK tokenizer rejects unpaired UTF-16 surrogates`;
+`RERANK provider selection and sourced context remain bounded after reranking`;
+`RERANK CLI explicit local model starts and announces active reranking independently of provider`;
+`RERANK CLI rejects missing invalid and duplicate local options before startup`;
+`RERANK CLI missing model fails closed and later default startup recovers`;
+`RERANK synthetic ONNX scores locally and rejects invalid UTF-16 safely`;
+`RERANK truncation preserves valid pairs and does not hide malformed UTF-16`.
+`RERANK real local ONNX model orders Berlin above unrelated text` runs only
+when explicit model and vocabulary test environment variables are supplied.
+These checks do not establish full tokenizer parity, ranking quality, secrecy,
+performance, or grounding. The initial
+[local retrieval smoke](search-experiments/minilm-local-smoke-2026-12-09.md)
+showed both promotions and evidence displacement.
+
 ### SW-02 — Search-entry failure returns before the workflow
 A search adapter's entry-validation failure prevents search and composition.
 Vault metadata warnings do not currently block package creation.
@@ -140,7 +206,7 @@ Vault metadata warnings do not currently block package creation.
 **Test:** `SW-02 search validation failure stops workflow`.
 
 ### SW-03 — Composition context is bounded
-Composition starts with at most three provider-selected projected sections and
+Default composition starts with at most three provider-selected projected sections and
 may add two full endpoint articles; each body is capped at 24,000 UTF-16
 characters and combined context at 80,000. Factual scry does not include
 session history. These bounds do not prove grounding or an access policy.
@@ -149,8 +215,90 @@ session history. These bounds do not prove grounding or an access policy.
 `EW-14 two requests follow newly retrieved offers within hop limit`;
 `SW-07 SQLite scry composes from ranked bounded package evidence`.
 
+The experimental `--one-call` path instead sends up to three ranked sections
+directly to one synthesis decision; it retains evidence and context limits. The
+`OPTIONS one-call bypasses selection and hides aliases by default` check
+covers routing, not every limit.
+
+### SW-ONE — Explicit one-call synthesis
+An explicit `--one-call` scry bypasses model starting selection and graph walks,
+uses at most three lexical sections, validates returned evidence IDs and entry,
+and reports model-assessed sufficiency. No match skips synthesis. Provider
+selection remains explicit and there is no fallback. This is one synthesis
+decision, not a limit on credential/catalog requests or later automatic color.
+
+**Tests:** `OPTIONS one-call bypasses selection and hides aliases by default`;
+`OPTIONS one-call supplies authored aliases when requested`;
+`OPTIONS one-call rejects unavailable evidence IDs`;
+`OPTIONS ChatGPT one-call request contains aliases and no handle schema`;
+`OPTIONS OpenRouter one-call omits aliases by default`. These mocked checks do
+not establish live grounding, completeness, or provider reliability. One-call
+no-match, entry rejection, and its context bounds lack dedicated named checks.
+
+### SW-TWO — Explicit two-call selection and synthesis
+An explicit `--two-call` scry deterministically assembles at most 20 candidate
+sections, exposes bounded excerpts and any available level-one introductory
+context for one model-selection decision, validates zero to three distinct
+offered handles, then makes one synthesis decision with only selected sections
+and their available sourced introductions. A no-match or empty selection
+skips synthesis; invalid handles and provider failures return control without
+fallback. Introductory text is untrusted context, not proof that it qualifies
+all descendants. No disclosure or epistemic eligibility policy is implemented.
+`--alias` adds aliases to selected section evidence. These are two model
+decisions, not a guarantee about catalog, credential, or later color requests.
+
+**Tests:** `TWO-01 selects bounded excerpts then composes selected evidence with
+context`; `TWO-02 rejects unoffered handles before composition`; `TWO-03 empty
+selection skips synthesis`; `TWO-04 rejects duplicate handles before
+composition`; `TWO-05 shell combines alias and rejects conflicting call modes`;
+`TWO-06 provider mocks receive bounded projected snippets and context`;
+`TWO-07 excerpt bound preserves UTF-16 surrogate pairs`; `TWO-08 SQLite
+retrieves scoped introduction and graph source evidence`; `TWO-09 no match
+skips both provider decisions`; `TWO-10 oversized introduction stops before
+provider`; `TWO-11 candidate assembly bounds lexical and graph additions`;
+`TWO-12 equal labels remain distinct and expose different snippets`;
+`TWO-13 diagnostic trace omits snippets and introduction text`;
+`TWO-14 introduction scope stops at the nearest level-one heading`;
+`TWO-15 SQLite end-to-end selects snippets and keeps only selected source evidence`;
+`TWO-16 one top-level heading never inherits a prior top-level introduction`. These are
+offline checks; live retrieval, grounding, selection quality and provider
+compatibility are not established.
+
+### SW-GRAPH — Optional graph selection presentation
+Explicit `--two-call --graph-view` presents the same bounded candidate sections,
+excerpts and introductions as the flat two-call path, grouped into request-local
+article nodes with bounded typed semantic/wiki navigation edges. Only candidate
+article endpoints are offered; source pointers refer only to uniquely matched
+offered section handles. Local paths, authored IDs, sidecar paths and unoffered
+source metadata are not sent. The model may select only offered section handles,
+which are validated by the application; graph edges are not synthesis evidence.
+Graph input is bounded, metadata is untrusted, and invalid metadata fails closed.
+Explicit `--alias` supplies candidate aliases to both selection presentations;
+without it aliases are not projected. There is no access or disclosure policy,
+and this mode does not guarantee relevance, grounding or provider compatibility.
+
+**Tests:** `GRAPHVIEW-01 same section candidates gain graph navigation but edges
+are not evidence`; `GRAPHVIEW-02 projection uses local handles and omits private
+paths`; `GRAPHVIEW-03 graph and flat modes offer identical section candidates`;
+`GRAPHVIEW-04 node handles cannot be selected as evidence`;
+`GRAPHVIEW-05 shell requires explicit two-call option`;
+`GRAPHVIEW-06 alias opt-in supplies matching metadata in both presentations`;
+`GRAPHVIEW-07 graph projection limits offered edges`;
+`GRAPHVIEW-08 SQLite graph distinguishes wiki links and authored source pointers`;
+`GRAPHVIEW-09 provider mocks send graph as untrusted navigation without paths`;
+`GRAPHVIEW-10 oversized graph metadata fails before provider`;
+`GRAPHVIEW-11 diagnostics expose graph structure without paths or excerpt text`;
+`GRAPHVIEW-12 ambiguous heading pointers are omitted while exact wiki sources resolve`;
+`GRAPHVIEW-13 SQLite graph excludes edges to unoffered articles`.
+These synthetic and mocked checks do not establish live selection quality. A
+user-authorized [seven-question paired ChatGPT comparison](search-experiments/graph-presentation-live-2026-12-09.md)
+observed no reliable graph-presentation benefit; broad provider compatibility,
+relevance and grounding remain unverified.
+
 ### SW-04 — Composition uses the editorial research prompt
-Scry uses a shared contract, factual instructions and the edge-walk protocol.
+Default scry uses a shared contract, factual instructions and the edge-walk
+protocol; the experimental one-call path uses a dedicated structured synthesis
+protocol.
 **Tests:** `PROMPT-01 OpenRouter edge-walk request assembles contract and task`;
 `PROMPT-01 ChatGPT edge-walk request assembles contract and task`.
 
@@ -225,13 +373,23 @@ evidence to full article`.
 
 ### EVID-01 — Model-facing evidence must be narrowly projected
 The workflow projects search candidates into `CompositionEvidence` before
-invoking the composer. The current projection contains only title, heading and
-text; record IDs, source paths, aliases, links, frontmatter, scores and match
-reasons remain outside that contract. The provider adapter assigns
+invoking the composer. The default projection contains only title, heading and
+text; explicit `--alias` additionally includes parsed authored aliases for
+starting and walked articles. In `--two-call`, explicit `--alias` also exposes
+candidate aliases during selection. In `--two-call`, bounded excerpts and
+introductions of up to 20 candidates are transmitted to the selection provider;
+only selected full sections and sourced introductions are used for synthesis
+and retained as evidence. Record IDs, source paths, links, raw frontmatter,
+scores and match reasons remain outside that contract. The provider adapter assigns
 request-local evidence IDs.
 
 **Tests:** `EVID-01 composer receives only projected evidence fields`;
-`EVID-01 serialized composition excludes retrieval-only metadata`. The tests
+`EVID-01 serialized composition excludes retrieval-only metadata`;
+`OPTIONS one-call supplies authored aliases when requested`;
+`OPTIONS alias works independently with iterative research`;
+`OPTIONS iterative aliases include followed article metadata`;
+`OPTIONS ChatGPT one-call request contains aliases and no handle schema`;
+`OPTIONS OpenRouter one-call omits aliases by default`. The tests
 cover the composition boundary and mocked provider request, not whether the
 selected text or its title and heading are eligible for disclosure. No general
 access policy is implemented.
@@ -252,8 +410,9 @@ The ordinary trace identifies the edge-walk prompt and each retrieved article's 
 ID, not its handle or path; dotted IDs with nonempty safe segments are supported.
 Missing, ambiguous or unsafe-to-print IDs are `unavailable`. It excludes source
 text and relationship metadata. The selected provider is used without fallback.
-No live model quality, provider compatibility, eligibility or
-grounding is established.
+An authorized [live ChatGPT comparison](search-experiments/seven-questions-live-2026-12-09.md)
+observed both useful answers and grounding failures. Broad provider
+compatibility, eligibility, model quality and grounding are not established.
 
 **Tests:** `EW-01 package preserves authored time in edge offers`; `EW-02
 requested other endpoint adds evidence and offers incoming edges`; `EW-03 stale

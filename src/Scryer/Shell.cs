@@ -101,7 +101,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--one-call] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry [--one-call|--two-call] [--graph-view] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "connect":
             case "disconnect":
@@ -116,7 +116,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             case "scry":
                 if (!literalInquiry && depth == 0 && argument == "--help")
                 {
-                    output.WriteLine("Usage: scry [--one-call] [--alias] <inquiry>");
+                    output.WriteLine("Usage: scry [--one-call|--two-call] [--graph-view] [--alias] <inquiry>");
                     break;
                 }
                 var scryOptions = new ScryOptions();
@@ -125,19 +125,25 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 {
                     var tokens = Regex.Matches(argument, "\"[^\"]*\"|'[^']*'|\\S+").Select(m => m.Value).ToArray();
                     var one = false;
+                    var two = false;
                     var alias = false;
+                    var graphView = false;
                     var invalid = false;
                     var words = new List<string>();
                     foreach (var token in tokens)
                     {
                         if (token == "--one-call" && !one) one = true;
+                        else if (token == "--two-call" && !two) two = true;
                         else if (token == "--alias" && !alias) alias = true;
+                        else if (token == "--graph-view" && !graphView) graphView = true;
                         else if (token.StartsWith("--", StringComparison.Ordinal) || (words.Count == 0 && token.StartsWith('-'))) invalid = true;
                         else words.Add(token);
                     }
                     if (invalid) { output.WriteLine("Unknown option. Try scry --help."); break; }
+                    if (one && two) { output.WriteLine("Choose either --one-call or --two-call."); break; }
+                    if (graphView && !two) { output.WriteLine("--graph-view requires --two-call."); break; }
                     argument = string.Join(" ", words);
-                    scryOptions = new(one, alias);
+                    scryOptions = new(one, alias, two, graphView);
                 }
                 if (!literalInquiry) argument = argument.Trim('"', '\'');
                 if (string.IsNullOrWhiteSpace(argument))
@@ -154,7 +160,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 var accepted = false;
                 try
                 {
-                    if (scryOptions.OneCall || scryOptions.Alias)
+                    if (scryOptions.OneCall || scryOptions.Alias || scryOptions.TwoCall)
                     {
                         var optionsLookup = lookup as IOptionsScryLookup ?? throw new ScryException("Scry options are unavailable for this knowledge source.");
                         var outcome = optionsLookup.LookupOutcome(argument, scryOptions, command => Trace(depth + 2, command), researchTrace);

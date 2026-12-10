@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Scryer;
 
-public sealed record ScryOptions(bool OneCall = false, bool Alias = false);
+public sealed record ScryOptions(bool OneCall = false, bool Alias = false, bool TwoCall = false, bool GraphView = false);
 public sealed record SingleScryResponse(string Entry, int[] EvidenceIds, bool SufficientEvidence);
 public interface ISingleScryComposer
 {

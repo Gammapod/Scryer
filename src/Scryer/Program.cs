@@ -78,6 +78,9 @@ var researchTraceEnabled = false;
 string? ollamaDecisionModel = null;
 string? chatGptModel = null;
 string? openRouterModel = null;
+string? rerankerModel = null;
+string? rerankerVocabulary = null;
+string? qwenSelectorModel = null;
 var allowPaid = false;
 for (var i = 0; i < args.Length; i++)
 {
@@ -104,9 +107,19 @@ for (var i = 0; i < args.Length; i++)
         openRouterModel = args[++i];
     else if (args[i] == "--allow-paid" && !allowPaid)
         allowPaid = true;
+    else if (args[i] == "--qwen-selector" && i + 1 < args.Length && qwenSelectorModel is null &&
+             !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-'))
+        qwenSelectorModel = args[++i];
+    else if (args[i] == "--local-reranker" && i + 2 < args.Length && rerankerModel is null &&
+             !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-') &&
+             !string.IsNullOrWhiteSpace(args[i + 2]) && !args[i + 2].StartsWith('-'))
+    {
+        rerankerModel = args[++i];
+        rerankerVocabulary = args[++i];
+    }
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--local-reranker <model.onnx> <vocab.txt>] [--qwen-selector <trusted-model.gguf>] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
@@ -142,6 +155,8 @@ var terminal = Console.Out;
 KnowledgePackageLease? package = null;
 try
 {
+    using var reranker = rerankerModel is null ? null : new MiniLmReranker(rerankerModel, rerankerVocabulary!);
+    using var qwenSelector = qwenSelectorModel is null ? null : new QwenTwoCallSelector(qwenSelectorModel);
     if (logEnabled)
     {
         // The explicit flag authorizes replacing the fixed session log.
@@ -163,6 +178,7 @@ try
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
     output.WriteLine("SCRYER ONLINE — SQLite prototype");
+    if (qwenSelector is not null) output.WriteLine("Two-call selector: local Qwen GGUF (synthesis still uses the selected provider). Use only trusted model files.");
     output.WriteLine("Ask a question or type help for commands. Selected excerpts or full article bodies may be sent to the model provider.");
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
     if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace may expose sensitive relationship metadata.");
@@ -232,7 +248,9 @@ try
         }
         else output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (currently unavailable on this platform).");
     }
-    var search = new SqliteKnowledgeSearch(package.Path);
+    var sqliteSearch = new SqliteKnowledgeSearch(package.Path);
+    IKnowledgeSearch search = reranker is null ? sqliteSearch : new RerankedKnowledgeSearch(sqliteSearch, reranker.Score);
+    if (reranker is not null) output.WriteLine("Local ONNX reranking enabled; composition still uses the selected provider.");
     string ManageProvider(string action, string provider, bool forget)
     {
         if (selectionStore is null) return "Could not locate the local application-data directory.";
@@ -318,13 +336,13 @@ try
         }
     }
     var shell = new Shell(output, intentParser,
-        new ScryLookup(search, selectedComposer), new Speculation(search, selectedComposer), ManageProvider,
+        new ScryLookup(search, selectedComposer, new ScryLookup.SqliteEdgeWalkGraph(sqliteSearch), qwenSelector), new Speculation(search, selectedComposer), ManageProvider,
         researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
         new Apocrypha(search, selectedComposer));
     Action<string?>? recordInput = sessionOutput is null ? null : sessionOutput.RecordInput;
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }
-catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ScryException)
 {
     Console.Error.WriteLine($"Could not start Scryer: {e.Message}");
     Environment.ExitCode = 1;

@@ -13,6 +13,342 @@ void Check(bool condition, string name)
 var startHits = Enumerable.Range(1, 25).Select(i => new SearchHit(
     new KnowledgeSection($"id{i}", $"Title {i}", $"Heading {i}", $"secret body {i}", $"path{i}", [], []),
     26 - i, [])).ToArray();
+var localComposer = new TwoCallTestComposer();
+var localSelector = new ScriptedTwoSelector(_ => ["c2"]);
+new ScryLookup(new TwoCallTestSearch(), localComposer, new EmptyGraph(), localSelector)
+    .LookupOutcome("question", new ScryOptions(TwoCall: true, GraphView: true), _ => { });
+Check(localSelector.Calls == 1 && localSelector.Request!.Graph is not null && localComposer.SelectCount == 0 &&
+    localComposer.ComposeCount == 1 && localComposer.Evidence.Any(e => e.Text == "unselected detail"),
+    "QWEN local selector replaces only two-call selection including graph view");
+var badLocalComposer = new TwoCallTestComposer();
+var badLocal = new ScriptedTwoSelector(_ => ["c999"]);
+var localOutput = new StringWriter();
+var localShell = new Shell(localOutput, null, new ScryLookup(new TwoCallTestSearch(), badLocalComposer, new EmptyGraph(), badLocal));
+localShell.Execute("scry --two-call question");
+localShell.Execute("help");
+Check(badLocal.Calls == 1 && badLocalComposer.SelectCount == 0 && badLocalComposer.ComposeCount == 0 &&
+    localOutput.ToString().Contains("unavailable or duplicate") && localOutput.ToString().Contains("help"),
+    "QWEN invalid local handles fail without fallback and shell recovers");
+var failedLocalComposer = new TwoCallTestComposer();
+var failedLocal = new ScriptedTwoSelector(_ => throw new ScryException("Local selector failed."));
+var failedLocalOutput = new StringWriter();
+var failedLocalShell = new Shell(failedLocalOutput, null,
+    new ScryLookup(new TwoCallTestSearch(), failedLocalComposer, new EmptyGraph(), failedLocal));
+failedLocalShell.Execute("scry --two-call question");
+failedLocalShell.Execute("help");
+Check(failedLocal.Calls == 1 && failedLocalComposer.SelectCount == 0 && failedLocalComposer.ComposeCount == 0 &&
+    failedLocalOutput.ToString().Contains("Local selector failed.") && failedLocalOutput.ToString().Contains("help"),
+    "QWEN inference failure does not fall back and shell recovers");
+var untouchedSelector = new ScriptedTwoSelector(_ => throw new Exception("Selector must not be called"));
+var untouchedComposer = new TwoCallTestComposer();
+new ScryLookup(new EmptyTwoCallSearch(), untouchedComposer, new EmptyGraph(), untouchedSelector)
+    .LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { });
+new ScryLookup(new TwoCallTestSearch(), untouchedComposer, new EmptyGraph(), untouchedSelector)
+    .LookupOutcome("question", new ScryOptions(OneCall: true), _ => { });
+Check(untouchedSelector.Calls == 0 && untouchedComposer.SelectCount == 0 && untouchedComposer.ComposeCount == 1,
+    "QWEN selector has no impact on no-match and one-call");
+using (var missingQwen = new QwenTwoCallSelector("missing-qwen.gguf"))
+{
+    var missingFailed = false;
+    try { missingQwen.SelectTwoCall(new("question", [])); }
+    catch (ScryException) { missingFailed = true; }
+    Check(missingFailed, "QWEN missing model fails explicitly");
+}
+var qwenModel = Environment.GetEnvironmentVariable("SCRYER_TEST_QWEN_MODEL");
+if (qwenModel is not null)
+{
+    using var qwen = new QwenTwoCallSelector(qwenModel);
+    var request = new TwoCallRequest("What is the capital of Germany?", [
+        new("c1", "Germany", "Capital", "Berlin is the capital of Germany.", null),
+        new("c2", "Weather", "Rain", "Rain falls from clouds.", null)]);
+    var timer = System.Diagnostics.Stopwatch.StartNew();
+    var actual = qwen.SelectTwoCall(request);
+    timer.Stop();
+    Console.WriteLine($"QWEN real inference elapsed={timer.Elapsed.TotalSeconds:F1}s handles={string.Join(",", actual)}");
+    Check(actual.SequenceEqual(["c1"]),
+        "QWEN real model generates parseable offered handles locally");
+    qwen.SelectTwoCall(new("Which candidate discusses rain?", request.Candidates));
+    var repeated = qwen.SelectTwoCall(request);
+    Check(actual.SequenceEqual(repeated), "QWEN repeated inference does not retain prior request history");
+    var overBudget = false;
+    try { qwen.SelectTwoCall(new(string.Concat(Enumerable.Repeat(" unrelated", 100000)), [])); }
+    catch (ScryException e) { overBudget = e.Message.Contains("token budget"); }
+    Check(overBudget, "QWEN real tokenizer rejects over-budget prompt before inference");
+}
+var rerankSeen = 0;
+var rerankedSearch = new RerankedKnowledgeSearch(new TwoCallTestSearch(), (query, text) =>
+{
+    rerankSeen++;
+    return text.Contains("Second") ? 1 : 0;
+});
+var rerankedHits = rerankedSearch.Search("question");
+Check(rerankSeen == 2 && rerankedHits[0].Section.Title.Contains("Second"),
+    "RERANK local scoring reorders existing lexical candidates");
+var rerankMissing = false;
+try { using var unused = new MiniLmReranker("missing-model.onnx", "missing-vocab.txt"); }
+catch (ScryException) { rerankMissing = true; }
+Check(rerankMissing, "RERANK missing local assets fail safely");
+var rerankLong = false;
+try { rerankedSearch.Search(new string('x', 2001)); }
+catch (ScryException) { rerankLong = true; }
+Check(rerankLong && rerankSeen == 2, "RERANK oversized query fails before scoring");
+var tiedSearch = new RerankedKnowledgeSearch(new TwoCallTestSearch(), (_, _) => 1);
+Check(tiedSearch.Search("question").Select(h => h.Section.Title)
+    .SequenceEqual(new TwoCallTestSearch().Search("question").Select(h => h.Section.Title)),
+    "RERANK equal scores retain lexical order");
+var invalidScore = false;
+try { new RerankedKnowledgeSearch(new TwoCallTestSearch(), (_, _) => float.NaN).Search("question"); }
+catch (ScryException) { invalidScore = true; }
+Check(invalidScore, "RERANK invalid score fails without lexical fallback");
+var cappedCalls = 0;
+var capped = new RerankedKnowledgeSearch(new GraphTwoCallSearch(), (_, _) => ++cappedCalls);
+var cappedHits = capped.Search("question");
+Check(cappedCalls == 20 && cappedHits.Count == 20 && cappedHits[0].Section.Title == "Title 20" &&
+    cappedHits.All(h => h.Section.Title != "Title 21"), "RERANK scores and retains only first 20 lexical hits");
+var failingCalls = 0;
+var failingSearch = new RerankedKnowledgeSearch(new GraphTwoCallSearch(), (_, _) =>
+    ++failingCalls == 3 ? throw new ScryException("Local reranker inference failed.") : 1);
+var failingComposer = new TwoCallTestComposer();
+var failingOutput = new StringWriter();
+var failingShell = new Shell(failingOutput, null, new ScryLookup(failingSearch, failingComposer, new EmptyGraph()));
+failingShell.Execute("scry --two-call question");
+failingShell.Execute("help");
+Check(failingCalls == 3 && failingComposer.SelectCount == 0 && failingComposer.ComposeCount == 0 &&
+    failingOutput.ToString().Contains("Local reranker inference failed.") && failingOutput.ToString().Contains("help"),
+    "RERANK inference failure does not fall back and shell remains usable");
+var tokenVocabulary = new Dictionary<string, int>(StringComparer.Ordinal) {
+    ["[UNK]"] = 0, ["[CLS]"] = 1, ["[SEP]"] = 2, ["[PAD]"] = 3, ["[MASK]"] = 4,
+    ["cafe"] = 5, ["un"] = 6, ["##aff"] = 7, ["##able"] = 8, ["!"] = 9,
+    ["中"] = 10, ["文"] = 11, ["hello"] = 12, ["world"] = 13, ["\U00020000"] = 14
+};
+Check(MiniLmReranker.Tokenize("CAFÉ\tunaffable!中文 [MASK] hello\u0000 world \U00020000",
+        tokenVocabulary, 0).SequenceEqual([5, 6, 7, 8, 9, 10, 11, 4, 12, 13, 14]) &&
+    MiniLmReranker.Tokenize("unfindable", tokenVocabulary, 0).SequenceEqual([0]),
+    "RERANK WordPiece handles accents whitespace punctuation CJK special tokens and unknown words");
+var invalidUtf16 = false;
+try { MiniLmReranker.Tokenize("hello\ud800", tokenVocabulary, 0); }
+catch (ArgumentException) { invalidUtf16 = true; }
+var invalidLowUtf16 = false;
+try { MiniLmReranker.Tokenize("\udc00world", tokenVocabulary, 0); }
+catch (ArgumentException) { invalidLowUtf16 = true; }
+Check(invalidUtf16 && invalidLowUtf16, "RERANK tokenizer rejects unpaired UTF-16 surrogates");
+var rerankComposer = new TwoCallTestComposer { Choices = ["c2"] };
+new ScryLookup(rerankedSearch, rerankComposer, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { });
+Check(rerankComposer.Request!.Candidates[0].Title == "Second" &&
+    rerankComposer.Evidence.Any(e => e.Text == "selected detail") &&
+    rerankComposer.Evidence.Any(e => e.Text == "Context qualification") &&
+    rerankComposer.Evidence.All(e => e.Text != "unselected detail"),
+    "RERANK provider selection and sourced context remain bounded after reranking");
+var rerankModel = Environment.GetEnvironmentVariable("SCRYER_TEST_ONNX_MODEL");
+var rerankVocab = Environment.GetEnvironmentVariable("SCRYER_TEST_ONNX_VOCAB");
+if (rerankModel is not null && rerankVocab is not null)
+{
+    using var realReranker = new MiniLmReranker(rerankModel, rerankVocab);
+    var positive = realReranker.Score("What is the capital of Germany?", "Berlin is the capital of Germany.");
+    var negative = realReranker.Score("What is the capital of Germany?", "The weather is sunny today.");
+    Check(positive > negative, "RERANK real local ONNX model orders Berlin above unrelated text");
+}
+var twoComposer = new TwoCallTestComposer();
+var twoSearch = new TwoCallTestSearch();
+var twoLookup = new ScryLookup(twoSearch, twoComposer, new EmptyGraph());
+var graphSelect = new TwoCallTestComposer();
+var graphTrace = new List<string>();
+var graphResult = new ScryLookup(new GraphViewTestSearch(), graphSelect, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(TwoCall: true, GraphView: true), _ => { }, graphTrace.Add);
+Check(graphResult.Accepted && graphSelect.SelectCount == 1 && graphSelect.ComposeCount == 1 &&
+    graphSelect.Request!.Graph is { Nodes.Count: 2, Edges.Count: 1 } &&
+    graphSelect.Request.Candidates.Count == 2 && graphSelect.Evidence.All(e => !e.Text.Contains("links_to")),
+    "GRAPHVIEW-01 same section candidates gain graph navigation but edges are not evidence");
+var graphJson = TwoCall.Input(graphSelect.Request);
+Check(graphJson.Contains("links_to") && graphJson.Contains("Visible") &&
+    !graphJson.Contains("PRIVATE_PATH") && graphJson.Contains("source_handles") &&
+    graphSelect.Request.Graph!.Edges[0].SourceHandles.SequenceEqual(["c1"]),
+    "GRAPHVIEW-02 projection uses local handles and omits private paths");
+var flatSelect = new TwoCallTestComposer();
+new ScryLookup(new GraphViewTestSearch(), flatSelect, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { });
+Check(flatSelect.Request!.Graph is null &&
+    flatSelect.Request.Candidates.SequenceEqual(graphSelect.Request.Candidates),
+    "GRAPHVIEW-03 graph and flat modes offer identical section candidates");
+var invalidGraphSelect = new TwoCallTestComposer { Choices = ["n1"] };
+var nodeRejected = false;
+try { new ScryLookup(new GraphViewTestSearch(), invalidGraphSelect, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(TwoCall: true, GraphView: true), _ => { }); }
+catch (ScryException) { nodeRejected = true; }
+Check(nodeRejected && invalidGraphSelect.ComposeCount == 0,
+    "GRAPHVIEW-04 node handles cannot be selected as evidence");
+var graphShellOutput = new StringWriter();
+var graphShellComposer = new TwoCallTestComposer();
+var graphShell = new Shell(graphShellOutput, null, new ScryLookup(new GraphViewTestSearch(), graphShellComposer, new EmptyGraph()));
+graphShell.Execute("scry --graph-view question");
+graphShell.Execute("scry --two-call --graph-view question");
+Check(graphShellOutput.ToString().Contains("--graph-view requires --two-call") && graphShellComposer.SelectCount == 1 &&
+    graphShellComposer.Request!.Graph is not null,
+    "GRAPHVIEW-05 shell requires explicit two-call option");
+var graphOptionsSearch = new GraphViewTestSearch();
+var graphWithAliases = new TwoCallTestComposer();
+var flatWithAliases = new TwoCallTestComposer();
+new ScryLookup(graphOptionsSearch, graphWithAliases, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(Alias: true, TwoCall: true, GraphView: true), _ => { });
+new ScryLookup(graphOptionsSearch, flatWithAliases, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(Alias: true, TwoCall: true), _ => { });
+Check(graphWithAliases.Request!.Candidates[0].Aliases!.SequenceEqual(["Visible alias"]) &&
+    flatWithAliases.Request!.Candidates[0].Aliases!.SequenceEqual(["Visible alias"]) &&
+    TwoCall.Input(graphWithAliases.Request).Contains("Visible alias") &&
+    TwoCall.Input(flatWithAliases.Request).Contains("Visible alias"),
+    "GRAPHVIEW-06 alias opt-in supplies matching metadata in both presentations");
+var excessiveEdges = Enumerable.Repeat(new CandidateLink("PRIVATE_PATH/First.md", "PRIVATE_PATH/Second.md",
+    "semantic", "links_to", null, []), 40).ToArray();
+var limitedGraph = TwoCall.ProjectGraph(graphOptionsSearch.Search("question"), graphSelect.Request.Candidates, excessiveEdges);
+Check(limitedGraph.Edges.Count == TwoCall.GraphEdgeLimit,
+    "GRAPHVIEW-07 graph projection limits offered edges");
+var graphChatHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
+var graphRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handles\":[\"c1\"]}"}}]}""" };
+new ChatGptComposer("token", "model", new HttpClient(graphChatHandler)).SelectTwoCall(graphSelect.Request);
+new OpenRouterComposer("key", new HttpClient(graphRouterHandler)).SelectTwoCall(graphSelect.Request);
+Check(graphChatHandler.Body.Contains("links_to") && graphRouterHandler.Body.Contains("links_to") &&
+    graphChatHandler.Body.Contains("navigation clues") && graphRouterHandler.Body.Contains("navigation clues") &&
+    !graphChatHandler.Body.Contains("PRIVATE_PATH") && !graphRouterHandler.Body.Contains("PRIVATE_PATH"),
+    "GRAPHVIEW-09 provider mocks send graph as untrusted navigation without paths");
+var badGraphMetadata = false;
+try { TwoCall.ProjectGraph(graphOptionsSearch.Search("question"), graphSelect.Request.Candidates,
+    [new("PRIVATE_PATH/First.md", "PRIVATE_PATH/Second.md", "semantic", new string('x', 257), null, [])]); }
+catch (ScryException) { badGraphMetadata = true; }
+Check(badGraphMetadata, "GRAPHVIEW-10 oversized graph metadata fails before provider");
+Check(graphTrace.Any(t => t.Contains("graph-node=n1")) &&
+    graphTrace.Any(t => t.Contains("graph-edge") && t.Contains("links_to")) &&
+    graphTrace.All(t => !t.Contains("PRIVATE_PATH") && !t.Contains("Visible first")),
+    "GRAPHVIEW-11 diagnostics expose graph structure without paths or excerpt text");
+var repeatedGraphHits = new[] {
+    new SearchHit(new("a", "A", "Repeated", "First source", "a.md", [], []), 1, []),
+    new SearchHit(new("a", "A", "Repeated", "Second source", "a.md", [], []), 1, []),
+    new SearchHit(new("b", "B", "Overview", "Target", "b.md", [], []), 1, [])
+};
+var repeatedGraphOffers = repeatedGraphHits.Select((h, i) =>
+    new TwoCallCandidate($"c{i + 1}", h.Section.Title, h.Section.Heading, h.Section.Text, null)).ToArray();
+var repeatedGraph = TwoCall.ProjectGraph(repeatedGraphHits, repeatedGraphOffers, [
+    new("a.md", "b.md", "semantic", "related_to", null, [new("a.md", "Repeated", null)]),
+    new("a.md", "b.md", "wiki", null, null, [new("a.md", "Repeated", "Second source")])
+]);
+Check(repeatedGraph.Edges[0].SourceHandles.Count == 0 &&
+    repeatedGraph.Edges[1].SourceHandles.SequenceEqual(["c2"]),
+    "GRAPHVIEW-12 ambiguous heading pointers are omitted while exact wiki sources resolve");
+var twoTrace = new List<string>();
+var twoResult = twoLookup.LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { }, twoTrace.Add);
+Check(twoResult.Accepted && twoComposer.SelectCount == 1 && twoComposer.ComposeCount == 1 &&
+    twoComposer.Request!.Candidates.Count == 2 && twoComposer.Request.Candidates[0].Excerpt.Contains("selected detail") &&
+    twoComposer.Evidence.Any(e => e.Text.Contains("Context qualification")) &&
+    twoComposer.Evidence.Any(e => e.Text.Contains("selected detail")) &&
+    !twoComposer.Evidence.Any(e => e.Text.Contains("unselected detail")),
+    "TWO-01 selects bounded excerpts then composes selected evidence with context");
+Check(twoTrace.Any(t => t.Contains("two-selected=c1")) && twoTrace.Any(t => t.Contains("introduction=yes")) &&
+    twoTrace.All(t => !t.Contains("selected detail") && !t.Contains("Context qualification")),
+    "TWO-13 diagnostic trace omits snippets and introduction text");
+twoComposer.Choices = ["not-offered"];
+var twoInvalid = false;
+try { twoLookup.LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { }); }
+catch (ScryException) { twoInvalid = true; }
+Check(twoInvalid && twoComposer.ComposeCount == 1, "TWO-02 rejects unoffered handles before composition");
+twoComposer.Choices = [];
+var twoEmpty = twoLookup.LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { });
+Check(!twoEmpty.Accepted && twoComposer.ComposeCount == 1, "TWO-03 empty selection skips synthesis");
+twoComposer.Choices = ["c1", "c1"];
+var twoDuplicate = false;
+try { twoLookup.LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { }); }
+catch (ScryException) { twoDuplicate = true; }
+Check(twoDuplicate && twoComposer.ComposeCount == 1, "TWO-04 rejects duplicate handles before composition");
+var noTwoCalls = new TwoCallTestComposer();
+var noTwoResult = new ScryLookup(new EmptyTwoCallSearch(), noTwoCalls, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { });
+Check(noTwoResult.NoMatch && noTwoCalls.SelectCount == 0 && noTwoCalls.ComposeCount == 0,
+    "TWO-09 no match skips both provider decisions");
+var largeTwoCalls = new TwoCallTestComposer();
+var largeIntroRejected = false;
+try { new ScryLookup(new LargeContextSearch(), largeTwoCalls, new EmptyGraph()).LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { }); }
+catch (ScryException) { largeIntroRejected = true; }
+Check(largeIntroRejected && largeTwoCalls.SelectCount == 0, "TWO-10 oversized introduction stops before provider");
+twoComposer.Choices = ["c1"];
+var twoShellOutput = new StringWriter();
+var twoShell = new Shell(twoShellOutput, null, twoLookup);
+twoShell.Execute("scry --two-call --alias question");
+var twoBeforeConflict = twoComposer.SelectCount;
+twoShell.Execute("scry --two-call --one-call question");
+Check(twoComposer.SelectCount == twoBeforeConflict && twoShellOutput.ToString().Contains("Choose either --one-call or --two-call") &&
+    twoComposer.Evidence.Any(e => e.Text.Contains("selected detail") && e.Aliases is not null),
+    "TWO-05 shell combines alias and rejects conflicting call modes");
+var twoChatHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
+var twoRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handles\":[\"c1\"]}"}}]}""" };
+var twoProviderRequest = new TwoCallRequest("question", [new("c1", "Title", "Heading", "Visible snippet", "Context warning")]);
+var twoChatChoices = new ChatGptComposer("token", "model", new HttpClient(twoChatHandler)).SelectTwoCall(twoProviderRequest);
+var twoRouterChoices = new OpenRouterComposer("key", new HttpClient(twoRouterHandler)).SelectTwoCall(twoProviderRequest);
+Check(twoChatChoices.SequenceEqual(["c1"]) && twoRouterChoices.SequenceEqual(["c1"]) &&
+    twoChatHandler.Body.Contains("Visible snippet") && twoChatHandler.Body.Contains("Context warning") &&
+    twoRouterHandler.Body.Contains("Visible snippet") && twoRouterHandler.Body.Contains("Context warning") &&
+    !twoChatHandler.Body.Contains("PRIVATE_SOURCE_PATH") && !twoRouterHandler.Body.Contains("PRIVATE_SOURCE_PATH"),
+    "TWO-06 provider mocks receive bounded projected snippets and context");
+var surrogateText = new string('x', TwoCall.ExcerptLimit - 1) + "😀tail";
+Check(TwoCall.Excerpt(surrogateText).Length == TwoCall.ExcerptLimit - 1,
+    "TWO-07 excerpt bound preserves UTF-16 surrogate pairs");
+var candidateSearch = new GraphTwoCallSearch();
+var assembledTwoCandidates = TwoCall.Candidates(candidateSearch, "signal", candidateSearch.Search("signal"));
+Check(assembledTwoCandidates.Length == 20 && assembledTwoCandidates.Count(h => h.Section.Path.StartsWith("graph")) == 4 &&
+    assembledTwoCandidates.Take(12).All(h => h.Section.Path.StartsWith("lexical")),
+    "TWO-11 candidate assembly bounds lexical and graph additions");
+var sameHeading = new TwoCallTestComposer();
+new ScryLookup(new DuplicateHeadingSearch(), sameHeading, new EmptyGraph())
+    .LookupOutcome("question", new ScryOptions(TwoCall: true), _ => { });
+Check(sameHeading.Request!.Candidates.Count == 2 &&
+    sameHeading.Request.Candidates[0].Heading == sameHeading.Request.Candidates[1].Heading &&
+    sameHeading.Request.Candidates[0].Excerpt != sameHeading.Request.Candidates[1].Excerpt,
+    "TWO-12 equal labels remain distinct and expose different snippets");
+var twoFixtureDir = Path.Combine(Path.GetTempPath(), "opencode", "scryer-two-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(twoFixtureDir);
+try
+{
+    File.WriteAllText(Path.Combine(twoFixtureDir, "Beacon.md"),
+        "---\nid: beacon\n---\n# Beacon\nThese are exploratory notes.\n## Signal\nThe beacon mentions [[Harbor#Facts]].\n# Other branch\nSeparate introduction.\n## Lantern\nA lantern marks the route.\n");
+    File.WriteAllText(Path.Combine(twoFixtureDir, "Harbor.md"),
+        "---\nid: harbor\n---\n# Harbor\n## Facts\nThe harbor keeps lamps.\n");
+    File.WriteAllText(Path.Combine(twoFixtureDir, "edges.relationships.yaml"),
+        "version: 1\nrelationships:\n  - subject: beacon\n    predicate: relates_to\n    object: harbor\n    sources:\n      - article: harbor\n        heading: Facts\n");
+    var compiled = VaultCompiler.Compile(twoFixtureDir);
+    var path = Path.Combine(twoFixtureDir, "synthetic.sqlite");
+    SqliteKnowledgePackage.Create(path, compiled);
+    var search = new SqliteKnowledgeSearch(path);
+    var signal = search.Search("beacon").Single(h => h.Section.Heading == "Signal");
+    var articleIntro = search.GetArticleContext(signal);
+    var linked = search.GetLinkedCandidates(["Beacon.md"]);
+    Check(articleIntro?.Text.Contains("exploratory notes") == true &&
+        linked.Any(h => h.Section.Path == "Harbor.md" && h.Section.Heading == "Facts" && h.Section.Text.Contains("keeps lamps")),
+        "TWO-08 SQLite retrieves scoped introduction and graph source evidence");
+    var lantern = search.Search("lantern").Single(h => h.Section.Heading == "Lantern");
+    Check(search.GetArticleContext(lantern)?.Text.Contains("Separate introduction") == true &&
+        search.GetArticleContext(lantern)?.Text.Contains("exploratory notes") == false,
+        "TWO-14 introduction scope stops at the nearest level-one heading");
+    var otherRoot = search.Search("Separate").Single(h => h.Section.Heading == "Other branch");
+    Check(search.GetArticleContext(otherRoot) is null,
+        "TWO-16 one top-level heading never inherits a prior top-level introduction");
+    var integrated = new IntegratedTwoComposer();
+    var outcome = new ScryLookup(search, integrated).LookupOutcome("beacon", new ScryOptions(TwoCall: true), _ => { });
+    Check(outcome.Accepted && integrated.SelectCalls == 1 && integrated.ComposeCalls == 1 &&
+        integrated.Request!.Candidates.Any(c => c.Title == "Harbor" && c.Heading == "Facts") &&
+        integrated.Evidence.Any(e => e.Text.Contains("These are exploratory notes.")) &&
+        integrated.Evidence.Any(e => e.Heading == "Signal") &&
+        integrated.Evidence.All(e => e.Title != "Harbor"),
+        "TWO-15 SQLite end-to-end selects snippets and keeps only selected source evidence");
+    var harbor = linked.Single(h => h.Section.Path == "Harbor.md" && h.Section.Heading == "Facts");
+    var graphCandidates = new[] { signal, harbor };
+    var graphOffers = graphCandidates.Select((h, i) => new TwoCallCandidate($"c{i + 1}",
+        h.Section.Title, h.Section.Heading, TwoCall.Excerpt(h.Section.Text), null)).ToArray();
+    var fixtureGraph = TwoCall.ProjectGraph(graphCandidates, graphOffers, search.GetCandidateLinks(graphCandidates));
+    Check(fixtureGraph.Edges.Any(e => e.Kind == "semantic" && e.Predicate == "relates_to" && e.SourceHandles.SequenceEqual(["c2"])) &&
+        fixtureGraph.Edges.Any(e => e.Kind == "wiki" && e.SourceHandles.SequenceEqual(["c1"])),
+        "GRAPHVIEW-08 SQLite graph distinguishes wiki links and authored source pointers");
+    Check(search.GetCandidateLinks([signal]).Count == 0,
+        "GRAPHVIEW-13 SQLite graph excludes edges to unoffered articles");
+}
+finally { Directory.Delete(twoFixtureDir, recursive: true); }
 var selector = new ScriptedStartSelector(r => ["s20", "s1"]);
 var selectedStartHits = StartSelection.Choose("original inquiry", startHits, selector);
 Check(selector.Request is { Inquiry: "original inquiry", Candidates.Count: 20 } &&
@@ -1018,6 +1354,64 @@ try
     Directory.CreateDirectory(cliVault);
     File.WriteAllText(Path.Combine(cliVault, "one.md"), "# Star\nA quasar.");
     var cliPackage = Path.Combine(cliTestDir, "test.sqlite");
+    var qwenCli = CliProcess.Run("--vault", cliVault, "--qwen-selector", Path.Combine(cliTestDir, "trusted.gguf"),
+        "--openrouter-model", "openrouter/free");
+    Check(qwenCli.ExitCode == 0 && qwenCli.Output.Contains("Two-call selector: local Qwen GGUF") &&
+        qwenCli.Output.Contains("OpenRouter composition: openrouter/free") && qwenCli.Output.Contains("SCRY >"),
+        "QWEN CLI enables local selector independently of provider");
+    var invalidQwen = new[] { new[] { "--qwen-selector" }, new[] { "--qwen-selector", "" },
+        new[] { "--qwen-selector", "--session-log" },
+        new[] { "--qwen-selector", "model.gguf", "--qwen-selector", "model.gguf" } };
+    Check(invalidQwen.All(options => {
+        var result = CliProcess.Run(options);
+        return result.ExitCode != 0 && result.Error.Contains("Usage:") && !result.Output.Contains("SCRY >");
+    }), "QWEN CLI rejects missing invalid and duplicate model options");
+    // A tiny constant-output ONNX graph with the expected two BERT inputs.
+    var localModel = Path.Combine(cliTestDir, "model.onnx");
+    var localVocab = Path.Combine(cliTestDir, "vocab.txt");
+    File.WriteAllBytes(localModel, Convert.FromBase64String(
+        "CAg6kwEKLBIGbG9naXRzIghDb25zdGFudCoYCgV2YWx1ZSoMCAEIARABIgQAAIA/oAEEEgR0ZXN0Wh4KCWlucHV0X2lkcxIRCg8IBxILCgIIAQoFEgNzZXFaIwoOYXR0ZW50aW9uX21hc2sSEQoPCAcSCwoCCAEKBRIDc2VxYhgKBmxvZ2l0cxIOCgwIARIICgIIAQoCCAFCAhAN"));
+    File.WriteAllLines(localVocab, ["[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]", "question"]);
+    var rerankerCli = CliProcess.Run("--vault", cliVault, "--local-reranker", localModel, localVocab,
+        "--openrouter-model", "openrouter/free");
+    Check(rerankerCli.ExitCode == 0 && rerankerCli.Output.Contains("Local ONNX reranking enabled") &&
+        rerankerCli.Output.Contains("OpenRouter composition: openrouter/free") && rerankerCli.Output.Contains("SCRY >"),
+        "RERANK CLI explicit local model starts and announces active reranking independently of provider");
+    var malformedRerankerOptions = new[] {
+        new[] { "--local-reranker" },
+        new[] { "--local-reranker", localModel },
+        new[] { "--local-reranker", localModel, "--session-log" },
+        new[] { "--local-reranker", "", localVocab },
+        new[] { "--local-reranker", localModel, localVocab, "--local-reranker", localModel, localVocab }
+    };
+    Check(malformedRerankerOptions.All(options => {
+        var result = CliProcess.Run(options);
+        return result.ExitCode != 0 && result.Error.Contains("Usage:") && !result.Output.Contains("SCRY >");
+    }), "RERANK CLI rejects missing invalid and duplicate local options before startup");
+    var missingRerankerCli = CliProcess.Run("--vault", cliVault, "--local-reranker",
+        Path.Combine(cliTestDir, "missing.onnx"), localVocab);
+    var recoveryCli = CliProcess.Run("--vault", cliVault);
+    Check(missingRerankerCli.ExitCode != 0 && missingRerankerCli.Error.Contains("Could not load the local reranker") &&
+        !missingRerankerCli.Output.Contains("SCRY >") && recoveryCli.ExitCode == 0 &&
+        recoveryCli.Output.Contains("SCRY >") && !recoveryCli.Output.Contains("Local ONNX reranking enabled"),
+        "RERANK CLI missing model fails closed and later default startup recovers");
+    using (var syntheticReranker = new MiniLmReranker(localModel, localVocab))
+    {
+        var badUnicodeScore = false;
+        try { syntheticReranker.Score("question\ud800", "question"); }
+        catch (ScryException e) { badUnicodeScore = e.Message.Contains("invalid Unicode"); }
+        Check(syntheticReranker.Score("question", "question") == 1 && badUnicodeScore,
+            "RERANK synthetic ONNX scores locally and rejects invalid UTF-16 safely");
+        var validBoundary = new RerankedKnowledgeSearch(new RerankTextSearch(
+            new string('a', 7997) + "\U0001F600" + "tail"), syntheticReranker.Score);
+        var invalidBoundary = new RerankedKnowledgeSearch(new RerankTextSearch(
+            new string('a', 7997) + "\ud800" + "tail"), syntheticReranker.Score);
+        var rejectedBoundary = false;
+        try { invalidBoundary.Search("question"); }
+        catch (ScryException) { rejectedBoundary = true; }
+        Check(validBoundary.Search("question").Count == 1 && rejectedBoundary,
+            "RERANK truncation preserves valid pairs and does not hide malformed UTF-16");
+    }
     var compileCli = CliProcess.Run("--compile-vault", cliVault, cliPackage);
     Check(compileCli.ExitCode == 0 && compileCli.Output.Contains("INCLUDED: one.md") &&
         !compileCli.Output.Contains("SCRY >") && File.Exists(cliPackage),
@@ -2448,6 +2842,18 @@ sealed class BeaconScryParser : IIntentParser
     public CommandRequest? Parse(string input) => new("scry", "Beacon");
 }
 
+sealed class ScriptedTwoSelector(Func<TwoCallRequest, IReadOnlyList<string>> decide) : ITwoCallSelector
+{
+    public int Calls { get; private set; }
+    public TwoCallRequest? Request { get; private set; }
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
+    {
+        Calls++;
+        Request = request;
+        return decide(request);
+    }
+}
+
 sealed class ScriptedStartSelector(Func<StartSelectionRequest, IReadOnlyList<string>> decide) : IStartSelector
 {
     public StartSelectionRequest? Request { get; private set; }
@@ -2456,6 +2862,92 @@ sealed class ScriptedStartSelector(Func<StartSelectionRequest, IReadOnlyList<str
         Request = request;
         return decide(request);
     }
+}
+
+sealed class GraphViewTestSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new("first", "First", "Detail", "Visible first", "PRIVATE_PATH/First.md", ["Visible alias"], []), 2, []),
+         new(new("second", "Second", "Detail", "Visible second", "PRIVATE_PATH/Second.md", [], []), 1, [])];
+    public IReadOnlyList<CandidateLink> GetCandidateLinks(IReadOnlyList<SearchHit> candidates) =>
+        [new("PRIVATE_PATH/First.md", "PRIVATE_PATH/Second.md", "semantic", "links_to", null,
+            [new("PRIVATE_PATH/First.md", "Detail", null)])];
+}
+
+sealed class TwoCallTestSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new("first", "First", "Detail", "selected detail", "First.md", [], []), 2, []),
+         new(new("second", "Second", "Detail", "unselected detail", "Second.md", [], []), 1, [])];
+    public CompositionEvidence? GetArticleContext(SearchHit hit) =>
+        hit.Section.Path == "First.md" ? new("First", "Introduction", "Context qualification") : null;
+}
+
+sealed class RerankTextSearch(string text) : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new("id", "", "", text, "path", [], []), 1, [])];
+}
+
+sealed class EmptyTwoCallSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) => [];
+}
+
+sealed class LargeContextSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new("x", "Title", "Heading", "Text", "path", [], []), 1, [])];
+    public CompositionEvidence? GetArticleContext(SearchHit hit) =>
+        new("Title", "Intro", new string('x', TwoCall.ContextLimit + 1));
+}
+
+sealed class GraphTwoCallSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) => Enumerable.Range(1, 25)
+        .Select(i => new SearchHit(new KnowledgeSection($"id{i}", $"Title {i}", $"Heading {i}", "body",
+            $"lexical{i}.md", [], []), 1, [])).ToArray();
+    public IReadOnlyList<SearchHit> GetLinkedCandidates(IReadOnlyList<string> seedPaths) => Enumerable.Range(1, 6)
+        .Select(i => new SearchHit(new KnowledgeSection($"graph{i}", $"Graph {i}", $"Heading {i}", "signal detail",
+            $"graph{i}.md", [], []), 0, [])).ToArray();
+}
+
+sealed class DuplicateHeadingSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new("id", "Same", "Repeated", "first excerpt", "Same.md", [], []), 2, []),
+         new(new("id", "Same", "Repeated", "second excerpt", "Same.md", [], []), 1, [])];
+}
+
+sealed class IntegratedTwoComposer : IEntryComposer, ISingleScryComposer, ITwoCallSelector
+{
+    public int SelectCalls { get; private set; }
+    public int ComposeCalls { get; private set; }
+    public TwoCallRequest? Request { get; private set; }
+    public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => throw new Exception("Unexpected legacy selection");
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new Exception("Unexpected graph walk");
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
+    {
+        SelectCalls++; Request = request;
+        return [request.Candidates.Single(c => c.Title == "Beacon" && c.Heading == "Signal").Handle];
+    }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    { ComposeCalls++; Evidence = evidence; return new("A short answer.", [1], true); }
+}
+
+sealed class TwoCallTestComposer : IEntryComposer, ISingleScryComposer, ITwoCallSelector
+{
+    public int SelectCount { get; private set; }
+    public int ComposeCount { get; private set; }
+    public string[] Choices { get; set; } = ["c1"];
+    public TwoCallRequest? Request { get; private set; }
+    public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => throw new Exception("Unexpected legacy selection");
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new Exception("Unexpected graph walk");
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) { SelectCount++; Request = request; return Choices; }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    { ComposeCount++; Evidence = evidence; return new("A short answer.", [1], true); }
 }
 
 sealed class ExperimentalComposer : IEntryComposer, ISingleScryComposer

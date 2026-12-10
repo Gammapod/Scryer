@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `d298970` — apocrypha unlocked.
+**Latest commit:** `60da10d` — added opt-in one-call and alias scry options.
 
 ## Now
 
@@ -26,8 +26,85 @@ the draft profiles in
 the current implementation no longer selects those profiles. The conceptual
 states are not a claim of implemented transitions.
 
+- **Target: one or two model decisions per factual inquiry.** Prefer
+  deterministic identification, section search, and graph analysis followed
+  by one synthesis call. If deterministic retrieval supplies plausible
+  candidates but semantic selection materially helps, compare one batched
+  model-selection call followed by one synthesis call. This is an experimental
+  target, not implemented default behavior or a guarantee of total HTTP requests:
+  provider credential/catalog operations and optional color can add requests.
+  Compare evidence coverage, answer quality, latency and cost separately before
+  changing the default; do not rely on model-reported sufficiency as proof.
+- **Two-call experiment is implemented as an explicit option.** It assembles
+  bounded lexical, exact-name, and graph-source candidates; sends short excerpts
+  and available level-one introductions for one validated batch selection; then
+  synthesizes selected sections and introductions. Focused offline checks
+  cover control flow and boundaries; a local seven-question candidate-assembly
+  smoke completed without provider calls, but did not judge relevance. Neither
+  establishes provider/model quality. The additional `--two-call --graph-view`
+  experiment presents the same candidate sections as bounded article nodes and
+  typed edges. A user-authorized [seven-question paired live comparison](search-experiments/graph-presentation-live-2026-12-09.md)
+  did not establish a graph-presentation benefit; keep it opt-in.
+  With `--alias`, both flat and graph selectors receive candidate alias metadata.
+  Further provider evaluation requires authorization.
+- **Investigate selection excerpts before adding more graph machinery.** In the
+  paired live comparison, one relevant elemental-origins section was offered
+  but its important passage occurred beyond the 500-character leading excerpt;
+  another connecting antecedent was cut off. Compare bounded query-relevant
+  windows with leading snippets while holding candidates and presentation
+  constant. Consider specifically scoped author-reviewed restructuring when
+  appropriate, with user authorization before vault edits.
+- **Corpus quality is an experimental variable.** A missed result may reflect
+  search, model selection, incomplete or ambiguous aliases, graph connectivity,
+  article structure, or some combination. When evidence points to a corpus
+  issue, coordinate with the author on specific proposed alias, relationship, or
+  article-splitting changes, after explaining them and obtaining authorization.
+  Do not alter setting facts to fit a retrieval benchmark or assume metadata
+  establishes lore. Compare before/after on a recorded corpus snapshot.
 - Preserve deterministic explicit commands, validated model proposals, user
   control, failure recovery, the evidence boundary and explicit provider choice.
+- **Next retrieval priority: preserve qualifying context.** A user-authorized
+  [seven-question ChatGPT evaluation](search-experiments/seven-questions-live-2026-12-09.md)
+  exposed child sections being presented without an article-level exploratory
+  qualifier. The opt-in two-call experiment supplies available level-one
+  introductions as separate sourced context; this is not a general parent
+  qualification policy and not every introduction necessarily qualifies every
+  subsection. In the paired live comparison, both variants supplied an
+  exploratory introduction for U07, but both answers omitted the qualification.
+  Context presence is not proof of model compliance. Evaluate before changing
+  default behavior.
+- The user favors making two-call plus aliases the default and retaining
+  comparison modes; this remains a product direction, not implemented behavior.
+  The current default, `--one-call`, and `--alias` behavior is unchanged. The
+  live comparison showed lower one-call latency but missed context; aliases did
+  not show an isolated benefit on the seven questions. Model sufficiency remains
+  an unverified judgment, not a safe fallback trigger.
+- **Evaluate the opt-in local cross-encoder reranker.** `--local-reranker`
+  enables in-process `ms-marco-MiniLM-L6-v2` scoring using user-supplied local
+  model and vocabulary files; it changes session search, not the selected
+  synthesis provider. Real-model smoke and focused checks do not prove ranking
+  quality, performance or grounding. An initial
+  [seven-question local smoke](search-experiments/minilm-local-smoke-2026-12-09.md)
+  observed both useful promotions and important evidence displacement,
+  including a TODO candidate. Compare reviewed evidence coverage and
+  distractors at fixed cutoffs and measure CPU and latency before promotion.
+  The initial offline
+  [BM25 title/alias weight comparison](search-experiments/bm25-field-weights-2026-12-09.md)
+  found no aggregate top-three anchor gain from boosting both weights together;
+  production weights remain unchanged. An offline
+  [suppression-rule comparison](search-experiments/bm25-suppression-2026-12-09.md)
+  likewise found no labeled-coverage gain from removing it; retain the current
+  rule pending broader evidence, and move on to the local reranker experiment.
+- **Evaluate local Qwen listwise selection.** The user requested an opt-in
+  `--qwen-selector` experiment replacing only the two-call provider selection
+  decision, keeping candidate assembly and provider synthesis. Focused offline
+  checks do not establish local model quality, latency, native-file safety or
+  tokenization compatibility. The real model passed its smoke tests; an
+  initial [two-question local comparison](search-experiments/qwen-selector-local-smoke-2026-12-09.md)
+  took over two minutes per candidate set and omitted some reviewed evidence.
+  Broader representative quality and performance remain unknown. Compare
+  against saved provider selections on identical candidates, including
+  qualifications and distractors. No new provider calls without authorization.
 - Evaluate search and response behavior separately: use representative inquiries
   and observable traces, and distinguish no result, weak results and provider
   failure. Do not treat mock checks as proof of relevance or grounding.
@@ -52,9 +129,10 @@ states are not a claim of implemented transitions.
   shallow/deep prompts were consolidated for the new workflow; hold further
   editorial prompt tuning and judgments of model research quality until starting
   search is more consistent. Live selector evaluation requires user consent.
-- An offline scripted trace observes the production edge-walk loop; the opt-in
-  provider-decision trace is mock-tested but needs a separately authorized live
-  evaluation. Scripted choices are not evidence of model behavior.
+- An offline scripted trace observes the production edge-walk loop; an
+  authorized live comparison also recorded provider decisions on seven
+  questions. Neither scripted choices nor that small live run establish general
+  model behavior.
 - Review full-article evidence size, author-facing content and disclosure risks
   before broader use; no publication or eligibility policy is implemented.
 
@@ -86,9 +164,18 @@ states are not a claim of implemented transitions.
 
 ## Later
 
+- **Exact glyph transcription:** the user does not consider this an active
+  priority. Four water-question outputs altered authored notation in the live
+  evaluation; retain that finding and revisit exact, validated quotation if
+  needed. Do not silently normalize fictional symbols.
 - **Retrieval arguments:** compare deterministic and model-assisted search-term
   selection while preserving the original inquiry for composition. Evaluate
   subject-only versus aspect-aware searches before wiring either in.
+- **Retired retrieval prototypes:** do not promote the specific unconditional
+  one-graph-slot, incidental-word coverage, or blanket `will/go/to` removal
+  rules tested in `docs/search-experiments/`. They caused regressions or only
+  narrow gains. This does not rule out query-aware graph retrieval, entity
+  identification, or selective query cleanup.
 - **Session and speculation:** evaluate the experimental speculation command
   with and without direction on live sessions; prior scry evidence now goes by
   default, while new search and custom opening remain optional. Review context

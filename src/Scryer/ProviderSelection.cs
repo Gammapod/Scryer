@@ -34,9 +34,12 @@ public sealed class ProviderSelectionStore(string directory)
     }
 }
 
-public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer
+public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public IEntryComposer? Current { get; set; }
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) =>
+        (Current as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider."))
+        .SelectTwoCall(request);
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
         (Current as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider."))
         .ComposeScry(inquiry, evidence);

@@ -64,11 +64,13 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
     private readonly IEdgeWalkGraph? graph;
+    private readonly ITwoCallSelector? twoCallSelector;
 
-    public ScryLookup(IKnowledgeSearch search, IEntryComposer composer, IEdgeWalkGraph? graph = null)
+    public ScryLookup(IKnowledgeSearch search, IEntryComposer composer, IEdgeWalkGraph? graph = null, ITwoCallSelector? twoCallSelector = null)
     {
         this.search = search;
         this.composer = composer;
+        this.twoCallSelector = twoCallSelector;
         this.graph = graph ?? search as IEdgeWalkGraph ??
             (search is SqliteKnowledgeSearch sqlite ? new SqliteEdgeWalkGraph(sqlite) : null);
     }
@@ -82,6 +84,84 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     {
         IReadOnlyList<LocalEvidence> local = [];
         search.Validate();
+        if (options.GraphView && !options.TwoCall)
+            throw new ScryException("--graph-view requires --two-call.");
+        if (options.OneCall && options.TwoCall)
+            throw new ScryException("Choose either --one-call or --two-call.");
+        if (options.TwoCall)
+        {
+            if (inquiry.Length > EdgeWalk.MaxInquiry) throw new ScryException("Inquiry exceeds the 2,000 character limit.");
+            trace("state=search");
+            var hits = search.Search(inquiry);
+            if (hits.Count == 0) return new("No matching material was found in the experimental corpus.", false, null, true, []);
+            var candidates = TwoCall.Candidates(search, inquiry, hits);
+            var contexts = candidates.Select(search.GetArticleContext).ToArray();
+            if (contexts.Any(c => c is not null &&
+                (c.Text.Length > TwoCall.ContextLimit || c.Title.Length > EdgeWalk.MaxField || c.Heading.Length > EdgeWalk.MaxField)))
+                throw new ScryException("Article introduction exceeds the two-call context limit.");
+            var offers = candidates.Select((hit, i) => new TwoCallCandidate($"c{i + 1}", hit.Section.Title, hit.Section.Heading,
+                TwoCall.Excerpt(hit.Section.Text), contexts[i] is null ? null : TwoCall.Excerpt(contexts[i]!.Text),
+                options.Alias ? hit.Section.Aliases : null)).ToArray();
+            if (offers.Any(o => o.Title.Length > EdgeWalk.MaxField || o.Heading.Length > EdgeWalk.MaxField) ||
+                inquiry.Length + offers.Sum(o => (long)o.Title.Length + o.Heading.Length + o.Excerpt.Length +
+                    (o.Context?.Length ?? 0) + (o.Aliases?.Sum(a => (long)a.Length) ?? 0)) > EdgeWalk.MaxContext)
+                throw new ScryException("Two-call candidate context exceeds the limit.");
+            var graph = options.GraphView ? TwoCall.ProjectGraph(candidates, offers, search.GetCandidateLinks(candidates)) : null;
+            var request = new TwoCallRequest(inquiry, offers, graph);
+            if (graph is not null && TwoCall.Input(request).Length > EdgeWalk.MaxContext)
+                throw new ScryException("Two-call graph context exceeds the limit.");
+            trace($"state=select-two-call candidates={offers.Length}");
+            if (graph is not null) trace($"state=graph-view nodes={graph.Nodes.Count} edges={graph.Edges.Count}");
+            if (researchTrace is not null)
+            {
+                foreach (var offer in offers)
+                    researchTrace($"research two-offer={offer.Handle} title={JsonSerializer.Serialize(offer.Title)} heading={JsonSerializer.Serialize(offer.Heading)} introduction={(offer.Context is null ? "no" : "yes")}");
+                if (graph is not null)
+                {
+                    foreach (var node in graph.Nodes)
+                        researchTrace($"research graph-node={node.Handle} sections={string.Join(",", node.Sections.Select(s => s.Handle))}");
+                    foreach (var edge in graph.Edges)
+                        researchTrace($"research graph-edge from={edge.From} to={edge.To} kind={edge.Kind} predicate={JsonSerializer.Serialize(edge.Predicate)} time={JsonSerializer.Serialize(edge.Time)} sources={string.Join(",", edge.SourceHandles)}");
+                }
+            }
+            var choices = (twoCallSelector ?? composer as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider."))
+                .SelectTwoCall(request);
+            if (choices is null || choices.Count > ScryWorkflow.EvidenceLimit ||
+                choices.Any(choice => choice is null || !offers.Any(o => o.Handle == choice)) ||
+                choices.Distinct(StringComparer.Ordinal).Count() != choices.Count)
+                throw new ScryException("Two-call selection returned unavailable or duplicate handles.");
+            if (researchTrace is not null)
+                foreach (var choice in choices) researchTrace($"research two-selected={choice}");
+            if (choices.Count == 0) return new("No suitable starting material was selected for this inquiry.", false, null, false, []);
+            var evidence = new List<CompositionEvidence>();
+            var twoLocal = new List<LocalEvidence>();
+            foreach (var choice in choices)
+            {
+                var index = Array.FindIndex(offers, o => o.Handle == choice);
+                var hit = candidates[index];
+                if (contexts[index] is { } context && !twoLocal.Any(e => e.Path == hit.Section.Path && e.Evidence == context))
+                { evidence.Add(context); twoLocal.Add(new(context, hit.Section.Path)); }
+                var selected = new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text,
+                    options.Alias ? hit.Section.Aliases : null);
+                evidence.Add(selected);
+                twoLocal.Add(new(selected, hit.Section.Path));
+            }
+            if (evidence.Any(e => e.Text.Length > ScryWorkflow.ArticleCharacterLimit) ||
+                inquiry.Length + evidence.Sum(e => (long)e.Title.Length + e.Heading.Length + e.Text.Length +
+                    (e.Aliases?.Sum(a => (long)a.Length) ?? 0)) > EdgeWalk.MaxContext)
+                throw new ScryException("Two-call evidence or context exceeds the limit.");
+            trace($"state=compose prompt=scry-one-call evidence={evidence.Count}");
+            var response = (composer as ISingleScryComposer ?? throw new ScryException("Two-call synthesis is unavailable for the selected provider."))
+                .ComposeScry(inquiry, evidence);
+            if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > evidence.Count))
+                throw new ScryException("Two-call scry returned invalid evidence IDs.");
+            var answer = response.Entry.Trim();
+            var valid = answer.Length is > 0 and <= 3000 && !evidence.Any(e => e.Text.Trim().Length > 0 &&
+                answer.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            trace("state=validate");
+            return new(valid ? answer : "The scry could not produce an acceptable entry. Please try again.", valid,
+                valid ? response.SufficientEvidence : null, false, twoLocal.ToArray());
+        }
         if (options.OneCall)
         {
             trace("state=search");
@@ -159,7 +239,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         return new(outcome.Text, outcome.SufficientEvidence, outcome.NoMatch);
     }
 
-    private sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
+    public sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
     {
         public void Validate() => _ = search.GetEdges("");
         public CompositionEvidence GetArticle(string path) => search.GetArticle(path);
@@ -172,9 +252,34 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public string? ApiKey { get; set; } = apiKey;
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable two-call selection.");
+        try
+        {
+            var body = new { model, provider = model == "openrouter/free"
+                    ? (object)new { require_parameters = true } : new { require_parameters = true, allow_fallbacks = false },
+                messages = new[] { new { role = "system", content = TwoCall.InstructionsFor(request) }, new { role = "user", content = TwoCall.Input(request) } },
+                response_format = new { type = "json_schema", json_schema = new { name = "two_call_selection", strict = true, schema = TwoCall.Schema } },
+                max_tokens = 1024 };
+            using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
+            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var response = client.SendAsync(message).GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode) throw new ScryException($"Two-call selection unavailable (HTTP {(int)response.StatusCode}).");
+            response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
+            using var envelope = JsonDocument.Parse(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
+            var choice = envelope.RootElement.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var finish) && finish.GetString() == "length") throw new JsonException();
+            return TwoCall.Parse(choice.GetProperty("message").GetProperty("content").GetString() ?? "");
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
+        { throw new ScryException("OpenRouter two-call selection unavailable or returned an invalid response."); }
+    }
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
     {
         if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable scry composition.");

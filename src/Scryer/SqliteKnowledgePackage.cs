@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
+using Markdig;
+using Markdig.Syntax;
 
 namespace Scryer;
 
@@ -365,6 +367,163 @@ public static class SqliteKnowledgePackage
         {
             throw new ScryException("Knowledge package is missing, incompatible, or unreadable. Rebuild or check the package.");
         }
+    }
+
+    public static CompositionEvidence? ReadArticleContext(string path, KnowledgeSection selected)
+    {
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT heading,body FROM sections WHERE source_path=$path ORDER BY id";
+            command.Parameters.AddWithValue("$path", selected.Path);
+            using var reader = command.ExecuteReader();
+            var sections = new List<(string Heading, string Body)>();
+            while (reader.Read()) sections.Add((reader.GetString(0), reader.GetString(1)));
+            var indices = sections.Select((s, i) => (s, i)).Where(x => x.s.Heading == selected.Heading && x.s.Body == selected.Text).ToArray();
+            if (indices.Length != 1) throw new ScryException("Selected section context is missing or ambiguous.");
+            if (Markdown.Parse(selected.Text).FirstOrDefault() is HeadingBlock { Level: 1 }) return null;
+            for (var i = indices[0].i - 1; i >= 0; i--)
+            {
+                var blocks = Markdown.Parse(sections[i].Body).ToArray();
+                if (blocks.FirstOrDefault() is not HeadingBlock { Level: 1 }) continue;
+                if (!blocks.Skip(1).Any(b => b is not ThematicBreakBlock)) return null;
+                if (sections[i].Body.Length > TwoCall.ContextLimit)
+                    throw new ScryException("Article introduction exceeds the two-call context limit.");
+                return new(selected.Title, sections[i].Heading, sections[i].Body);
+            }
+            return null;
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        { throw new ScryException("Article context is unavailable. Rebuild or check the knowledge package."); }
+    }
+
+    public static IReadOnlyList<CandidateLink> ReadCandidateLinks(string path, IReadOnlyList<SearchHit> candidates)
+    {
+        if (candidates.Count > TwoCall.CandidateLimit) throw new ScryException("Too many graph candidates.");
+        var paths = candidates.Select(h => h.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
+        if (paths.Length == 0) return [];
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var version = db.CreateCommand();
+            version.CommandText = "PRAGMA user_version";
+            if (Convert.ToInt32(version.ExecuteScalar()) != 5)
+                throw new ScryException("Two-call graph presentation requires a v5 knowledge package. Rebuild the package.");
+            var names = paths.Select((_, i) => "$p" + i).ToArray();
+            void AddPaths(SqliteCommand cmd)
+            {
+                for (var i = 0; i < names.Length; i++) cmd.Parameters.AddWithValue(names[i], paths[i]);
+            }
+            var parameters = string.Join(",", names);
+            var semantic = new List<(long Id, string From, string To, string Predicate, string? Time)>();
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = $"""
+                    SELECT id,subject_path,object_path,predicate,time FROM semantic_relationships
+                    WHERE subject_path IN ({parameters}) AND object_path IN ({parameters})
+                    ORDER BY id LIMIT 16
+                    """;
+                AddPaths(cmd);
+                using var reader = cmd.ExecuteReader();
+                while (reader.Read()) semantic.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                    reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4)));
+            }
+            var result = new List<CandidateLink>();
+            foreach (var edge in semantic)
+            {
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = "SELECT article_path,heading FROM semantic_relationship_sources WHERE relationship_id=$id AND heading IS NOT NULL ORDER BY source_order LIMIT 20";
+                cmd.Parameters.AddWithValue("$id", edge.Id);
+                using var reader = cmd.ExecuteReader();
+                var sources = new List<CandidateLinkSource>();
+                while (reader.Read()) sources.Add(new(reader.GetString(0), reader.GetString(1), null));
+                result.Add(new(edge.From, edge.To, "semantic", edge.Predicate, edge.Time, sources));
+            }
+            using (var cmd = db.CreateCommand())
+            {
+                cmd.CommandText = $"""
+                    SELECT s.id,s.source_path,s.heading,s.body,l.target_path
+                    FROM topic_links l JOIN sections s ON s.id=l.source_section_id
+                    WHERE s.source_path IN ({parameters}) AND l.target_path IN ({parameters})
+                    ORDER BY s.id,l.target_path LIMIT 400
+                    """;
+                AddPaths(cmd);
+                using var reader = cmd.ExecuteReader();
+                var seen = new HashSet<(long, string)>();
+                var added = 0;
+                while (reader.Read())
+                {
+                    var id = reader.GetInt64(0);
+                    var from = reader.GetString(1);
+                    var heading = reader.GetString(2);
+                    var text = reader.GetString(3);
+                    var to = reader.GetString(4);
+                    if (!seen.Add((id, to)) || !candidates.Any(h => h.Section.Path == from &&
+                            h.Section.Heading == heading && h.Section.Text == text)) continue;
+                    result.Add(new(from, to, "wiki", null, null, [new(from, heading, text)]));
+                    if (++added == 16) break;
+                }
+            }
+            return result;
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is SqliteException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        { throw new ScryException("Candidate graph is unavailable. Rebuild or check the knowledge package."); }
+    }
+
+    public static IReadOnlyList<SearchHit> ReadLinkedCandidates(string path, IReadOnlyList<string> seedPaths)
+    {
+        if (seedPaths.Count == 0) return [];
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var version = db.CreateCommand();
+            version.CommandText = "PRAGMA user_version";
+            if (Convert.ToInt32(version.ExecuteScalar()) != 5)
+                throw new ScryException("Two-call graph candidates require a v5 knowledge package. Rebuild the package.");
+            using var cmd = db.CreateCommand();
+            var names = seedPaths.Take(6).Select((_, i) => "$p" + i).ToArray();
+            for (var i = 0; i < names.Length; i++) cmd.Parameters.AddWithValue(names[i], seedPaths[i]);
+            var seed = string.Join(",", names);
+            cmd.CommandText = $"""
+                WITH candidate_ids(id) AS (
+                  SELECT s.id FROM semantic_relationships e
+                    JOIN semantic_relationship_sources r ON r.relationship_id=e.id
+                    JOIN sections s ON s.source_path=r.article_path AND s.heading=r.heading
+                    WHERE e.subject_path IN ({seed}) OR e.object_path IN ({seed})
+                  UNION
+                  SELECT l.source_section_id FROM topic_links l
+                    JOIN sections source ON source.id=l.source_section_id
+                    WHERE source.source_path IN ({seed}) OR l.target_path IN ({seed})
+                  UNION
+                  SELECT l.target_section_id FROM topic_links l
+                    JOIN sections source ON source.id=l.source_section_id
+                    WHERE (source.source_path IN ({seed}) OR l.target_path IN ({seed}))
+                      AND l.target_section_id IS NOT NULL
+                )
+                SELECT s.record_id,s.title,s.heading,s.body,s.source_path,s.aliases_json,s.links_json
+                FROM candidate_ids c JOIN sections s ON s.id=c.id ORDER BY s.id LIMIT 200
+                """;
+            using var reader = cmd.ExecuteReader();
+            var result = new List<SearchHit>();
+            while (reader.Read())
+            {
+                var section = new KnowledgeSection(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.GetString(3), reader.GetString(4),
+                    JsonSerializer.Deserialize<string[]>(reader.GetString(5)) ?? throw new JsonException(),
+                    JsonSerializer.Deserialize<string[]>(reader.GetString(6)) ?? throw new JsonException());
+                result.Add(new(section, 0, ["Graph navigation candidate"]));
+            }
+            return result;
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is SqliteException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        { throw new ScryException("Graph candidates are unavailable. Rebuild or check the knowledge package."); }
     }
 
     public static string[] ReadAliases(string path, string sourcePath)

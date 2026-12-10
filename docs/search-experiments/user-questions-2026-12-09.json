@@ -1,0 +1,37 @@
+[
+  {
+    "id": "U01",
+    "question": "Was The Trust corrupted by Dragon Sickness?",
+    "user_context": "The user expects yes, as an inference between the Trust's past, Quatl's description, and indirect Thieves Guild connections. It might be more appropriate for speculation than a factual scry."
+  },
+  {
+    "id": "U02",
+    "question": "Why is Orr so weird?",
+    "user_context": "An open-ended newcomer question with multiple possible answers, ideally relating to metaphysics and differences from the real world."
+  },
+  {
+    "id": "U03",
+    "question": "I thought Elementals came from the elemental planes, not Fornax?",
+    "user_context": "Contrasts Orr-specific facts with established non-Orr D&D canon."
+  },
+  {
+    "id": "U04",
+    "question": "Fire isn't an element.",
+    "user_context": "Contrasts Orr-specific facts with real-world chemistry."
+  },
+  {
+    "id": "U05",
+    "question": "What is the molecular structure of Water?",
+    "user_context": "Contrasts Orr-specific facts with real-world chemistry."
+  },
+  {
+    "id": "U06",
+    "question": "Can I breathe in space?",
+    "user_context": "Contrasts with real-world physics; the answer may differ between realspace, hyperspace, and subspace."
+  },
+  {
+    "id": "U07",
+    "question": "Who are the yuan-ti?",
+    "user_context": "The user says this is currently not established, with only a passing mention in the Far Realms article."
+  }
+]

@@ -7,6 +7,9 @@ public interface IKnowledgeSearch
     IReadOnlyList<SearchHit> Search(string inquiry);
     CompositionEvidence GetArticle(string path) =>
         throw new ScryException("Full article retrieval is unavailable for this knowledge source.");
+    CompositionEvidence? GetArticleContext(SearchHit hit) => null;
+    IReadOnlyList<SearchHit> GetLinkedCandidates(IReadOnlyList<string> seedPaths) => [];
+    IReadOnlyList<CandidateLink> GetCandidateLinks(IReadOnlyList<SearchHit> candidates) => [];
 }
 
 public sealed class SqliteKnowledgeSearch(string packagePath) : IKnowledgeSearch
@@ -19,4 +22,9 @@ public sealed class SqliteKnowledgeSearch(string packagePath) : IKnowledgeSearch
         => EdgeWalk.ReadRelatedPaths(packagePath, anchors, candidates);
     public string? GetArticleId(string path) => EdgeWalk.ReadArticleId(packagePath, path);
     public string[] GetAliases(string path) => SqliteKnowledgePackage.ReadAliases(packagePath, path);
+    public CompositionEvidence? GetArticleContext(SearchHit hit) => SqliteKnowledgePackage.ReadArticleContext(packagePath, hit.Section);
+    public IReadOnlyList<SearchHit> GetLinkedCandidates(IReadOnlyList<string> seedPaths) =>
+        SqliteKnowledgePackage.ReadLinkedCandidates(packagePath, seedPaths);
+    public IReadOnlyList<CandidateLink> GetCandidateLinks(IReadOnlyList<SearchHit> candidates) =>
+        SqliteKnowledgePackage.ReadCandidateLinks(packagePath, candidates);
 }

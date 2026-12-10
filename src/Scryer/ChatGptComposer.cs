@@ -5,8 +5,31 @@ using System.Text.Json;
 namespace Scryer;
 
 // Used by the explicitly selected saved-login composer.
-public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer
+public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => SelectTwoCallAsync(request).GetAwaiter().GetResult();
+    private async Task<IReadOnlyList<string>> SelectTwoCallAsync(TwoCallRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(accessToken)) throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
+        try
+        {
+            var body = new { model, instructions = TwoCall.InstructionsFor(request),
+                input = new[] { new { role = "user", content = TwoCall.Input(request) } }, store = false, stream = true,
+                text = new { format = new { type = "json_schema", name = "two_call_selection", strict = true, schema = TwoCall.Schema } } };
+            using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+            if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));
+            using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            return TwoCall.Parse(await ChatGptResponseStream.ReadAsync(reader, deadline.Token));
+        }
+        catch (ScryException) { throw; }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or KeyNotFoundException or FormatException)
+        { throw new ScryException("ChatGPT two-call selection unavailable or returned an invalid response."); }
+    }
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
         ComposeScryAsync(inquiry, evidence).GetAwaiter().GetResult();
 
