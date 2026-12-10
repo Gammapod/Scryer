@@ -80,28 +80,53 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
 
     public ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, Action<string> trace, Action<string>? researchTrace = null)
     {
+        void Emit(object value)
+        {
+            if (researchTrace is null) return;
+            try { researchTrace(JsonSerializer.Serialize(value)); } catch { /* Diagnostics must not affect the workflow. */ }
+        }
+        try { return LookupOutcomeCore(inquiry, options, trace, researchTrace is null ? null : Emit); }
+        catch
+        {
+            Emit(new { @event = "failure" });
+            throw;
+        }
+    }
+
+    private ValidatedScryOutcome LookupOutcomeCore(string inquiry, ScryOptions options, Action<string> trace, Action<object>? researchTrace)
+    {
         search.Validate();
+        void TraceRankings(IReadOnlyList<SearchHit> ranked)
+        {
+            researchTrace?.Invoke(new { @event = "rankings", hits = ranked.Select((h, i) => new {
+                rank = i + 1, title = h.Section.Title, heading = h.Section.Heading, path = h.Section.Path,
+                score = h.Score.ToString("R", System.Globalization.CultureInfo.InvariantCulture), reasons = h.Reasons
+            }).ToArray() });
+        }
         if (options.OneCall)
         {
-            trace("state=search");
-            var hits = search.Search(inquiry).Take(ScryWorkflow.EvidenceLimit).ToArray();
-            trace($"state=assess candidates={hits.Length}");
-            if (hits.Length == 0) return new("No matching material was found in the experimental corpus.", false, null, true, []);
             if (inquiry.Length > EdgeWalk.MaxInquiry) throw new ScryException("Inquiry exceeds the 2,000 character limit.");
-            var evidence = hits.Select(h => new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text,
+            trace("state=search");
+            var rankedHits = search.Search(inquiry);
+            TraceRankings(rankedHits);
+            var hits = rankedHits.Take(ScryWorkflow.EvidenceLimit).ToArray();
+            trace($"state=assess candidates={hits.Length}");
+            if (hits.Length == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "no_match" }); return new("No matching material was found in the experimental corpus.", false, null, true, []); }
+            var originalEvidence = hits.Select(h => new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text,
                 options.Alias ? h.Section.Aliases : null)).ToArray();
-            if (evidence.Any(e => e.Text.Length > ScryWorkflow.ArticleCharacterLimit) ||
-                inquiry.Length + evidence.Sum(e => (long)e.Title.Length + e.Heading.Length + e.Text.Length +
-                    (e.Aliases?.Sum(a => (long)a.Length) ?? 0)) > EdgeWalk.MaxContext)
-                throw new ScryException("Scry evidence or context exceeds the limit.");
+            var evidence = ScryContext.Evidence(originalEvidence, EdgeWalk.MaxContext - inquiry.Length);
+            if (ScryContext.Changed(originalEvidence, evidence)) trace("context=truncated stage=synthesis");
             trace($"state=compose prompt=scry-one-call evidence={evidence.Length}");
-            var response = (composer as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider."))
-                .ComposeScry(inquiry, evidence);
+            var oneCallComposer = composer as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider.");
+            researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = evidence.Select(SingleScryProtocol.Project).ToArray() });
+            var response = oneCallComposer.ComposeScry(inquiry, evidence);
+            researchTrace?.Invoke(new { @event = "assessment", sufficient_evidence = response.SufficientEvidence });
             if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > evidence.Length))
                 throw new ScryException("One-call scry returned invalid evidence IDs.");
             var answer = response.Entry.Trim();
-            var valid = answer.Length is > 0 and <= 3000 && !evidence.Any(e => e.Text.Trim().Length > 0 &&
-                answer.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            var valid = answer.Length is > 0 and <= 3000 && !evidence.Where((e, i) =>
+                ScryContext.CopiesSource(answer, originalEvidence[i].Text, e.Text) ||
+                (e.Text.Trim().Length > 0 && answer.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any();
             trace("state=validate");
             return new(valid ? answer : "The scry could not produce an acceptable entry. Please try again.", valid,
                 valid ? response.SufficientEvidence : null, false,
@@ -109,30 +134,32 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         }
         if (inquiry.Length > EdgeWalk.MaxInquiry) throw new ScryException("Inquiry exceeds the 2,000 character limit.");
         trace("state=search");
-        var candidates = TwoCall.Candidates(inquiry, search.Search(inquiry)).ToArray();
+        var ranked = search.Search(inquiry);
+        TraceRankings(ranked);
+        var candidates = TwoCall.Candidates(inquiry, ranked, researchTrace is null ? null : (rank, hit, kind, matched) =>
+            researchTrace(new { @event = "promotion", rank, path = hit.Section.Path, kind, matched })).ToArray();
         trace($"state=assess candidates={candidates.Length}");
-        if (candidates.Length == 0) return new("No matching material was found in the experimental corpus.", false, null, true, []);
+        if (candidates.Length == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "no_match" }); return new("No matching material was found in the experimental corpus.", false, null, true, []); }
         var contexts = candidates.Select(h => search.GetArticleContext(h.Section)).ToArray();
         var offers = candidates.Select((h, i) => {
             var introduction = contexts[i];
-            if (introduction is not null && (introduction.Text.Length > TwoCall.ContextLimit ||
-                introduction.Title.Length > EdgeWalk.MaxField || introduction.Heading.Length > EdgeWalk.MaxField))
-                throw new ScryException("Two-call article introduction exceeds the limit.");
             return new TwoCallCandidate($"c{i + 1}", h.Section.Title,
-                h.Section.Heading, TwoCall.Excerpt(h.Section.Text), introduction?.Text, h.Section.Aliases);
+                h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
         }).ToArray();
-        if (offers.Any(o => o.Title.Length > EdgeWalk.MaxField || o.Heading.Length > EdgeWalk.MaxField) ||
-            inquiry.Length + offers.Sum(o => (long)o.Title.Length + o.Heading.Length + o.Excerpt.Length +
-                (o.Context?.Length ?? 0) + o.Aliases.Sum(a => (long)a.Length)) > EdgeWalk.MaxContext)
-            throw new ScryException("Two-call candidate context exceeds the limit.");
+        var originalOffers = offers;
+        offers = ScryContext.Candidates(offers, EdgeWalk.MaxContext - inquiry.Length);
+        if (ScryContext.Changed(originalOffers, offers)) trace("context=truncated stage=selection");
         trace($"state=select-starts candidates={offers.Length}");
-        var selected = (composer as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider."))
-            .SelectTwoCall(new(inquiry, offers));
+        var request = new TwoCallRequest(inquiry, offers);
+        var selector = composer as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider.");
+        researchTrace?.Invoke(new { @event = "selector_request", instructions = TwoCall.Instructions, input = TwoCall.Input(request), schema = TwoCall.Schema });
+        var selected = selector.SelectTwoCall(request);
         if (selected is null || selected.Count > ScryWorkflow.EvidenceLimit ||
             selected.Any(choice => choice is null || !offers.Any(o => o.Handle == choice)) ||
             selected.Distinct(StringComparer.Ordinal).Count() != selected.Count)
             throw new ScryException("Two-call selection returned unavailable or duplicate handles.");
-        if (selected.Count == 0) return new("No suitable starting material was selected for this inquiry.", false, null, false, []);
+        researchTrace?.Invoke(new { @event = "selected", handles = selected });
+        if (selected.Count == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "empty_selection" }); return new("No suitable starting material was selected for this inquiry.", false, null, false, []); }
         var selectedIndexes = selected.Select(choice => Array.FindIndex(offers, o => o.Handle == choice)).ToArray();
         var selectedHits = selectedIndexes.Select(index => candidates[index]).ToArray();
         var localEvidence = selectedHits.Select(h => new LocalEvidence(
@@ -145,19 +172,21 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
                 e.Evidence.Text.Trim() == introduction.Text.Trim())) continue;
             localEvidence.Add(new(introduction, hit.Section.Path));
         }
-        var selectedEvidence = localEvidence.Select(e => e.Evidence).ToArray();
-        if (selectedEvidence.Any(e => e.Text.Length > ScryWorkflow.ArticleCharacterLimit) ||
-            inquiry.Length + selectedEvidence.Sum(e => (long)e.Title.Length + e.Heading.Length + e.Text.Length +
-                (e.Aliases?.Sum(a => (long)a.Length) ?? 0)) > EdgeWalk.MaxContext)
-            throw new ScryException("Two-call evidence or context exceeds the limit.");
+        var originalSelectedEvidence = localEvidence.Select(e => e.Evidence).ToArray();
+        var selectedEvidence = ScryContext.Evidence(originalSelectedEvidence, EdgeWalk.MaxContext - inquiry.Length);
+        if (ScryContext.Changed(originalSelectedEvidence, selectedEvidence)) trace("context=truncated stage=synthesis");
+        localEvidence = localEvidence.Select((e, i) => new LocalEvidence(selectedEvidence[i], e.Path)).ToList();
         trace($"state=compose prompt=scry-one-call evidence={selectedEvidence.Length}");
-        var composed = (composer as ISingleScryComposer ?? throw new ScryException("Two-call synthesis is unavailable for the selected provider."))
-            .ComposeScry(inquiry, selectedEvidence);
+        var synthesizer = composer as ISingleScryComposer ?? throw new ScryException("Two-call synthesis is unavailable for the selected provider.");
+        researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = selectedEvidence.Select(SingleScryProtocol.Project).ToArray() });
+        var composed = synthesizer.ComposeScry(inquiry, selectedEvidence);
+        researchTrace?.Invoke(new { @event = "assessment", sufficient_evidence = composed.SufficientEvidence });
         if (composed.EvidenceIds is null || composed.EvidenceIds.Any(id => id < 1 || id > selectedEvidence.Length))
             throw new ScryException("Two-call scry returned invalid evidence IDs.");
         var entry = composed.Entry.Trim();
-        var accepted = entry.Length is > 0 and <= 3000 && !selectedEvidence.Any(e => e.Text.Trim().Length > 0 &&
-            entry.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+        var accepted = entry.Length is > 0 and <= 3000 && !selectedEvidence.Where((e, i) =>
+            ScryContext.CopiesSource(entry, originalSelectedEvidence[i].Text, e.Text) ||
+            (e.Text.Trim().Length > 0 && entry.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any();
         trace("state=validate");
         return new(accepted ? entry : "The scry could not produce an acceptable entry. Please try again.", accepted,
             accepted ? composed.SufficientEvidence : null, false,

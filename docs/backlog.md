@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `60da10d` — added alias support and one-call scry.
+**Latest commit:** `5ba69d5` — mined search-experiments branch findings.
 
 ## Now
 
@@ -20,8 +20,9 @@ broader product-intent reference. Ideas below are not all approved designs.
 with aliases, bounded introductions and subject-aware candidates from existing
 lexical hits; scry no longer walks edges. Offline checks do not establish retrieval
 quality, grounding or provider compatibility. Compare query-relevant selection
-windows with the current leading excerpts next, using independently reviewed
-questions and preserving qualifications. Conduct live evaluation only with
+  windows with the current leading excerpts next, using independently reviewed
+  questions and preserving qualifications. Replacement of introductory context
+  is deferred until a window experiment establishes the tradeoffs. Conduct live evaluation only with
 explicit consent. Graph-slot policies, graph presentation, local rerankers and
 BM25 retuning remain separate experiments.
 

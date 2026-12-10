@@ -146,7 +146,7 @@ deduplicated introductions; each item is capped at 24,000 UTF-16
 characters and combined context at 80,000. Factual scry does not include
 session history. These bounds do not prove grounding or an access policy.
 
-**Tests:** `TwoCallChecks` checks introduction deduplication and oversized
+**Tests:** `TwoCallChecks` checks introduction deduplication and truncated
 evidence; `SW-07 SQLite scry composes from ranked bounded package evidence`.
 
 ### SW-04 — Composition uses the editorial research prompt
@@ -243,16 +243,20 @@ paths with a title or alias matching consecutive inquiry words ignoring case
 (with a word longer than one character), then fills to 20 in rank order.
 The selector sees handles, titles, headings, aliases, leading 500-character
 excerpts and available introductions; it may choose zero to three distinct
-offered handles. The application rejects invalid selections. Selected full
+offered handles. The application rejects invalid selections. Selected
 sections and deduplicated introductions become synthesis and session evidence,
 with local paths retained for apocrypha filtering. Aliases are sent by default.
 There is no access policy or live relevance, compatibility or grounding proof.
 
 Inquiry is capped at 2,000 UTF-16 characters, titles and headings at 256,
 introductions at 4,000, and total candidate and synthesis contexts separately at
-80,000. An oversized introduction or candidate context fails before selection;
-an evidence item over 24,000 or oversized synthesis context fails before
-synthesis. Excerpts avoid splitting surrogate pairs. Missing introductions are
+80,000. Fields and evidence are truncated with visible markers, with budgets
+shared among items and then fields; unused space is redistributed. Aliases are
+limited to 4,000 characters each and 16 entries including an omission marker.
+Evidence text is capped at 24,000; the exact projected evidence is retained.
+Copy validation also compares a truncated source prefix without its synthetic
+marker, but never removes an authored marker. Truncation
+avoids splitting surrogate pairs. Missing introductions are
 allowed; SQLite uses a nonempty preceding H1, not a preamble or selected H1.
 No match makes no provider call; empty selection makes no synthesis call.
 
@@ -269,7 +273,7 @@ separate from `tests/Scryer.Tests`. Provider selection uses mocked checks
 ### EVAL-01 — Model-reported evidence sufficiency
 The synthesis response must include `sufficient_evidence` as a boolean.
 The runtime rejects missing or incorrectly typed values; the assessment is not
-reported by the current opt-in research trace or stored in session history. After successful entry
+stored in session history. The opt-in trace reports it before entry validation. After successful entry
 validation, either assessment contributes to the session's color unlock. It does
 not establish actual grounding. Automatic speculation and no-match handling are
 covered separately under COLOR-01.
@@ -350,11 +354,32 @@ text`; `research trace handles no match and missing package`; `research trace
 stops when no relationship offers are available`. These synthetic tests do not
 establish relevance, live-provider behavior, or disclosure eligibility.
 
-### EW-19 — Interactive diagnostics retired with edge walk
-`--dev-research-trace` still supplies a callback, but current scry does not
-invoke it, even for no match or failure. Normal trace reports assessment,
-selection and synthesis stages, not candidate text or relationship offers.
-The offline research trace above is separate and may expose sensitive metadata.
+### TRACE-01 — Opt-in interactive diagnostics
+The development callback reports original ranked hits and reasons, promotions
+and matching title or alias, selector instructions, schema and exact input,
+validated handles, exact projected synthesis evidence, and model sufficiency.
+No-match, empty selection and failure have fixed events. One-call reports the
+full original rankings from its single search, synthesis projection and
+assessment. JSON escaping protects event framing;
+callback failures do not change workflow. It never reports credentials or raw
+provider responses. It may expose sensitive inquiries, paths and complete source
+text on standard error. The offline edge-walk trace above is separate.
+
+**Tests:** `TwoCallChecks` TRACE checks cover projections, promotion, selected
+handles, sufficiency, no-match, invalid selection and throwing sink; EW-20–22
+check shell routing and opt-in. These are offline and do not establish provider
+relevance, grounding, or disclosure eligibility.
+
+### TRUNCATE-01 — Bounded scry context
+Both modes mark truncated fields and evidence, preserve selected handles and
+local provenance, validate against and retain the exact evidence sent, and
+report truncation in the normal trace. Inquiry validation and provider failure
+behavior remain unchanged. No query-window policy is introduced.
+
+**Tests:** `TwoCallChecks` TRUNCATE checks cover introductions, aggregate
+candidates, extreme aliases, selected evidence, copy rejection in both modes,
+authored markers, one-call projection, and Unicode boundaries;
+they do not evaluate live models or all possible input sizes.
 
 ### START-01 — Selection and experimental one-call
 Explicit, literal and inferred scrys use FLAT-01 unless explicit `--one-call`

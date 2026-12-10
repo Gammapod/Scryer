@@ -26,7 +26,8 @@ public static class TwoCall
         })
     });
     public static IReadOnlyList<string> Parse(string content) => StartSelectionProtocol.Parse(content);
-    public static IReadOnlyList<SearchHit> Candidates(string inquiry, IReadOnlyList<SearchHit> hits)
+    public static IReadOnlyList<SearchHit> Candidates(string inquiry, IReadOnlyList<SearchHit> hits,
+        Action<int, SearchHit, string, string>? promotion = null)
     {
         var ranked = hits.Take(50).ToArray();
         var result = ranked.Take(12).ToList();
@@ -40,14 +41,18 @@ public static class TwoCall
                     .Any(i => subject.Select((w, j) => string.Equals(w, words[i + j], StringComparison.OrdinalIgnoreCase)).All(x => x));
         }
         var promoted = 0;
-        foreach (var hit in ranked.Skip(12))
+        foreach (var (hit, index) in ranked.Select((hit, index) => (hit, index)).Skip(12))
         {
             if (promoted == 4) break;
-            if (!paths.Contains(hit.Section.Path) && (Matches(hit.Section.Title) || hit.Section.Aliases.Any(Matches)))
+            if (paths.Contains(hit.Section.Path)) continue;
+            var titleMatch = Matches(hit.Section.Title);
+            var alias = titleMatch ? null : hit.Section.Aliases.FirstOrDefault(Matches);
+            if (titleMatch || alias is not null)
             {
                 result.Add(hit);
                 paths.Add(hit.Section.Path);
                 promoted++;
+                promotion?.Invoke(index + 1, hit, titleMatch ? "title" : "alias", titleMatch ? hit.Section.Title : alias!);
             }
         }
         foreach (var hit in ranked.Skip(12))

@@ -6,6 +6,9 @@ query to a particular test. All have been inspected during development, so
 none is an independent holdout. Add independently authored and reviewed cases
 before making generalization claims.
 
+The [2026-12-10 offline run](retrieval-2026-12-10.md) records lexical and
+candidate results for all 30 against one local package.
+
 The JSON also retains some historical candidate anchors, answer criteria and
 user context. These are advisory notes, not search terms, model instructions,
 exhaustive evidence or established ground truth. The earlier

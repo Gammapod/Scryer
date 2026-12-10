@@ -547,14 +547,15 @@ try
     var researchComposer = new ScriptedResearchComposer();
     new Shell(researchShellOutput, null, new ScryLookup(new SqliteKnowledgeSearch(package), researchComposer),
         researchTrace: shellResearch.Add).Execute("scry Beacon");
-    Check(researchComposer.Calls == 1 && shellResearch.Count == 0 &&
+    Check(researchComposer.Calls == 1 && shellResearch.Any(e => e.Contains("\"event\":\"selector_request\"")) &&
+        shellResearch.All(e => !e.StartsWith("research ")) &&
         !researchShellOutput.ToString().Contains("research "),
         "EW-20 default scry does not emit edge-walk research traces");
     shellResearch.Clear();
     var beforeNoMatchCalls = researchComposer.Calls;
     new Shell(new StringWriter(), null, new ScryLookup(new SqliteKnowledgeSearch(package), researchComposer),
         researchTrace: shellResearch.Add).Execute("scry zzzxxyynonexistent");
-    Check(shellResearch.Count == 0 && researchComposer.Calls == beforeNoMatchCalls,
+    Check(shellResearch.Any(e => e.Contains("\"reason\":\"no_match\"")) && researchComposer.Calls == beforeNoMatchCalls,
         "EW-21 no-match makes no provider decision or edge-walk trace");
     var traceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace");
     var duplicateTraceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace", "--dev-research-trace");

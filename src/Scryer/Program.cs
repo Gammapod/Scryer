@@ -165,7 +165,7 @@ try
     output.WriteLine("SCRYER ONLINE — SQLite prototype");
     output.WriteLine("Ask a question or type help for commands. Selected excerpts or full article bodies may be sent to the model provider.");
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
-    if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace may expose sensitive relationship metadata.");
+    if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
     using var decisionClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
     using var chatGptClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });

@@ -35,7 +35,7 @@ Options:
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
-| `--dev-research-trace` | Enable the legacy research callback; current scry does not emit to it. |
+| `--dev-research-trace` | Emit sensitive development diagnostics to standard error; see the warning below. |
 | `--openrouter-login` | Start the experimental Windows or macOS browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
 | `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
@@ -159,15 +159,21 @@ The model may select zero to three distinct offered handles. No candidates skip
 both calls; empty selection skips synthesis. Invalid selections and provider
 failures fail without fallback.
 
-Full selected sections and available introductions are sent to synthesis;
+Selected sections and available introductions are sent to synthesis;
 duplicate introductions for the same path and text are suppressed. Their local
 paths are retained for session evidence, not sent to the provider. Aliases are
 included in both selection and synthesis by default. Inquiry is limited to
 2,000 UTF-16 characters, candidate titles and headings to 256, introductions
 to 4,000, and aggregate candidate or synthesis context to 80,000; selected
-evidence items are limited to 24,000 characters. Oversized introductions or
-candidate context fail before selection rather than being truncated; oversized
-selected evidence fails before synthesis. There is no eligibility filter or live
+evidence items are limited to 24,000 characters. Oversized fields are truncated
+with a `[truncated]` marker; aliases are limited to 4,000 characters each and
+16 entries including an omission marker. Budgets are shared deterministically among items and then fields,
+redistributing unused space. The normal trace reports `context=truncated` and the
+stage. The exact truncated evidence is retained for the session; copy validation
+also rejects reproduction of the supplied source excerpt without its synthetic
+truncation marker, while preserving authored markers.
+This also applies to one-call synthesis. Truncation may omit relevant information.
+There is no eligibility filter or live
 proof of provider compatibility, relevance or grounding.
 
 Each finished scry response must include the model's boolean
@@ -201,15 +207,21 @@ apocrypha performs no fresh search and adds a selected-provider call, potentiall
 incurring cost; failure preserves the scry and returns control.
 
 No assessment is produced when scry stops before a finished model response.
-The current development trace does not report the value. Rejected entries, provider failures and empty
+The opt-in development trace reports the value before validation. Rejected entries, provider failures and empty
 selections do not count as successful scrys or trigger speculation. The boolean
 is not displayed as part of the encyclopedia entry or saved to session history.
 
 The normal trace reports `state=assess candidates=...` even for no match,
 then `state=select-starts` when candidates exist and
 `state=compose prompt=scry-one-call` when synthesis is reached. The startup
-option `--dev-research-trace` still passes a callback, but current scry does
-not call it, including on no match or failure. The separate offline
+option `--dev-research-trace` emits JSON events on standard error: original
+rankings and reasons, promotions, selector instructions, schema and exact input,
+validated selected handles, exact synthesis evidence and model assessment,
+or a fixed stop/failure event. One-call emits full rankings, synthesis and assessment events.
+It may disclose complete inquiries, source text, aliases, paths and other sensitive
+setting data; redirect or share it only with care. Untrusted data is JSON-escaped.
+It excludes credentials and raw provider responses, and is not the session log.
+The separate offline
 `--trace-research` experiment remains available below.
 
 ### Experimental scry options
