@@ -16,6 +16,10 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+Review the experimental terminal presentation in an interactive transcript:
+boot framing, bracketed labels, bullet traces, response spacing and Unicode
+legibility. These are presentation changes, not new workflow stages.
+
 Review the experimental related-topic menu in an interactive transcript, including
 ranking, duplicate titles and disclosure; offline tests do not establish relevance.
 

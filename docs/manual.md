@@ -61,6 +61,11 @@ Aethernet is the interface's fictional framing for
 provider configuration, not a verified network connection. Startup identifies
 the selected provider or a configuration problem; it does not test that a
 provider will accept a request. `Awaiting query` introduces the `>` prompt.
+The experimental boot block is bounded by box-drawing lines. Command and
+workflow headings use brackets (for example `[DOWSING]`); normal trace details
+use an indented `·`, while generated responses are unprefixed and separated by
+blank lines. These markers do not require color. Terminals without Unicode
+support may render the box and bullet poorly.
 
 ## Interactive commands
 

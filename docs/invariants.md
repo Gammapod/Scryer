@@ -21,6 +21,18 @@ model evaluation. A check is evidence only for the behavior it actually tests.
 
 ## Commands and session
 
+### UI-01 — Distinct interactive presentation
+The interactive boot is bounded by box-drawing lines, the input prompt uses
+`>`, command and workflow headings use brackets, and ordinary workflow traces
+use an indented bullet. Generated responses are unprefixed and separated by
+blank lines. Presentation does not change command or workflow decisions.
+Unicode rendering depends on the terminal.
+
+**Tests:** `UI workflow labels and trace differ from input prompt`;
+`HOST-01 interactive host routes explicit commands and stops at exit`;
+`shell presents reached lookup stages in order with trace details`.
+Boot framing and response spacing have no dedicated direct test.
+
 ### CMD-01 — Explicit commands bypass semantic parsing
 Recognized shell commands execute through the dispatcher without a model parse.
 Invalid explicit options are not reinterpreted as natural language.

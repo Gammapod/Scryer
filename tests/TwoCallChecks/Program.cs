@@ -352,7 +352,7 @@ colorShell.Execute("scry query4");
 var colorText = colorOutput.ToString();
 var specPosition = colorText.IndexOf("Synthetic speculation.", StringComparison.Ordinal);
 var apoPosition = colorText.IndexOf("Synthetic apocrypha.", StringComparison.Ordinal);
-var menuPosition = colorText.IndexOf("> RELATED TOPICS", StringComparison.Ordinal);
+var menuPosition = colorText.IndexOf("[RELATED TOPICS]", StringComparison.Ordinal);
 Check(specPosition >= 0 && apoPosition > specPosition && menuPosition > apoPosition &&
     colorText.IndexOf("1. --one-call", menuPosition, StringComparison.Ordinal) > menuPosition &&
     colorSpeculation.Calls == 1 && colorApocrypha.Calls == 1 && colorSearch.Calls == 5,
@@ -374,7 +374,7 @@ var recoveryShell = new Shell(recoveryOutput, null, new ScryLookup(new TopicSear
 recoveryShell.Execute("scry initial");
 recoveringGraph.Fail = false;
 recoveryShell.Execute("scry retry");
-Check(recoveryOutput.ToString().Contains("> RELATED TOPICS"), "RELATED graph failure leaves shell able to offer later menu");
+Check(recoveryOutput.ToString().Contains("[RELATED TOPICS]"), "RELATED graph failure leaves shell able to offer later menu");
 var sessionComposer = new SessionComposer();
 var sessionShell = new Shell(new StringWriter(), null, new ScryLookup(new SessionSearch(), new SelectedComposer { Current = sessionComposer }),
     new TopicSpeculation());

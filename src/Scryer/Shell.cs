@@ -109,7 +109,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     {
         var argument = request.Argument.Trim();
         if (request.Name is "help" or "connect" or "disconnect" or "exit")
-            output.WriteLine($"> {request.Name.ToUpperInvariant()}");
+            output.WriteLine($"[{request.Name.ToUpperInvariant()}]");
         switch (request.Name)
         {
             case "help":
@@ -170,14 +170,14 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 var scryHeading = false;
                 void LookupTrace(string detail)
                 {
-                    if (detail == "state=search") output.WriteLine("> DOWSING");
-                    else if (detail.StartsWith("state=select-starts", StringComparison.Ordinal)) output.WriteLine("> AUGURY");
+                    if (detail == "state=search") output.WriteLine("[DOWSING]");
+                    else if (detail.StartsWith("state=select-starts", StringComparison.Ordinal)) output.WriteLine("[AUGURY]");
                     else if (detail.StartsWith("state=compose", StringComparison.Ordinal))
                     {
-                        output.WriteLine($"> SCRY {Quote(argument)}");
+                        output.WriteLine($"[SCRY] {Quote(argument)}");
                         scryHeading = true;
                     }
-                    output.WriteLine($"  {detail}");
+                    output.WriteLine($"  · {detail}");
                 }
                 IReadOnlyList<CompositionEvidence> usedEvidence = [];
                 IReadOnlyList<LocalEvidence> usedLocalEvidence = [];
@@ -263,8 +263,10 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     validatedEvidence.Add(usedLocalEvidence.Count > 0 ? usedLocalEvidence : usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray());
                     if (validatedEvidence.Count > 8) validatedEvidence.RemoveAt(0);
                 }
-                if (!scryHeading) output.WriteLine($"> SCRY {Quote(argument)}");
+                if (!scryHeading) output.WriteLine($"[SCRY] {Quote(argument)}");
+                output.WriteLine();
                 output.WriteLine(result);
+                output.WriteLine();
                 if (noMatch || emptySelection)
                 {
                     Run(new("speculate", ""), depth + 1, automatic: true, preserveSpeculationChance: true);
@@ -281,7 +283,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     }
                     var sufficiency = sufficientEvidence.HasValue ? (sufficientEvidence.Value ? "true" : "false") : "unavailable";
                     var evidenceCount = selectionError is not null ? "error" : selected is null ? "unavailable" : selected.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    output.WriteLine($"  state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}% sufficient={sufficiency} apocrypha-evidence={evidenceCount}");
+                    output.WriteLine($"  · state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}% sufficient={sufficiency} apocrypha-evidence={evidenceCount}");
                     if (color.CheckSpeculation(noMatch, sufficientEvidence))
                         Run(new("speculate", ""), depth + 1, automatic: true);
                     if (selectionError is not null) output.WriteLine(selectionError.Message);
@@ -298,12 +300,12 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 string? startLabel = null;
                 if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out newSearch, out startLabel))
                 {
-                    output.WriteLine($"> {request.Name.ToUpperInvariant()} (explicit)");
+                    output.WriteLine($"[{request.Name.ToUpperInvariant()}] (explicit)");
                     output.WriteLine($"Usage: {request.Name} [question] [--new-search] [--start-label <label>] (new search requires a question).");
                     break;
                 }
                 var origin = automatic ? "automatic" : inferredSpeculation ? "inferred" : "explicit";
-                output.WriteLine($"> {request.Name.ToUpperInvariant()} ({origin})" +
+                output.WriteLine($"[{request.Name.ToUpperInvariant()}] ({origin})" +
                     (question.Length == 0 ? "" : $" {Quote(question)}"));
                 if (newSearch && question.Length == 0)
                 {
@@ -333,7 +335,9 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
                         : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
+                    output.WriteLine();
                     output.WriteLine(presented);
+                    output.WriteLine();
                     history.Add(new(request.Name, query, presented));
                     if (request.Name == "speculate")
                     {
@@ -351,7 +355,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     }
 
     private void Trace(int depth, string command) =>
-        output.WriteLine($"{new string(' ', depth * 2)}> {command}");
+        output.WriteLine($"{new string(' ', depth * 2)}· {command}");
 
     private void ShowRelatedTopics(IReadOnlyList<SearchHit> ranked, IReadOnlyList<LocalEvidence> evidence)
     {
@@ -375,7 +379,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             relatedTopics = [];
         }
         if (relatedTopics.Length == 0) return;
-        output.WriteLine("> RELATED TOPICS");
+        output.WriteLine("[RELATED TOPICS]");
         for (var i = 0; i < relatedTopics.Length; i++)
             output.WriteLine($"  {i + 1}. {relatedTopics[i]}");
     }

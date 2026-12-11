@@ -166,7 +166,8 @@ try
     }
     TextWriter output = sessionOutput ?? terminal;
     var version = ApplicationVersion().Split('+')[0];
-    output.WriteLine($"Scryer v{version} online");
+    output.WriteLine("╭─ SCRYER ─────────────────────╮");
+    output.WriteLine($"  Scryer v{version} online");
     if (packagePath is null)
     {
         package = vaultSelected ? null : KnowledgePackageLease.UseBundled();
@@ -259,6 +260,7 @@ try
     });
     output.WriteLine("Selected excerpts or full article bodies may be sent to the model provider.");
     output.WriteLine("Type help for commands.");
+    output.WriteLine("╰──────────────────────────────╯");
     output.WriteLine();
     output.WriteLine("Awaiting query");
     output.WriteLine("What would you like to know from the collective unconscious?");
