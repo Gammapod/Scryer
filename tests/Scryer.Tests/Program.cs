@@ -180,7 +180,7 @@ Check(oneHop.Stop == "model finished" && oneHop.Evidence.Count == 2,
     "NAV-01 scripted model can finish after one hop");
 var navCli = CliProcess.Run("--experiment-navigation");
 Check(navCli.ExitCode == 0 && navCli.Output.Contains("OFFLINE SYNTHETIC") &&
-    navCli.Output.Contains("STOP: hop limit") && !navCli.Output.Contains("SCRY >"),
+    navCli.Output.Contains("STOP: hop limit") && !navCli.Output.Contains("Scryer v"),
     "NAV-05 navigation experiment runs offline as standalone command");
 var navBadCli = CliProcess.Run("--experiment-navigation", "extra");
 Check(navBadCli.ExitCode != 0 && navBadCli.Error.Contains("Usage:"),
@@ -321,7 +321,7 @@ try
         !autoSpeculation.NewSearch && autoSpeculation.StartLabel is null &&
         autoSpeculation.History.Last().Query == "Beacon" && autoSpeculation.PastEvidence.Count == 5 &&
         autoOutput.ToString().IndexOf("A short answer.", StringComparison.Ordinal) <
-        autoOutput.ToString().IndexOf("> speculate", StringComparison.Ordinal) &&
+        autoOutput.ToString().IndexOf("> SPECULATE (automatic)", StringComparison.Ordinal) &&
         autoShell.Execute("help"),
         "AUTO-SPEC-01 insufficient validated scry dispatches normal speculation with evidence");
     var sufficientSpeculation = new RecordingSpeculation();
@@ -400,12 +400,34 @@ try
     var badSelectionShell = new Shell(badSelectionOutput, null, new ScryLookup(selectionSearch, badSelection));
     Check(badSelectionShell.Execute("scry Beacon") && badSelectionShell.Execute("help") &&
         badSelection.SelectionCalls == 1 && badSelection.WalkCalls == 0 &&
-        badSelectionOutput.ToString().Contains("> help"),
+        badSelectionOutput.ToString().Contains("> HELP"),
         "START-12 invalid selected handle fails closed and shell recovers");
     var shellSelectionComposer = new SelectingWalkComposer();
     var selectedShellOutput = new StringWriter();
     var selectedShell = new Shell(selectedShellOutput, null, new ScryLookup(selectionSearch, shellSelectionComposer));
     selectedShell.Execute("scry Beacon");
+    var stageOutput = selectedShellOutput.ToString();
+    Check(stageOutput.IndexOf("> DOWSING", StringComparison.Ordinal) < stageOutput.IndexOf("> AUGURY", StringComparison.Ordinal) &&
+        stageOutput.IndexOf("> AUGURY", StringComparison.Ordinal) < stageOutput.IndexOf("> SCRY \"Beacon\"", StringComparison.Ordinal) &&
+        stageOutput.Contains("state=search") && stageOutput.Contains("state=select-starts") &&
+        stageOutput.Contains("state=compose") && stageOutput.Contains("state=validate"),
+        "shell presents reached lookup stages in order with trace details");
+    var missingStageOutput = new StringWriter();
+    new Shell(missingStageOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()))
+        .Execute("scry zzzxxyynonexistent");
+    Check(missingStageOutput.ToString().Contains("> DOWSING") &&
+        !missingStageOutput.ToString().Contains("> AUGURY") &&
+        missingStageOutput.ToString().Contains("> SCRY \"zzzxxyynonexistent\"") &&
+        !missingStageOutput.ToString().Contains("state=compose"),
+        "no-match presentation does not claim selection or composition");
+    var oneCallStageOutput = new StringWriter();
+    new Shell(oneCallStageOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()))
+        .Execute("scry --one-call Beacon");
+    Check(oneCallStageOutput.ToString().Contains("> DOWSING") &&
+        !oneCallStageOutput.ToString().Contains("> AUGURY") &&
+        oneCallStageOutput.ToString().Contains("> SCRY \"Beacon\"") &&
+        oneCallStageOutput.ToString().Contains("state=compose"),
+        "one-call presentation skips augury but shows composition");
     selectedShell.Execute("Beacon");
     Check(shellSelectionComposer.SelectionCalls == 2 && shellSelectionComposer.WalkCalls == 2 &&
         selectedShellOutput.ToString().Contains("A short answer."),
@@ -446,7 +468,7 @@ try
         researchCli.Output.Contains("FOLLOWED:") && researchCli.Output.Contains("STOP: hop budget") &&
         !researchCli.Output.Contains("A coastal light.") && !researchCli.Output.Contains("A sheltered harbor.") &&
         !researchCli.Output.Contains("An island offshore.") && !researchCli.Output.Contains("Source material") &&
-        !researchCli.Output.Contains("SCRY >"),
+        !researchCli.Output.Contains("Scryer v"),
         "research trace follows production edge walk offline without evidence text");
     var researchNoMatch = CliProcess.Run("--trace-research", package, "zzzxxyynonexistent");
     var researchMissing = CliProcess.Run("--trace-research", Path.Combine(navPackageDir, "missing.sqlite"), "Beacon");
@@ -747,7 +769,7 @@ try
         scripted.Output.Contains("\"Direction\":\"outgoing\"") && scripted.Output.Contains("\"Direction\":\"incoming\"") &&
         scripted.Output.Contains("STOP: cycle") && scripted.Output.Contains("SELECTED METADATA (not evidence)") &&
         scripted.Output.Contains("Chronicle.md") && !scripted.Output.Contains("Source material") &&
-        !scripted.Output.Contains("SCRY >"),
+        !scripted.Output.Contains("Scryer v"),
         "NAV-06 package navigation searches and follows deterministic compiled edges offline");
     var empty = CliProcess.Run("--experiment-package-navigation", package, "zzzxxyynonexistent");
     Check(empty.ExitCode == 0 && empty.Output.Contains("No matching sections") && !empty.Output.Contains("READ:"),
@@ -853,7 +875,7 @@ try
         report.Output.Contains("INCOMING: a (a.md) --located_in--> b (b.md)") &&
         report.Output.Contains("time: \"yesterday\"") && report.Output.Contains("heading: History *formatted*") &&
         report.Output.Contains("source: b (b.md)") && report.Output.Contains("one.relationships.yaml") &&
-        !report.Output.Contains("Text [[b]]") && !report.Output.Contains("SCRY >"),
+        !report.Output.Contains("Text [[b]]") && !report.Output.Contains("Scryer v"),
         "relationship inspection reports search hits directions qualifiers and sources offline");
     var none = CliProcess.Run("--inspect-relationships", package, "zzzxxyynonexistent");
     Check(none.ExitCode == 0 && none.Output.Contains("No matching sections"),
@@ -894,14 +916,14 @@ Check(defaultLookup.Task == "\"quoted inquiry\"" && defaultOutput.ToString().Con
 Check(!defaultShell.Execute("exit"), "default routing preserves explicit exit");
 var shell = new Shell(output, parser, lookup, speculationStub);
 shell.Execute("help");
-Check(parser.Calls == 0 && output.ToString().Contains("> help"), "direct help bypasses parser");
+Check(parser.Calls == 0 && output.ToString().Contains("> HELP"), "direct help bypasses parser");
 output.GetStringBuilder().Clear();
 shell.Execute("hellp");
 Check(parser.Calls == 1 && output.ToString().Contains("> parse \"hellp\"") &&
-    output.ToString().Contains("  > help"), "inferred command is nested");
+    output.ToString().Contains("> HELP"), "inferred command is nested");
 output.GetStringBuilder().Clear();
 shell.Execute("what is a lipend");
-Check(lookup.Task == "what is a lipend" && output.ToString().Contains("  > scry"),
+Check(lookup.Task == "what is a lipend" && output.ToString().Contains("> SCRY \"what is a lipend\""),
     "lookup receives validated inquiry");
 output.GetStringBuilder().Clear();
 shell.Execute("scry --bad foo");
@@ -912,8 +934,8 @@ shell.Execute("nonsense");
 Check(output.ToString().Contains("Could not determine"), "indeterminate input returns control");
 output.GetStringBuilder().Clear();
 shell.Execute("speculate");
-Check(!output.ToString().Contains("Uncorroborated speculation:") && speculationStub.History.Single().Query == "what is a lipend",
-    "speculation uses recent inquiry without a heading");
+Check(output.ToString().Contains("> SPECULATE (explicit)") && speculationStub.History.Single().Query == "what is a lipend",
+    "speculation uses recent inquiry with an explicit heading");
 shell.Execute("speculate \"why?\"");
 Check(speculationStub.Query == "why?" && speculationStub.History.Count == 2 &&
     speculationStub.History[1].Kind == "speculate", "directed speculation receives prior speculation");
@@ -933,7 +955,7 @@ Check(proposed?.Name == "help" && handler.Body.Contains("openrouter/free") &&
     "provider receives current input and free-only routing");
 output.GetStringBuilder().Clear();
 new Shell(output, live, lookup).Execute("hellp");
-Check(output.ToString().Contains("  > help"), "provider proposal runs through dispatcher");
+Check(output.ToString().Contains("> HELP"), "provider proposal runs through dispatcher");
 var fixtureDir = Path.Combine("tests", "fixtures", "knowledge");
 var exampleDir = Path.Combine(Path.GetTempPath(), $"scryer-examples-{Guid.NewGuid():N}");
 Directory.CreateDirectory(exampleDir);
@@ -994,13 +1016,13 @@ try
     Check(reportCli.ExitCode == 0 && reportCli.Output.Contains("salience: \"high\"") &&
         reportCli.Output.Contains("incoming topics: 1") && !reportCli.Output.Contains("EXPERIMENTAL DEPTH PROPOSAL:") &&
         reportCli.Output.Contains("1. ") && !reportCli.Output.Contains("Some text.") &&
-        !reportCli.Output.Contains("SCRY >"), "inquiry report runs offline without source text");
+        !reportCli.Output.Contains("Scryer v"), "inquiry report runs offline without source text");
     var compareCli = CliProcess.Run("--compare-search", graphPackage, "Unique", "zzzxxyynonexistent");
     Check(compareCli.ExitCode == 0 && compareCli.Output.Contains("SEARCH 1: \"Unique\"") &&
         compareCli.Output.Contains("Unique.md | section: Details") &&
         compareCli.Output.Contains("SEARCH 2: \"zzzxxyynonexistent\"") &&
         compareCli.Output.Contains("No matching sections.") && !compareCli.Output.Contains("Some text.") &&
-        !compareCli.Output.Contains("SCRY >"), "search comparison shows independent ranked results offline without source text");
+        !compareCli.Output.Contains("Scryer v"), "search comparison shows independent ranked results offline without source text");
     var compareInvalid = CliProcess.Run("--compare-search", graphPackage, "Unique");
     var compareMissing = CliProcess.Run("--compare-search", Path.Combine(graphDir, "missing.sqlite"), "Unique", "Shared");
     Check(compareInvalid.ExitCode != 0 && compareInvalid.Error.Contains("Usage:") &&
@@ -1057,34 +1079,35 @@ try
     var cliPackage = Path.Combine(cliTestDir, "test.sqlite");
     var compileCli = CliProcess.Run("--compile-vault", cliVault, cliPackage);
     Check(compileCli.ExitCode == 0 && compileCli.Output.Contains("INCLUDED: one.md") &&
-        !compileCli.Output.Contains("SCRY >") && File.Exists(cliPackage),
+        !compileCli.Output.Contains("Scryer v") && File.Exists(cliPackage),
         "CLI-01 vault compilation runs without starting an interactive session");
     var inspectCli = CliProcess.Run("--inspect-sqlite", cliPackage, "quasar");
     Check(inspectCli.ExitCode == 0 && inspectCli.Output.Contains("one.md") &&
-        !inspectCli.Output.Contains("A quasar") && !inspectCli.Output.Contains("SCRY >"),
+        !inspectCli.Output.Contains("A quasar") && !inspectCli.Output.Contains("Scryer v"),
         "CLI-02 SQLite inspection reports matching metadata without raw text or a shell");
     var badCli = CliProcess.Run("--inspect-sqlite", Path.Combine(cliTestDir, "missing.sqlite"), "quasar");
-    Check(badCli.ExitCode != 0 && badCli.Error.Contains("package") && !badCli.Output.Contains("SCRY >"),
+    Check(badCli.ExitCode != 0 && badCli.Error.Contains("package") && !badCli.Output.Contains("Scryer v"),
         "CLI-03 missing package fails inspection without starting a shell");
     var legacyInspect = CliProcess.Run("--inspect-search", "lipend");
-    Check(legacyInspect.ExitCode != 0 && !legacyInspect.Output.Contains("SCRY >"),
+    Check(legacyInspect.ExitCode != 0 && !legacyInspect.Output.Contains("Scryer v"),
         "CLI-04 retired in-memory inspection does not start a shell");
     var legacyCompile = CliProcess.Run("--compile-sqlite", Path.Combine(cliTestDir, "legacy.sqlite"));
     Check(legacyCompile.ExitCode != 0 && !File.Exists(Path.Combine(cliTestDir, "legacy.sqlite")),
         "CLI-06 retired selected-section compiler does not create a package");
     var interactiveCli = CliProcess.Run("--vault", cliVault);
     Check(interactiveCli.ExitCode == 0 && interactiveCli.Output.Contains("Compiled 1 Markdown files") &&
-        interactiveCli.Output.Contains("SCRY >"),
+        interactiveCli.Output.Contains("Scryer v") && interactiveCli.Output.Contains(" online") &&
+        interactiveCli.Output.Contains("Awaiting query") && interactiveCli.Output.EndsWith("> "),
         "CLI-05 interactive options still start the shell with a compiled vault");
     var localCli = CliProcess.Run("--vault", cliVault, "--ollama-decision", "tev1:0.8b", "--openrouter-model", "openrouter/free");
     Check(localCli.ExitCode == 0 && localCli.Output.Contains("Intent parser: local Ollama (tev1:0.8b)") &&
         localCli.Output.Contains("scry composition still uses OpenRouter"),
         "CLI-07 Ollama selection is explicit and independent of composition");
     var cloudCli = CliProcess.Run("--ollama-decision", "clef:cloud");
-    Check(cloudCli.ExitCode != 0 && !cloudCli.Output.Contains("SCRY >"),
+    Check(cloudCli.ExitCode != 0 && !cloudCli.Output.Contains("Scryer v"),
         "CLI-08 local decision option rejects Ollama cloud models");
     var invalidLoginCli = CliProcess.Run("--chatgpt-login", "unexpected");
-    Check(invalidLoginCli.ExitCode != 0 && invalidLoginCli.Error.Contains("Usage: --chatgpt-login") && !invalidLoginCli.Output.Contains("SCRY >"),
+    Check(invalidLoginCli.ExitCode != 0 && invalidLoginCli.Error.Contains("Usage: --chatgpt-login") && !invalidLoginCli.Output.Contains("Scryer v"),
         "CLI-09 ChatGPT login rejects extra arguments without starting shell");
     var chatGptCli = CliProcess.Run("--vault", cliVault, "--ollama-decision", "tev1:0.8b", "--chatgpt-model", "example-model");
     Check(chatGptCli.ExitCode == 0 && chatGptCli.Output.Contains("ChatGPT composition: example-model") &&
@@ -1187,6 +1210,8 @@ optionShell.Execute("speculate --unknown");
 Check(optionOutput.ToString().Contains("Usage: speculate"), "unknown speculation options are rejected");
 optionOutput.GetStringBuilder().Clear();
 optionShell.Execute("speculate \"why lamps?\" --start-label \"It's possible that\" --new-search");
+Check(optionOutput.ToString().Contains("> SPECULATE (explicit) \"why lamps?\""),
+    "speculation heading displays parsed query without options");
 Check(optionStub.StartLabel == "It's possible that" && optionStub.NewSearch &&
     optionOutput.ToString().Contains("It's possible that Perhaps a connection exists.") &&
     !optionOutput.ToString().Contains("Uncorroborated speculation:"),
@@ -1194,12 +1219,15 @@ Check(optionStub.StartLabel == "It's possible that" && optionStub.NewSearch &&
 optionShell.Execute("speculate --start-label");
 Check(optionOutput.ToString().Contains("Usage: speculate"), "missing speculation opening rejected");
 var inferredStub = new RecordingSpeculation();
-var inferredShell = new Shell(new StringWriter(), new SpeculationParser(),
+var inferredOutput = new StringWriter();
+var inferredShell = new Shell(inferredOutput, new SpeculationParser(),
     new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), new RecordingComposer(), new EmptyGraph()), inferredStub);
 inferredShell.Execute("scry lipend");
 inferredShell.Execute("Why are the gith militaristic?");
 Check(inferredStub.Query == "Why are the gith militaristic?" && !inferredStub.NewSearch && inferredStub.PastEvidence.Count == 2,
     "inferred speculation preserves original question and receives past evidence");
+Check(inferredOutput.ToString().Contains("> SPECULATE (inferred) \"Why are the gith militaristic?\""),
+    "inferred speculation heading identifies origin and query");
 var windowSpeculation = new RecordingSpeculation();
 var windowShell = new Shell(new StringWriter(), null, new WindowEvidenceLookup(), windowSpeculation);
 for (var i = 1; i <= 9; i++)
@@ -1254,7 +1282,7 @@ var graphRecovered = autoGraphShell.Execute("scry anchor") && autoGraphShell.Exe
     autoGraphApo.Calls == 0 && autoGraphRolls == 0 &&
     autoGraphOutput.ToString().Contains("A synthetic answer.") &&
     autoGraphOutput.ToString().Contains("Apocrypha could not check evidence relationships.") &&
-    autoGraphOutput.ToString().Contains("> help");
+    autoGraphOutput.ToString().Contains("> HELP");
 autoGraph.ThrowOnRelationships = false;
 autoGraphShell.Execute("apocrypha");
 Check(graphRecovered && autoGraphApo.Calls == 1 && autoGraphApo.History.Last().Query == "anchor",
@@ -1528,6 +1556,8 @@ var apocryphaStub = new RecordingApocrypha();
 var apocryphaShell = new Shell(apocryphaOutput, apocryphaParser, new WindowEvidenceLookup(), apocrypha: apocryphaStub);
 apocryphaShell.Execute("scry beacon");
 apocryphaShell.Execute("apocrypha \"a tale\" --new-search --start-label \"Perhaps\"");
+Check(apocryphaOutput.ToString().Contains("> APOCRYPHA (explicit) \"a tale\""),
+    "apocrypha heading displays parsed query without options");
 Check(apocryphaParser.Calls == 0 && apocryphaStub.Query == "a tale" && apocryphaStub.NewSearch &&
     apocryphaStub.StartLabel == "Perhaps" && apocryphaStub.PastEvidence.Single().Text == "evidence beacon" &&
     apocryphaOutput.ToString().Contains("Perhaps an imagined tale."),
@@ -1568,7 +1598,7 @@ var failedApocryphaShell = new Shell(failedApocryphaOutput, null, new WindowEvid
 failedApocryphaShell.Execute("scry beacon");
 Check(failedApocryphaShell.Execute("apocrypha beacon") && failedApocryphaShell.Execute("help") &&
     failedApocryphaOutput.ToString().Contains("Apocrypha failure") &&
-    failedApocryphaOutput.ToString().Contains("> help"),
+    failedApocryphaOutput.ToString().Contains("> HELP"),
     "APO-07 provider failure returns control");
 var postApocryphaComposer = new RecordingComposer();
 var postApocryphaCreative = new RecordingApocrypha();
@@ -1602,7 +1632,7 @@ var failureShell = new Shell(output, parser, new ScryLookup(new ScriptedKnowledg
 var returnedControl = failureShell.Execute("scry lipend");
 failureShell.Execute("help");
 Check(returnedControl && output.ToString().Contains("unavailable") &&
-    output.ToString().Contains("> help") && !output.ToString().Contains("state=validate") &&
+    output.ToString().Contains("> HELP") && !output.ToString().Contains("state=validate") &&
     !output.ToString().Contains(lipendSections[0].Text),
     "SW-06 provider failure returns control");
 var compositionHandler = new CompositionHandler();
@@ -1811,11 +1841,11 @@ finally
 var terminalCapture = new StringWriter();
 var logCapture = new StringWriter();
 var logWriter = new SessionLogWriter(terminalCapture, logCapture);
-logWriter.Write("SCRY > ");
+logWriter.Write("> ");
 logWriter.RecordInput("scry quasar");
-logWriter.WriteLine("> scry quasar");
-Check(terminalCapture.ToString() == $"SCRY > > scry quasar{Environment.NewLine}" &&
-    logCapture.ToString() == $"SCRY > scry quasar{Environment.NewLine}> scry quasar{Environment.NewLine}",
+logWriter.WriteLine("> SCRY \"quasar\"");
+Check(terminalCapture.ToString() == $"> > SCRY \"quasar\"{Environment.NewLine}" &&
+    logCapture.ToString() == $"> scry quasar{Environment.NewLine}> SCRY \"quasar\"{Environment.NewLine}",
     "session log records user input and shell output without echoing input twice");
 var hostedOutput = new StringWriter();
 var hostedParser = new RecordingParser();
@@ -1823,7 +1853,10 @@ var hostedLookup = new RecordingLookup();
 new InteractiveSession(new StringReader("help\nscry lipend\nexit\nhelp\n"), hostedOutput,
     new Shell(hostedOutput, hostedParser, hostedLookup)).Run();
 Check(hostedParser.Calls == 0 && hostedLookup.Task == "lipend" &&
-    hostedOutput.ToString().Split("Commands:").Length == 2,
+    hostedOutput.ToString().Split("Commands:").Length == 2 &&
+    hostedOutput.ToString().StartsWith("> > HELP") &&
+    hostedOutput.ToString().Contains("> > SCRY \"lipend\"") &&
+    hostedOutput.ToString().EndsWith($"> > EXIT{Environment.NewLine}"),
     "HOST-01 interactive host routes explicit commands and stops at exit");
 var leaseRoot = Path.Combine(Path.GetTempPath(), $"scryer-lease-{Guid.NewGuid():N}");
 Directory.CreateDirectory(leaseRoot);
@@ -2361,11 +2394,17 @@ var connectionShell = new Shell(connectionOutput, new RecordingParser(), new Stu
 connectionShell.Execute("disconnect --bad");
 Check(connectionCalls.Count == 0 && connectionOutput.ToString().Contains("Usage: disconnect"),
     "provider connection rejects invalid options without dispatch");
+connectionShell.Execute("connect --bad");
+new Shell(connectionOutput, null, new StubLookup()).Execute("connect chatgpt");
+Check(!connectionOutput.ToString().Contains("Connecting to Aethernet..."),
+    "connection message is omitted for invalid or unavailable connect");
 connectionShell.Execute("disconnect openrouter --forget");
 connectionShell.Execute("connect chatgpt");
 Check(connectionCalls.SequenceEqual(["disconnect:openrouter:True", "connect:chatgpt:False"]) &&
     connectionOutput.ToString().Contains("Connection updated."),
     "provider connection commands dispatch explicitly");
+Check(connectionOutput.ToString().Contains($"> CONNECT{Environment.NewLine}Connecting to Aethernet...{Environment.NewLine}Connection updated."),
+    "connection message precedes valid connect callback result");
 var mutableComposer = new OpenRouterComposer("previous-key", new HttpClient(new FakeHandler()));
 mutableComposer.ApiKey = null;
 var disconnectedRejected = false;

@@ -149,6 +149,10 @@ try
         sessionOutput = new SessionLogWriter(terminal, log);
     }
     TextWriter output = sessionOutput ?? terminal;
+    var version = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0]
+        ?? typeof(Shell).Assembly.GetName().Version?.ToString() ?? "unknown";
+    output.WriteLine($"Scryer v{version} online");
     if (packagePath is null)
     {
         package = vaultSelected ? null : KnowledgePackageLease.UseBundled();
@@ -162,8 +166,6 @@ try
         else output.WriteLine("Using bundled knowledge package.");
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
-    output.WriteLine("SCRYER ONLINE — SQLite prototype");
-    output.WriteLine("Ask a question or type help for commands. Selected excerpts or full article bodies may be sent to the model provider.");
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
     if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
@@ -232,6 +234,20 @@ try
         }
         else output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (currently unavailable on this platform).");
     }
+    output.WriteLine(selection.Provider switch
+    {
+        "openrouter" when !string.IsNullOrWhiteSpace(key) => "Aethernet: OpenRouter configured (connection not verified).",
+        "openrouter" => "Aethernet: OpenRouter selected; no API key available. Set OPENROUTER_API_KEY or use connect openrouter.",
+        "chatgpt" when selection.ChatGptModel is not null && chatStore is not null =>
+            "Aethernet: ChatGPT configured (connection not verified).",
+        "chatgpt" => "Aethernet: ChatGPT selected but unavailable or not configured. Use connect chatgpt.",
+        _ => "Aethernet: no provider selected. Use connect <openrouter|chatgpt>."
+    });
+    output.WriteLine("Selected excerpts or full article bodies may be sent to the model provider.");
+    output.WriteLine("Type help for commands.");
+    output.WriteLine();
+    output.WriteLine("Awaiting query");
+    output.WriteLine("What would you like to know from the collective unconscious?");
     var search = new SqliteKnowledgeSearch(package.Path);
     string ManageProvider(string action, string provider, bool forget)
     {

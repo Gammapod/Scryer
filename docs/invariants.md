@@ -61,7 +61,7 @@ explicit, literal and inferred checks under START-01.
 Missing-inquiry handling has **no dedicated test**.
 
 ### CMD-04 — Speculation uses recent exchanges and evidence
-The experimental command has no default heading; it uses the user's optional
+The experimental command has a visible mode heading; it uses the user's optional
 `--start-label` inline opening, and sends up to eight
 recent scry/speculation/apocrypha exchanges and deduplicated projected evidence
 from the last eight validated scrys (a separate window) to the selected composer
@@ -71,10 +71,9 @@ projected results. An undirected request requires a previous exchange.
 Factual composition does not receive history. The current speculation prompt
 requests hypothetical inferences but does not explicitly instruct the model
 not to treat prior hypotheses as fact; semantic compliance is not guaranteed.
-Heading-free presentation deliberately differs from the draft F-09/F-14
-requirement for visibly labeled speculation.
+The heading does not guarantee that the content itself is hypothetical.
 
-**Tests:** `speculation uses recent inquiry without a heading`; `directed
+**Tests:** `speculation uses recent inquiry with an explicit heading`; `directed
 speculation receives prior speculation`; `speculation requires active inquiry`;
 `speculation without question uses history without searching`; `directed
 speculation searches and projects evidence`; `past evidence can be supplied
@@ -102,7 +101,7 @@ article. Identities and edges remain local and graph failure stops composition.
 Missing validated-scry evidence stops even fresh search.
 An undirected request requires prior history. Successful output is
 recorded as `apocrypha`, not source evidence; factual scry does not receive it
-as history. There is no default heading; automatic invocation is covered under
+as history. It has a visible mode heading; automatic invocation is covered under
 COLOR-02. The selected
 provider receives `contract.md`, `entry-output.md` and `apocrypha.md`; no
 provider fallback is introduced. An optional local intent parser cannot infer
@@ -799,6 +798,24 @@ Two user-recorded live sessions exercised composition, but broad provider
 compatibility and grounding remain unverified.
 
 ## Hosting and operational tools
+
+### UI-01 — Diegetic presentation follows workflow
+Interactive startup displays the assembly informational version and provider
+configuration without asserting connectivity. The shell labels reached search
+and selection stages DOWSING and AUGURY, and labels scry responses and creative
+modes without changing dispatch or workflow decisions. No-match and one-call
+do not display AUGURY. A SCRY heading may introduce a no-match response.
+
+**Tests:** `shell presents reached lookup stages in order with trace details`;
+`no-match presentation does not claim selection or composition`;
+`one-call presentation skips augury but shows composition`;
+`speculation uses recent inquiry with an explicit heading`;
+`speculation heading displays parsed query without options`;
+`inferred speculation heading identifies origin and query`;
+`apocrypha heading displays parsed query without options`;
+`connection message is omitted for invalid or unavailable connect`;
+`connection message precedes valid connect callback result`. Startup version and
+provider-status variants have **no dedicated direct test**.
 
 ### HOST-01 — Interactive control returns to the shell
 The host dispatches commands until exit or end of input.

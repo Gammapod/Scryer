@@ -7,7 +7,7 @@ public sealed class InteractiveSession(TextReader input, TextWriter output, Shel
     {
         while (true)
         {
-            output.Write("SCRY > ");
+            output.Write("> ");
             output.Flush();
             var line = input.ReadLine();
             recordInput?.Invoke(line);

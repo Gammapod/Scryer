@@ -93,10 +93,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     }
 
     private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false, bool literalInquiry = false,
-        CompositionEvidence[]? selectedApocrypha = null)
+        CompositionEvidence[]? selectedApocrypha = null, bool automatic = false)
     {
         var argument = request.Argument.Trim();
-        Trace(depth, request.Name + (argument.Length == 0 ? "" : " " + argument));
+        if (request.Name is "help" or "connect" or "disconnect" or "exit")
+            output.WriteLine($"> {request.Name.ToUpperInvariant()}");
         switch (request.Name)
         {
             case "help":
@@ -110,8 +111,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     connectionArgs[0] is not ("openrouter" or "chatgpt") ||
                     (connectionArgs.Length == 2 && (request.Name != "disconnect" || connectionArgs[1] != "--forget")))
                     output.WriteLine($"Usage: {request.Name} <openrouter|chatgpt>" + (request.Name == "disconnect" ? " [--forget]" : ""));
+                else if (providerConnection is null)
+                    output.WriteLine("Provider connection management is unavailable.");
                 else
-                    output.WriteLine(providerConnection?.Invoke(request.Name, connectionArgs[0], connectionArgs.Length == 2) ?? "Provider connection management is unavailable.");
+                {
+                    if (request.Name == "connect") output.WriteLine("Connecting to Aethernet...");
+                    output.WriteLine(providerConnection(request.Name, connectionArgs[0], connectionArgs.Length == 2));
+                }
                 break;
             case "scry":
                 if (!literalInquiry && depth == 0 && argument == "--help")
@@ -148,8 +154,19 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine("An inquiry is required. Try scry --help.");
                     break;
                 }
-                Trace(depth + 1, $"lookup {Quote(argument)}");
                 string result;
+                var scryHeading = false;
+                void LookupTrace(string detail)
+                {
+                    if (detail == "state=search") output.WriteLine("> DOWSING");
+                    else if (detail.StartsWith("state=select-starts", StringComparison.Ordinal)) output.WriteLine("> AUGURY");
+                    else if (detail.StartsWith("state=compose", StringComparison.Ordinal))
+                    {
+                        output.WriteLine($"> SCRY {Quote(argument)}");
+                        scryHeading = true;
+                    }
+                    output.WriteLine($"  {detail}");
+                }
                 IReadOnlyList<CompositionEvidence> usedEvidence = [];
                 IReadOnlyList<LocalEvidence> usedLocalEvidence = [];
                 bool? sufficientEvidence = null;
@@ -160,7 +177,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     if (scryOptions.OneCall || scryOptions.Alias || scryOptions.Snippets)
                     {
                         var optionsLookup = lookup as IOptionsScryLookup ?? throw new ScryException("Scry options are unavailable for this knowledge source.");
-                        var outcome = optionsLookup.LookupOutcome(argument, scryOptions, command => Trace(depth + 2, command), researchTrace);
+                        var outcome = optionsLookup.LookupOutcome(argument, scryOptions, LookupTrace, researchTrace);
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
                         noMatch = outcome.NoMatch;
@@ -170,7 +187,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     }
                     else if (lookup is IScryOutcomeLookup outcomeLookup)
                     {
-                        var outcome = outcomeLookup.LookupOutcome(argument, command => Trace(depth + 2, command), researchTrace);
+                        var outcome = outcomeLookup.LookupOutcome(argument, LookupTrace, researchTrace);
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
                         noMatch = outcome.NoMatch;
@@ -182,13 +199,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     // evidence or assessment is only an approximation of acceptance.
                     else if (lookup is ILocalEvidenceLookup localLookup)
                     {
-                        result = localLookup.LookupLocal(argument, command => Trace(depth + 2, command),
+                        result = localLookup.LookupLocal(argument, LookupTrace,
                             evidence => { usedLocalEvidence = evidence.ToArray(); usedEvidence = evidence.Select(e => e.Evidence).ToArray(); }, researchTrace);
                         accepted = usedEvidence.Count > 0;
                     }
                     else if (lookup is IAssessedLookup assessed)
                     {
-                        var outcome = assessed.LookupWithAssessment(argument, command => Trace(depth + 2, command),
+                        var outcome = assessed.LookupWithAssessment(argument, LookupTrace,
                             evidence => usedEvidence = evidence.ToArray(), researchTrace);
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
@@ -198,7 +215,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     else
                     {
                         result = lookup is IEvidenceLookup evidenced
-                            ? evidenced.Lookup(argument, command => Trace(depth + 2, command), evidence => usedEvidence = evidence.ToArray(), researchTrace)
+                            ? evidenced.Lookup(argument, LookupTrace, evidence => usedEvidence = evidence.ToArray(), researchTrace)
                             : lookup.Lookup(argument);
                         accepted = usedEvidence.Count > 0;
                     }
@@ -214,19 +231,20 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     validatedEvidence.Add(usedLocalEvidence.Count > 0 ? usedLocalEvidence : usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray());
                     if (validatedEvidence.Count > 8) validatedEvidence.RemoveAt(0);
                 }
+                if (!scryHeading) output.WriteLine($"> SCRY {Quote(argument)}");
                 output.WriteLine(result);
                 if (color.Enter(accepted))
                 {
-                    Trace(depth + 2, $"state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}%");
+                    output.WriteLine($"  state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}%");
                     if (color.CheckSpeculation(noMatch, sufficientEvidence))
-                        Run(new("speculate", ""), depth + 1);
+                        Run(new("speculate", ""), depth + 1, automatic: true);
                     if (accepted && usedEvidence.Count > 0 && apocrypha is not null)
                     {
                         try
                         {
                             var selected = SelectApocryphaEvidence();
                             if (color.CheckApocrypha(selected.Length))
-                                Run(new("apocrypha", ""), depth + 1, selectedApocrypha: selected);
+                                Run(new("apocrypha", ""), depth + 1, selectedApocrypha: selected, automatic: true);
                         }
                         catch (ScryException e) { output.WriteLine(e.Message); }
                     }
@@ -239,9 +257,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 string? startLabel = null;
                 if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out newSearch, out startLabel))
                 {
+                    output.WriteLine($"> {request.Name.ToUpperInvariant()} (explicit)");
                     output.WriteLine($"Usage: {request.Name} [question] [--new-search] [--start-label <label>] (new search requires a question).");
                     break;
                 }
+                var origin = automatic ? "automatic" : inferredSpeculation ? "inferred" : "explicit";
+                output.WriteLine($"> {request.Name.ToUpperInvariant()} ({origin})" +
+                    (question.Length == 0 ? "" : $" {Quote(question)}"));
                 if (newSearch && question.Length == 0)
                 {
                     output.WriteLine("--new-search requires a speculation question.");

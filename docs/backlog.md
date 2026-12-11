@@ -12,9 +12,29 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `2000ba3` — search result snippets.
+**Latest commit:** `4bf853b` — rolled back compile-time chunking.
 
 ## Now
+
+**Diegetic UI and shared context, in priority order.** The user wants the
+existing interface and provider-facing experience to share a diegetic framing.
+The first wrapper is implemented for review; the shared provider context is
+still planned:
+
+1. Review the diegetic boot, command and workflow-stage presentation in an
+   interactive transcript. It wraps existing workflows; dowsing and augury
+   are proposed interface labels, not established canon.
+2. Standardize the context sent for scry, speculate and apocrypha, including
+   a boot/intro framing and session history, with task-specific prompts. Design
+   and evaluate the evidence and history boundaries before implementation:
+   factual scry currently receives no history, while creative modes have separate
+   history and validated-scry evidence windows and apocrypha filters evidence
+   by relationship. Do not treat prior generated text as source evidence or
+   silently discard these distinctions. Define truncation, aggregate budgets,
+   disclosure and cost implications, and test mixed-mode contamination separately
+   from prompt assembly. Live provider evaluation requires explicit consent.
+
+The evaluation work below remains important but follows these priorities.
 
 **Evaluate two-stage scry.** Default scry now selects and composes separately,
 with aliases, bounded introductions and subject-aware candidates from existing

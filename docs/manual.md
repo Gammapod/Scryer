@@ -50,6 +50,13 @@ Startup fails if compilation fails rather than falling back to another corpus.
 Selected vault excerpts or full article bodies are sent to the composition
 provider. Full-vault compilation is not an access-control mechanism.
 
+The interactive banner shows the application's assembly informational version
+(without build metadata; currently the SDK default, as no release version is
+declared in the project). Aethernet is the interface's fictional framing for
+provider configuration, not a verified network connection. Startup identifies
+the selected provider or a configuration problem; it does not test that a
+provider will accept a request. `Awaiting query` introduces the `>` prompt.
+
 ## Interactive commands
 
 | Command | Implemented behavior |
@@ -117,17 +124,16 @@ question, it requires a previous exchange. It sends the selected provider the
 shared contract, entry-output instructions and `apocrypha.md`, which asks for
 an invented hypothetical anecdote. Successful output is retained in session
 history with kind `apocrypha`, not as source evidence; later factual scrys do
-not receive this history. The command adds no heading. Subsequent speculation
+not receive this history. Subsequent speculation
 or apocrypha receives earlier generated exchanges, including anecdotes; prompt
 instructions and mechanical checks do not guarantee these remain distinguishable
 from fact. The same provider, context-size and eligibility limitations apply.
 History and prior evidence are in memory only; a returned no-match or
 validation-failure message also counts as a scry exchange. A failed speculation
 is not recorded. There is no randomly selected opening.
-There is no default speculation heading. The explicit command, optional opening
-and prompt do not guarantee that the generated text is clearly hypothetical or
-grounded. This deliberately differs from the draft specification's requirement
-for a labeled speculation presentation.
+Speculation and apocrypha have visible mode headings, including when invoked
+automatically. The heading, optional opening and prompt do not guarantee that
+the generated text is clearly hypothetical or grounded.
 Both providers prepend the shared scryer contract to all text-composition modes.
 Factual scry instructions restrict claims to supplied evidence, while the
 current speculation prompt requests hypothetical inferences grounded in context.
@@ -211,7 +217,11 @@ The opt-in development trace reports the value before validation. Rejected entri
 selections do not count as successful scrys or trigger speculation. The boolean
 is not displayed as part of the encyclopedia entry or saved to session history.
 
-The normal trace reports `state=assess candidates=...` even for no match,
+The normal trace groups the search under `DOWSING`, provider selection under
+`AUGURY`, and the response under `SCRY`. Labels follow actual stages: a
+no-match skips selection, and `--one-call` has no augury. A `SCRY` response
+heading can also introduce a no-match or empty-selection message; it does not
+assert synthesis occurred. The trace reports `state=assess candidates=...` even for no match,
 then `state=select-starts` when candidates exist and
 `state=compose prompt=scry-one-call` when synthesis is reached. The startup
 option `--dev-research-trace` emits JSON events on standard error: original
