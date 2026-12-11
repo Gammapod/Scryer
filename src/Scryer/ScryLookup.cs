@@ -30,7 +30,7 @@ public interface ILocalEvidenceLookup : IEvidenceLookup, IEvidenceRelationships
 
 public sealed record ScryOutcome(string Text, bool? SufficientEvidence, bool NoMatch = false);
 public sealed record ValidatedScryOutcome(string Text, bool Accepted, bool? SufficientEvidence,
-    bool NoMatch, IReadOnlyList<LocalEvidence> Evidence);
+    bool NoMatch, IReadOnlyList<LocalEvidence> Evidence, bool EmptySelection = false);
 public interface IScryOutcomeLookup : ILookup
 {
     ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null);
@@ -166,7 +166,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             selected.Distinct(StringComparer.Ordinal).Count() != selected.Count)
             throw new ScryException("Two-call selection returned unavailable or duplicate handles.");
         researchTrace?.Invoke(new { @event = "selected", handles = selected });
-        if (selected.Count == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "empty_selection" }); return new("No suitable starting material was selected for this inquiry.", false, null, false, []); }
+        if (selected.Count == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "empty_selection" }); return new("No suitable starting material was selected for this inquiry.", false, null, false, [], EmptySelection: true); }
         var selectedIndexes = selected.Select(choice => Array.FindIndex(offers, o => o.Handle == choice)).ToArray();
         var selectedHits = selectedIndexes.Select(index => candidates[index]).ToArray();
         var localEvidence = selectedHits.Select(h => new LocalEvidence(

@@ -16,6 +16,14 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+Review the new early-stop experiment: no search candidates or an empty selector
+result immediately invokes speculation without entering color or changing its
+chance. Evaluate output and cost separately with consent.
+
+Questionless speculation and apocrypha now reuse the latest recorded exchange's
+query, including during automatic color; review this behavior in an interactive
+session. Explicit `--new-search` still requires a supplied question.
+
 **Diegetic UI and shared context, in priority order.** The user wants the
 existing interface and provider-facing experience to share a diegetic framing.
 The first wrapper is implemented for review; the shared provider context is
@@ -79,8 +87,9 @@ states are not a claim of implemented transitions.
   and observable traces, and distinguish no result, weak results and provider
   failure. Do not treat mock checks as proof of relevance or grounding.
 - After four validated scrys (sufficient or insufficient), subsequent scrys enter a
-  color step. No-match and insufficient scrys may trigger ordinary speculation
-  through a rising random chance; successful speculation resets it. The model's
+  color step. Insufficient scrys may trigger ordinary speculation through a rising
+  random chance; successful color or explicit speculation resets it. No-match and
+  empty selection instead immediately speculate without changing that chance. The model's
   judgment is shown in opt-in diagnostics, not verified grounding. Evaluate this
   transition and speculation quality separately with consent.
 - `apocrypha` is an explicit sibling of speculation using the user-provided
@@ -147,8 +156,8 @@ states are not a claim of implemented transitions.
   does not explicitly separate prior hypotheses from fact or prohibit invented
   premises and unsupported attribution; it also lacks explicit insufficient-context
   and custom-opening instructions. Evaluate and resolve these gaps with the user.
-  Automatic speculation may follow no-match or insufficient-evidence scrys
-  after color unlocks; evaluate its frequency and quality. Explore
+  Automatic speculation follows no-match or empty selection immediately, and may
+  follow insufficient-evidence scrys after color unlocks; evaluate frequency and quality. Explore
   random opening phrases later. Strengthen provenance-aware history and tests
   preventing hypotheses from becoming canon.
 - **Inquiry and navigation:** subject/aspect resolution, false premises,

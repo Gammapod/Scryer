@@ -93,7 +93,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     }
 
     private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false, bool literalInquiry = false,
-        CompositionEvidence[]? selectedApocrypha = null, bool automatic = false)
+        CompositionEvidence[]? selectedApocrypha = null, bool automatic = false, bool preserveSpeculationChance = false)
     {
         var argument = request.Argument.Trim();
         if (request.Name is "help" or "connect" or "disconnect" or "exit")
@@ -171,6 +171,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 IReadOnlyList<LocalEvidence> usedLocalEvidence = [];
                 bool? sufficientEvidence = null;
                 var noMatch = false;
+                var emptySelection = false;
                 var accepted = false;
                 try
                 {
@@ -181,6 +182,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
                         noMatch = outcome.NoMatch;
+                        emptySelection = outcome.EmptySelection;
                         accepted = outcome.Accepted;
                         usedLocalEvidence = outcome.Evidence.ToArray();
                         usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
@@ -191,6 +193,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
                         noMatch = outcome.NoMatch;
+                        emptySelection = outcome.EmptySelection;
                         accepted = outcome.Accepted;
                         usedLocalEvidence = outcome.Evidence.ToArray();
                         usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
@@ -233,6 +236,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 if (!scryHeading) output.WriteLine($"> SCRY {Quote(argument)}");
                 output.WriteLine(result);
+                if (noMatch || emptySelection)
+                {
+                    Run(new("speculate", ""), depth + 1, automatic: true, preserveSpeculationChance: true);
+                    break;
+                }
                 if (color.Enter(accepted))
                 {
                     output.WriteLine($"  state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}%");
@@ -287,16 +295,16 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     {
                         past = selectedApocrypha ?? SelectApocryphaEvidence();
                     }
-                    var query = question.Length == 0 ? null : question;
+                    var query = question.Length == 0 ? history[^1].Query : question;
                     var hypothesis = request.Name == "speculate"
                         ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
                         : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
                     output.WriteLine(presented);
-                    history.Add(new(request.Name, question, presented));
+                    history.Add(new(request.Name, query, presented));
                     if (request.Name == "speculate")
                     {
-                        color.SpeculationSucceeded();
+                        if (!preserveSpeculationChance) color.SpeculationSucceeded();
                     }
                     else color.ApocryphaSucceeded();
                 }

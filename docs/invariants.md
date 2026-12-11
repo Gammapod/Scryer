@@ -67,7 +67,9 @@ recent scry/speculation/apocrypha exchanges and deduplicated projected evidence
 from the last eight validated scrys (a separate window) to the selected composer
 by default. `--past-searches` is
 retired and rejected; `--new-search` requires a question and adds up to three
-projected results. An undirected request requires a previous exchange.
+projected results. An undirected request requires a previous exchange and uses
+its query; successful creative exchanges retain that effective query for later
+commands. This also applies to automatic invocations.
 Factual composition does not receive history. The current speculation prompt
 requests hypothetical inferences but does not explicitly instruct the model
 not to treat prior hypotheses as fact; semantic compliance is not guaranteed.
@@ -85,7 +87,7 @@ option is rejected`; `SESSION speculation uses last eight validated scrys indepe
 search requires a query`; `unknown speculation options are rejected`; `inferred
 speculation preserves original question and receives past evidence`; `custom
 speculation opening shares the response line`; `missing speculation opening rejected`;
-`OpenRouter speculation sends
+`SESSION questionless creative commands reuse latest query across modes`; `OpenRouter speculation sends
 history and question`; `ChatGPT speculation request includes session history`.
 Live speculation quality and history isolation in a full mixed session are
 **untested**.
@@ -99,7 +101,7 @@ validated scry; earlier evidence is included when its article is the same as, or
 has a direct semantic relationship in either direction to, a latest-evidence
 article. Identities and edges remain local and graph failure stops composition.
 Missing validated-scry evidence stops even fresh search.
-An undirected request requires prior history. Successful output is
+An undirected request requires prior history and reuses its latest query. Successful output is
 recorded as `apocrypha`, not source evidence; factual scry does not receive it
 as history. It has a visible mode heading; automatic invocation is covered under
 COLOR-02. The selected
@@ -257,7 +259,8 @@ Copy validation also compares a truncated source prefix without its synthetic
 marker, but never removes an authored marker. Truncation
 avoids splitting surrogate pairs. Missing introductions are
 allowed; SQLite uses a nonempty preceding H1, not a preamble or selected H1.
-No match makes no provider call; empty selection makes no synthesis call.
+No match makes no selection or synthesis call; empty selection makes no synthesis
+call. Either may make a subsequent automatic speculation call.
 
 **Tests:** `FLAT-01 default scry selects then synthesizes without an edge walk`;
 `FLAT-02 invalid selection fails before synthesis`;
@@ -282,13 +285,15 @@ lookups; these do not establish model judgment quality.
 
 ### COLOR-01 — Session-gated probabilistic color
 After four validated scrys, whether assessed `true` or `false`, subsequent scrys enter color;
-the fourth does not. A no-match or validated `false` gets a speculation check.
+the fourth does not. A validated `false` gets a speculation check.
 The session chance begins at 5%, rises by five percentage points after each
 failed check up to 100%, and resets after a successfully completed speculation,
 automatic or user-initiated. Failed speculation does not reset it. Automatic
 speculation uses normal no-argument dispatch after the scry is recorded, with no
-fresh search; failure returns control with the scry preserved. Empty selection,
-rejected entries and provider failures do not trigger speculation. The following
+fresh search; failure returns control with the scry preserved. No-match and empty
+selection instead immediately dispatch no-argument speculation after recording
+the scry, without entering color, rolling or changing the stored speculation chance,
+even on success. Rejected entries and provider failures do not trigger speculation. The following
 apocrypha check is covered under COLOR-02.
 The production lookup reports validation explicitly. Legacy lookup adapters
 without a typed outcome infer acceptance from their available assessment or
@@ -296,12 +301,16 @@ evidence and cannot establish that validation actually occurred.
 The ordinary color-entry trace displays both stored percentages before checks,
 including when a check is ineligible; it does not change the decisions.
 
-**Tests:** `COLOR-01 insufficient and no-match before unlock neither roll nor enter color`;
+**Tests:** `EARLY-SPEC no-match before unlock speculates without color`;
 `COLOR-02 fourth validated scry including insufficient does not enter color`;
 `COLOR-03 later sufficient scry enters color without rolling`;
-`COLOR-04 no-match after unlock rolls and can speculate`;
+`EARLY-SPEC no-match after unlock speculates without color`;
 `COLOR-05 insufficient scry after unlock rolls and can speculate`;
-`COLOR-06 rejected and empty-selection scrys enter color without rolling`;
+`EARLY-SPEC empty selection speculates while rejection enters color`;
+`EARLY-SPEC both early stops preserve rising chance and reuse inquiry`;
+`EARLY-SPEC both early stops dispatch without fresh search after recording scry`;
+`EARLY-SPEC one-call no-match speculates without color`;
+`EARLY-SPEC provider failure preserves scry and returns control`;
 `COLOR-07 provider failure returns control without entering color`;
 `COLOR-08 failed rolls increase and automatic and explicit success reset chance`;
 `COLOR-09 failed speculation provider does not reset chance`;

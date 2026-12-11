@@ -88,7 +88,9 @@ Speculation uses the selected composition provider and sends it up to eight
 recent inquiries and generated responses, including earlier hypotheses and
 apocrypha, whether
 or not session logging is enabled. With no question a previous exchange is
-required. By default, the request includes the projected sections or full
+required, and its query is reused for the request. Successful questionless
+creative exchanges retain that query, including automatic invocations.
+An explicit question overrides it. By default, the request includes the projected sections or full
 article bodies actually sent to the scry composer for the last eight validated
 scrys, independently of the exchange window, not all search results. Both
 sufficient and insufficient accepted entries count; no-match and rejected
@@ -120,7 +122,7 @@ No-match or rejected attempts do not replace the latest validated scry.
 If no validated scry has evidence, apocrypha fails before search or composition,
 even with `--new-search`.
 Fresh search results remain independent of this filter. With no
-question, it requires a previous exchange. It sends the selected provider the
+question, it requires a previous exchange and reuses its query. It sends the selected provider the
 shared contract, entry-output instructions and `apocrypha.md`, which asks for
 an invented hypothetical anecdote. Successful output is retained in session
 history with kind `apocrypha`, not as source evidence; later factual scrys do
@@ -162,7 +164,12 @@ introductions. Excerpts are prefixes, not query-centered snippets, and avoid
 splitting a surrogate pair. For SQLite, an introduction is the nonempty
 preceding H1 section, not a preamble; a selected H1 has no introduction.
 The model may select zero to three distinct offered handles. No candidates skip
-both calls; empty selection skips synthesis. Invalid selections and provider
+selection and synthesis; empty selection skips synthesis. Both immediately invoke
+automatic speculation after recording the scry, without entering color or changing
+its speculation chance, even if speculation succeeds. This uses the current inquiry,
+recent history and prior validated evidence, without a fresh search; it adds a
+provider call and can incur cost. Failure preserves the scry and returns control.
+Invalid selections and provider
 failures fail without fallback.
 
 Selected sections and available introductions are sent to synthesis;
@@ -186,16 +193,17 @@ Each finished scry response must include the model's boolean
 `sufficient_evidence` assessment: whether it believes the supplied evidence
 sufficiently answers the inquiry. It is a model judgment, not verified grounding
 or confidence. Validated scrys count toward unlocking the color step, whether
-the assessment is `true` or `false`. After the fourth, subsequent scrys enter color, including
-no-match scrys. The fourth itself does not.
+the assessment is `true` or `false`. After the fourth, subsequent scrys reaching
+color enter it. The fourth itself does not.
 The normal `state=color` trace shows both stored chances at entry, for example
 `state=color speculation=5% apocrypha=5%`. These are pre-check values, not a
 claim that either check is eligible on that scry.
 
-In color, a no-match scry or a validated scry assessed `false` gets a random
+In color, a validated scry assessed `false` gets a random
 speculation check. Its chance starts at 5%, rises by five percentage points after
 each failed check to a maximum of 100%, and resets to 5% after any successful
-speculation, whether automatic or user-initiated. Failed speculation does not
+speculation in color or user-initiated. Early-stop speculation does not reset it.
+Failed speculation does not
 reset it. An automatic invocation uses the normal no-argument command after the
 scry is recorded, without a new search. It adds a selected-provider call and
 may incur cost where paid calls are enabled; if it fails, the scry remains and
@@ -214,7 +222,8 @@ incurring cost; failure preserves the scry and returns control.
 
 No assessment is produced when scry stops before a finished model response.
 The opt-in development trace reports the value before validation. Rejected entries, provider failures and empty
-selections do not count as successful scrys or trigger speculation. The boolean
+selections do not count as successful scrys; rejected entries and provider failures
+do not trigger speculation. The boolean
 is not displayed as part of the encyclopedia entry or saved to session history.
 
 The normal trace groups the search under `DOWSING`, provider selection under
@@ -273,10 +282,10 @@ compliance. Live compatibility and quality remain unverified.
 flowchart TD
     READY[Ready] --> SEARCH[Search]
     SEARCH --> ASSESS[Assess]
-    ASSESS -->|no candidates| COLOR[Color, when unlocked]
+    ASSESS -->|no candidates| EARLY[Run speculate without color]
     ASSESS -->|candidates| SELECT[Select starting evidence]
     SELECT -->|selected| COMPOSE[Synthesize]
-    SELECT -->|none selected| COLOR
+    SELECT -->|none selected| EARLY
     SELECT -->|provider failure| READY
     COMPOSE -->|response| VALIDATE[Validate]
     COMPOSE -->|provider failure| READY
@@ -289,6 +298,7 @@ flowchart TD
     APOCHECK -->|eligible check succeeds| APOCRYPHA[Run apocrypha]
     APOCHECK -->|otherwise| DONE[Done]
     APOCRYPHA --> DONE
+    EARLY --> DONE
     DONE --> READY
 ```
 

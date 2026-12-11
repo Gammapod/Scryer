@@ -218,34 +218,34 @@ try
         colorRoll: () => { colorRolls++; return 0; });
     colorShell.Execute("scry Beacon");
     colorShell.Execute("scry zzzxxyynonexistent");
-    Check(colorRolls == 0 && colorSpeculation.Calls == 0 && !colorOutput.ToString().Contains("state=color"),
-        "COLOR-01 insufficient and no-match before unlock neither roll nor enter color");
+    Check(colorRolls == 0 && colorSpeculation.Calls == 1 && !colorOutput.ToString().Contains("state=color"),
+        "EARLY-SPEC no-match before unlock speculates without color");
     colorComposer.Sufficient = true;
     for (var i = 0; i < 3; i++) colorShell.Execute("scry Beacon");
     Check(!colorOutput.ToString().Contains("state=color") && colorRolls == 0,
         "COLOR-02 fourth validated scry including insufficient does not enter color");
     colorShell.Execute("scry Beacon");
-    Check(colorOutput.ToString().Contains("state=color") && colorRolls == 0 && colorSpeculation.Calls == 0,
+    Check(colorOutput.ToString().Contains("state=color") && colorRolls == 0 && colorSpeculation.Calls == 1,
         "COLOR-03 later sufficient scry enters color without rolling");
     colorShell.Execute("scry zzzxxyynonexistent");
-    Check(colorRolls == 1 && colorSpeculation.Calls == 1,
-        "COLOR-04 no-match after unlock rolls and can speculate");
+    Check(colorRolls == 0 && colorSpeculation.Calls == 2,
+        "EARLY-SPEC no-match after unlock speculates without color");
     colorComposer.Sufficient = false;
     colorShell.Execute("scry Beacon");
-    Check(colorRolls == 2 && colorSpeculation.Calls == 2,
+    Check(colorRolls == 1 && colorSpeculation.Calls == 3,
         "COLOR-05 insufficient scry after unlock rolls and can speculate");
     colorComposer.Reply = "";
     var beforeRejected = colorOutput.ToString().Split("state=color").Length;
     colorShell.Execute("scry Beacon");
     colorComposer.Empty = true;
     colorShell.Execute("scry Beacon");
-    Check(colorRolls == 2 && colorOutput.ToString().Split("state=color").Length == beforeRejected + 2,
-        "COLOR-06 rejected and empty-selection scrys enter color without rolling");
+    Check(colorRolls == 1 && colorSpeculation.Calls == 4 && colorOutput.ToString().Split("state=color").Length == beforeRejected + 1,
+        "EARLY-SPEC empty selection speculates while rejection enters color");
     colorComposer.Empty = false;
     colorComposer.Invalid = true;
     var beforeFailure = colorOutput.ToString().Split("state=color").Length;
     colorShell.Execute("scry Beacon");
-    Check(colorOutput.ToString().Split("state=color").Length == beforeFailure && colorRolls == 2 && colorShell.Execute("help"),
+    Check(colorOutput.ToString().Split("state=color").Length == beforeFailure && colorRolls == 1 && colorShell.Execute("help"),
         "COLOR-07 provider failure returns control without entering color");
     var chancesSpec = new RecordingSpeculation();
     var rolls = new Queue<int>([5, 9, 5, 5, 9]);
@@ -262,6 +262,23 @@ try
     chancesShell.Execute("scry Beacon"); // 5 fails again
     chancesShell.Execute("scry Beacon"); // 9 succeeds at 10%
     Check(chancesSpec.Calls == 3 && rolls.Count == 0, "COLOR-08 failed rolls increase and automatic and explicit success reset chance");
+    var earlyOutput = new StringWriter();
+    var earlyComposer = new SelectingWalkComposer();
+    var earlySpec = new RecordingSpeculation();
+    var earlyRolls = new Queue<int>([5, 9]);
+    var earlyShell = new Shell(earlyOutput, null, new ScryLookup(selectionSearch, earlyComposer), earlySpec, colorRoll: () => earlyRolls.Dequeue());
+    for (var i = 0; i < 4; i++) earlyShell.Execute("scry Beacon");
+    earlyComposer.Sufficient = false;
+    earlyShell.Execute("scry Beacon");
+    earlyShell.Execute("scry zzzxxyynonexistent");
+    earlyComposer.Empty = true;
+    earlyShell.Execute("scry Beacon");
+    earlyComposer.Empty = false;
+    earlyShell.Execute("scry Beacon");
+    Check(earlySpec.Calls == 3 && earlyRolls.Count == 0 &&
+        earlyOutput.ToString().Contains("state=color speculation=10%") &&
+        earlySpec.Query == "Beacon",
+        "EARLY-SPEC both early stops preserve rising chance and reuse inquiry");
     var failureRolls = new Queue<int>([5, 0, 9]);
     var failureOutput = new StringWriter();
     var failureComposer = new SelectingWalkComposer();
@@ -317,7 +334,7 @@ try
     var autoShell = new Shell(autoOutput, null, new ScryLookup(selectionSearch, insufficientComposer), autoSpeculation, colorRoll: () => 0);
     for (var i = 0; i < 4; i++) autoShell.Execute("scry Beacon");
     insufficientComposer.Sufficient = false;
-    Check(autoShell.Execute("scry Beacon") && autoSpeculation.Calls == 1 && autoSpeculation.Query is null &&
+    Check(autoShell.Execute("scry Beacon") && autoSpeculation.Calls == 1 && autoSpeculation.Query == "Beacon" &&
         !autoSpeculation.NewSearch && autoSpeculation.StartLabel is null &&
         autoSpeculation.History.Last().Query == "Beacon" && autoSpeculation.PastEvidence.Count == 5 &&
         autoOutput.ToString().IndexOf("A short answer.", StringComparison.Ordinal) <
@@ -339,7 +356,22 @@ try
     var noMatchShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }), noMatchSpeculation, colorRoll: () => 99);
     noMatchShell.Execute("scry zzzxxyynonexistent");
     new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Empty = true, Sufficient = false }), noMatchSpeculation).Execute("scry Beacon");
-    Check(noMatchSpeculation.Calls == 0, "AUTO-SPEC-04 no match or no selected evidence skips speculation");
+    Check(noMatchSpeculation.Calls == 2 && noMatchSpeculation.Query == "Beacon" &&
+        !noMatchSpeculation.NewSearch && noMatchSpeculation.PastEvidence.Count == 0 &&
+        noMatchSpeculation.History.Last().Kind == "scry",
+        "EARLY-SPEC both early stops dispatch without fresh search after recording scry");
+    var oneCallEarlySpec = new RecordingSpeculation();
+    var oneCallEarlyOutput = new StringWriter();
+    var oneCallEarlyShell = new Shell(oneCallEarlyOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), oneCallEarlySpec);
+    oneCallEarlyShell.Execute("scry --one-call zzzxxyynonexistent");
+    Check(oneCallEarlySpec.Calls == 1 && oneCallEarlySpec.Query == "zzzxxyynonexistent" &&
+        !oneCallEarlyOutput.ToString().Contains("state=color"),
+        "EARLY-SPEC one-call no-match speculates without color");
+    var earlyFailureOutput = new StringWriter();
+    var earlyFailureShell = new Shell(earlyFailureOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), new FailingSpeculation());
+    Check(earlyFailureShell.Execute("scry zzzxxyynonexistent") &&
+        earlyFailureOutput.ToString().Contains("Speculation unavailable.") && earlyFailureShell.Execute("help"),
+        "EARLY-SPEC provider failure preserves scry and returns control");
     var autoSpecSearch = new RecordingKnowledgeSearch(navVault.Sections[0]);
     var autoSpecComposer = new RecordingSpeculationComposer();
     var integratedOutput = new StringWriter();
@@ -1385,7 +1417,7 @@ autoApoShell.Execute("scry failure");
 autoApo.Fail = false;
 autoApoShell.Execute("scry success");
 autoApoShell.Execute("scry reset");
-Check(autoApo.Calls == 2 && autoApoRolls.Count == 0 && autoApo.Query is null && !autoApo.NewSearch,
+Check(autoApo.Calls == 2 && autoApoRolls.Count == 0 && autoApo.Query == "success" && !autoApo.NewSearch,
     "AUTO-APO eligibility, failure and success reset");
 
 var capApo = new RecordingApocrypha { Fail = true };
@@ -1563,8 +1595,21 @@ Check(apocryphaParser.Calls == 0 && apocryphaStub.Query == "a tale" && apocrypha
     apocryphaOutput.ToString().Contains("Perhaps an imagined tale."),
     "APO-01 explicit apocrypha bypasses parser and receives scry context");
 apocryphaShell.Execute("apocrypha");
-Check(apocryphaStub.History.Last().Kind == "apocrypha" && apocryphaStub.Query is null,
+Check(apocryphaStub.History.Last().Kind == "apocrypha" && apocryphaStub.Query == "a tale",
     "APO-02 apocrypha history retains its distinct kind");
+var reuseSpec = new RecordingSpeculation();
+var reuseApo = new RecordingApocrypha();
+var reuseShell = new Shell(new StringWriter(), null, new WindowEvidenceLookup(), reuseSpec, apocrypha: reuseApo);
+reuseShell.Execute("scry beacon");
+reuseShell.Execute("speculate");
+var reusedScry = reuseSpec.Query == "beacon" && !reuseSpec.NewSearch;
+reuseShell.Execute("apocrypha another question");
+reuseShell.Execute("speculate");
+var reusedApocrypha = reuseSpec.Query == "another question" && reuseSpec.History.Last().Kind == "apocrypha";
+reuseShell.Execute("apocrypha");
+Check(reusedScry && reusedApocrypha && reuseApo.Query == "another question" &&
+    reuseApo.History.Last().Query == "another question" && !reuseApo.NewSearch,
+    "SESSION questionless creative commands reuse latest query across modes");
 var callsBeforeBadApocrypha = apocryphaStub.Calls;
 apocryphaShell.Execute("apocrypha --new-search");
 apocryphaShell.Execute("apocrypha --unknown");
