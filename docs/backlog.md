@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `bbe1a0c` — restored research trace and bounded context.
+**Latest commit:** `2000ba3` — search result snippets.
 
 ## Now
 
@@ -31,10 +31,8 @@ quality, grounding or provider compatibility. Compare query-relevant selection
   compared one or two contiguous groups; it did not establish whether people or
   models can select better from them. The offline `--preview-snippets` command
   now previews up to three approximately 100-character snippets without
-  introductions, a provider call or a change to default scry. Newly compiled
-  packages store versioned chunk offsets without changing the section search
-  index. Preview validates their structure and falls back to recomputation for
-  incompatible or invalid data; structurally valid stale data can still mislead.
+  introductions, a provider call or a change to default scry. Snippet chunking
+  runs at preview or selection time; section search indexing remains unchanged.
   The explicit `scry --snippets` option now applies the same presentation during
   interactive selection, while ordinary scry remains the comparison baseline.
   Measure performance separately; a speedup is not yet established. Review

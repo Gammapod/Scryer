@@ -227,7 +227,7 @@ The separate offline
 ### Experimental scry options
 
 `scry --snippets <inquiry>` opts into the same candidate projection as the
-offline snippet preview below: up to three query-matching precomputed chunks
+offline snippet preview below: up to three query-matching runtime chunks
 per candidate, without introductions in the selector. Ranking and aliases are
 unchanged. Selected full sections and available deduplicated introductions
 still reach synthesis under the usual limits and validation. The selected
@@ -317,17 +317,10 @@ missing or incompatible packages fail. A warning is written to standard error:
 **the output contains potentially sensitive inquiry and source text**. Review it
 before saving or sharing; there is no disclosure or access filter.
 
-Package compilation stores versioned contiguous sentence-oriented chunks of at
-most 100 UTF-16 units per section, separately from the search index. Preview
-checks compatible stored offsets for integer ordering, contiguous full coverage,
-size and surrogate-safe boundaries without recomputing the partition. Missing,
-unversioned, incompatible or structurally malformed metadata falls back to runtime
-chunking without a rebuild or package writes, including for existing v5 packages.
-Excessively fragmented cached partitions also fall back, limiting cached-row
-processing relative to text length; unusually fragmented legitimate chunks may
-therefore be recomputed.
-Structurally valid stale or malicious offsets can still mislead the preview: this
-check is not an integrity guarantee or access filter. No speedup has been measured.
+Preview calculates contiguous sentence-oriented chunks of at most 100 UTF-16
+units at runtime without package writes. Compilation does not store chunks;
+existing v5 packages with extra chunk tables remain compatible and those tables
+are ignored. This is not an access filter.
 The experiment ranks matching chunks by distinct meaningful inquiry terms, followed
 by occurrence count and source position. Terms are Unicode-normalized, with
 common question words and negations excluded; at most 32 distinct terms of at

@@ -150,7 +150,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         var originalOffers = offers;
         if (options.Snippets)
         {
-            var prepared = SnippetPreview.Prepare(inquiry, candidates, search);
+            var prepared = SnippetPreview.Prepare(inquiry, candidates);
             originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
             offers = prepared.Request.Candidates.ToArray();
         }

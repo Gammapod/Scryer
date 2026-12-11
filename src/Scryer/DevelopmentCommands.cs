@@ -28,7 +28,7 @@ public static class DevelopmentCommands
                         output.WriteLine("{\"status\":\"no_match\"}");
                     else
                     {
-                        var (request, snippets) = SnippetPreview.Prepare(inquiry, hits, search);
+                        var (request, snippets) = SnippetPreview.Prepare(inquiry, hits);
                         using var input = System.Text.Json.JsonDocument.Parse(TwoCall.Input(request));
                         output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
                             status = "preview", input = input.RootElement,

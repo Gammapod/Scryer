@@ -21,9 +21,9 @@ public static class SnippetPreview
     };
     public static TwoCallRequest Project(string inquiry, TwoCallCandidate[] candidates) => TwoCall.Project(inquiry, candidates);
 
-    public static (TwoCallRequest Request, SnippetResult[] Snippets) Prepare(string inquiry, IReadOnlyList<SearchHit> hits, IKnowledgeSearch search)
+    public static (TwoCallRequest Request, SnippetResult[] Snippets) Prepare(string inquiry, IReadOnlyList<SearchHit> hits)
     {
-        var snippets = hits.Select(h => Build(h.Section.Text, inquiry, search.GetSnippetChunks(h.Section))).ToArray();
+        var snippets = hits.Select(h => Build(h.Section.Text, inquiry)).ToArray();
         var offers = hits.Select((h, i) => new TwoCallCandidate($"c{i + 1}", h.Section.Title,
             h.Section.Heading, snippets[i].Text, null, h.Section.Aliases)).ToArray();
         return (Project(inquiry, offers), snippets);
@@ -58,12 +58,12 @@ public static class SnippetPreview
         Regex.Matches(text.Normalize(NormalizationForm.FormKC), @"[\p{L}\p{M}\p{N}]+")
             .Select(m => m.Value.ToLowerInvariant());
 
-    public static SnippetResult Build(string text, string inquiry, IReadOnlyList<SnippetSpan>? chunks = null)
+    public static SnippetResult Build(string text, string inquiry)
     {
         var terms = Tokens(inquiry).Where(s => s.Length is > 1 and <= 64 && !Stopwords.Contains(s))
             .Distinct(StringComparer.Ordinal).Take(32).ToArray();
         var termSet = terms.ToHashSet(StringComparer.Ordinal);
-        var groups = chunks ?? Chunks(text);
+        var groups = Chunks(text);
         var ranked = groups.Select(g => {
             var found = Tokens(text[g.Start..g.End]).Where(termSet.Contains).ToArray();
             return (Group: g, Terms: found.Distinct(StringComparer.Ordinal).ToArray(), Count: found.Length);

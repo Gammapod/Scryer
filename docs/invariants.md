@@ -552,14 +552,9 @@ These are offline synthetic checks, not retrieval-quality evaluation.
 The standalone preview uses SQLite search, FLAT-01 candidate selection and the
 same bounded selector projection as normal scry, but excludes introductions and
 uses deterministic sentence-oriented chunks matching normalized meaningful inquiry
-terms, excluding common words and negation. Compilation stores versioned contiguous
-chunks of at most 100 UTF-16 units separately from the search index. Compatible
-metadata is checked for integer, ordered, contiguous, full-coverage, bounded and
-surrogate-safe offsets without recomputing boundaries. Missing, unversioned,
-incompatible, structurally malformed or excessively fragmented metadata falls
-back to runtime chunking
-without writes. Structurally valid stale or malicious offsets can still mislead;
-this is not an integrity or access-control guarantee. Chunks rank by
+terms, excluding common words and negation. Chunks of at most 100 UTF-16 units
+are calculated at runtime without package writes; compilation stores no preview
+chunks, and existing v5 packages' extra chunk tables are ignored. Chunks rank by
 distinct matching terms, then occurrences and source position. At most three fitting chunks in source order are
 included, omitted intervals are marked, and the 500 UTF-16 excerpt limit
 includes markers; without a match the first up to three chunks are used, with
@@ -568,17 +563,16 @@ diagnostics report fallback, matched terms and half-open source spans before
 aggregate projection, which can further truncate the input. Aliases remain available. Output contains the exact
 hypothetical serialized selector input and warns of sensitive source disclosure.
 No provider or shell is started. No-match and package errors return safely.
-Explicit interactive `scry --snippets` uses the same projection and stored-chunk
-fallback, but retains ordinary full selected sections and introductions for synthesis;
+Explicit interactive `scry --snippets` uses the same runtime projection, but retains
+ordinary full selected sections and introductions for synthesis;
 default scry remains unchanged. Selector diagnostics identify the mode and exact
 request. No relevance,
 grounding or disclosure eligibility is established.
 
 **Tests:** `TwoCallChecks` PREVIEW checks exercise matching, fallback, adjacent
 and Unicode text, long sentences, ranking, source offsets and authored markers,
-aggregate and SQLite input projection, alternate compatible stored boundaries,
-corrupt or overfragmented partitions and metadata, legacy v5 fallback parity,
-unchanged ranking, warning, missing package and no match; `SNIPPETS preview input
+aggregate and SQLite input projection, no compiled chunk tables, ignored legacy v5
+chunk tables, unchanged ranking, warning, missing package and no match; `SNIPPETS preview input
 equivalence`, `SNIPPETS SQLite preview command exact equivalence`, `SNIPPETS
 synthesis retains introduction`, `SNIPPETS trace mode and exact input`, and
 `SNIPPETS invalid options stop before provider` / `SNIPPETS shell recovers and

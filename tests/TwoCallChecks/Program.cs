@@ -30,7 +30,7 @@ Check(SnippetPreview.Excerpt("Opening. Lantern appears. End.", "lantern").Contai
 var threeSource = string.Join(" ", Enumerable.Repeat("Lantern shines. " + new string('x', 105) + ".", 4));
 var three = SnippetPreview.Build(threeSource, "lantern");
 Check(three.Spans.Count == 3 && three.Spans.All(s => s.End - s.Start <= 100),
-    "PREVIEW three precomputed sized chunks");
+    "PREVIEW three bounded runtime chunks");
 var diagnosticSource = "Authored [...] opening. " + new string('a', 240) +
     ". Lantern [...] shines. " + new string('b', 250);
 var diagnosticSnippet = SnippetPreview.Build(diagnosticSource, "lantern");
@@ -218,147 +218,42 @@ try
     Check(actualSelector.Request!.Candidates.Any(c => c.Context is not null), "PREVIEW normal selection retains introductions");
     Check(previewError.ToString().Contains("sensitive", StringComparison.OrdinalIgnoreCase), "PREVIEW sensitive warning");
     var rankingBefore = sqlite.Search("First").Select(h => (h.Section.Path, h.Section.Heading, h.Score)).ToArray();
-    Check(SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)),
-        "PREVIEW valid stored chunk rows match deterministic boundaries");
-    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
-    {
-        connection.Open();
-        using var removeLast = connection.CreateCommand();
-        removeLast.CommandText = """
-            DELETE FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First')
-                AND chunk_order=(SELECT max(chunk_order) FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First'))
-            """;
-        removeLast.ExecuteNonQuery();
-    }
-    Check(SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)),
-        "PREVIEW incomplete stored chunks recompute complete boundaries");
-    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
-    {
-        connection.Open();
-        using var removeAll = connection.CreateCommand();
-        removeAll.CommandText = "DELETE FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First')";
-        removeAll.ExecuteNonQuery();
-    }
-    Check(SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)),
-        "PREVIEW missing section chunk rows recompute boundaries");
-    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
-    {
-        connection.Open();
-        using var corrupt = connection.CreateCommand();
-        corrupt.CommandText = """
-            DELETE FROM preview_chunks WHERE section_id = (SELECT id FROM sections WHERE heading='First');
-            """;
-        corrupt.ExecuteNonQuery();
-        var boundaries = new List<int> { 0, 1 };
-        while (boundaries[^1] < first.Text.Length) boundaries.Add(Math.Min(first.Text.Length, boundaries[^1] + 100));
-        for (var i = 0; i + 1 < boundaries.Count; i++)
-        {
-            using var insertCorrupt = connection.CreateCommand();
-            insertCorrupt.CommandText = "INSERT INTO preview_chunks VALUES ((SELECT id FROM sections WHERE heading='First'), $order, $start, $end)";
-            insertCorrupt.Parameters.AddWithValue("$order", i);
-            insertCorrupt.Parameters.AddWithValue("$start", boundaries[i]);
-            insertCorrupt.Parameters.AddWithValue("$end", boundaries[i + 1]);
-            insertCorrupt.ExecuteNonQuery();
-        }
-    }
-    var alternate = new List<SnippetSpan>();
-    for (var start = 0; start < first.Text.Length;)
-    {
-        var end = start == 0 ? 1 : Math.Min(first.Text.Length, start + 100);
-        alternate.Add(new(start, end));
-        start = end;
-    }
-    Check(!alternate.SequenceEqual(SnippetPreview.Chunks(first.Text)) &&
-        SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(alternate),
-        "PREVIEW compatible structural partition is used without recomputing boundaries");
-    void Sql(string sql)
-    {
-        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False");
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        command.ExecuteNonQuery();
-    }
-    void FallsBack(string name) => Check(
-        SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)), name);
-    Sql("UPDATE preview_chunk_format SET version=2");
-    FallsBack("PREVIEW incompatible chunk version recomputes");
-    Sql("UPDATE preview_chunk_format SET version='invalid'");
-    FallsBack("PREVIEW malformed chunk version recomputes");
-    Sql("DELETE FROM preview_chunk_format");
-    FallsBack("PREVIEW unversioned chunks recompute");
-    Sql("INSERT INTO preview_chunk_format VALUES (1)");
-    Sql("INSERT INTO preview_chunk_format VALUES (1)");
-    FallsBack("PREVIEW duplicate format metadata recomputes");
-    Sql("DELETE FROM preview_chunk_format WHERE rowid=(SELECT max(rowid) FROM preview_chunk_format)");
-    Sql("UPDATE preview_chunks SET chunk_order=999 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=0");
-    FallsBack("PREVIEW invalid order recomputes");
-    Sql("UPDATE preview_chunks SET chunk_order=0 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=999");
-    Sql("UPDATE preview_chunks SET end_offset=102 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
-    FallsBack("PREVIEW oversized chunk recomputes");
-    Sql("UPDATE preview_chunks SET end_offset=101 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
-    Sql("UPDATE preview_chunks SET start_offset=2 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
-    FallsBack("PREVIEW gap recomputes");
-    Sql("UPDATE preview_chunks SET start_offset=0 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
-    FallsBack("PREVIEW overlap recomputes");
-    Sql("UPDATE preview_chunks SET start_offset=1 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
-    var surrogate = first.Text.IndexOf("😀", StringComparison.Ordinal);
-    Sql($"UPDATE preview_chunks SET end_offset={surrogate + 1} WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=0");
-    Sql($"UPDATE preview_chunks SET start_offset={surrogate + 1} WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
-    FallsBack("PREVIEW surrogate split recomputes");
-    Sql("DELETE FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First')");
-    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
-    {
-        connection.Open();
-        using var insert = connection.CreateCommand();
-        insert.CommandText = "INSERT INTO preview_chunks VALUES ((SELECT id FROM sections WHERE heading='First'), $order, $start, $end)";
-        var order = insert.Parameters.Add("$order", Microsoft.Data.Sqlite.SqliteType.Integer);
-        var start = insert.Parameters.Add("$start", Microsoft.Data.Sqlite.SqliteType.Integer);
-        var end = insert.Parameters.Add("$end", Microsoft.Data.Sqlite.SqliteType.Integer);
-        for (int position = 0, index = 0; position < first.Text.Length; index++)
-        {
-            var next = position + (char.IsHighSurrogate(first.Text[position]) &&
-                position + 1 < first.Text.Length && char.IsLowSurrogate(first.Text[position + 1]) ? 2 : 1);
-            order.Value = index;
-            start.Value = position;
-            end.Value = next;
-            insert.ExecuteNonQuery();
-            position = next;
-        }
-    }
-    FallsBack("PREVIEW overfragmented compatible partition recomputes");
-    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
-    {
-        connection.Open();
-        using var corrupt = connection.CreateCommand();
-        corrupt.CommandText = "UPDATE preview_chunks SET end_offset='invalid' WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=0";
-        corrupt.ExecuteNonQuery();
-    }
-    using var malformedOut = new StringWriter();
-    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "First"], malformedOut, TextWriter.Null, out var malformedCode)
-        && malformedCode == 0 && malformedOut.ToString() == previewOut.ToString(), "PREVIEW handles malformed chunk offsets");
-    using var fallbackPackageOut = new StringWriter();
-    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "Alternate"], fallbackPackageOut, TextWriter.Null, out var fallbackCode)
-        && fallbackCode == 0 && fallbackPackageOut.ToString().Contains("\"fallback\":true"), "PREVIEW alias-only fallback");
     using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
     {
         connection.Open();
         using var count = connection.CreateCommand();
-        count.CommandText = "SELECT count(*) FROM preview_chunks";
-        Check(Convert.ToInt32(count.ExecuteScalar()) > 0, "PREVIEW compilation stores chunks");
-        using var drop = connection.CreateCommand();
-        drop.CommandText = "DROP TABLE preview_chunks";
-        drop.ExecuteNonQuery();
+        count.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name IN ('preview_chunks', 'preview_chunk_format')";
+        Check(Convert.ToInt32(count.ExecuteScalar()) == 0, "PREVIEW compilation does not store chunks");
+        using var legacy = connection.CreateCommand();
+        legacy.CommandText = """
+            CREATE TABLE preview_chunk_format (version INTEGER NOT NULL);
+            INSERT INTO preview_chunk_format VALUES (1);
+            CREATE TABLE preview_chunks (section_id INTEGER, chunk_order INTEGER, start_offset INTEGER, end_offset INTEGER);
+            """;
+        legacy.ExecuteNonQuery();
+        var boundaries = new List<int> { 0, 1 };
+        while (boundaries[^1] < first.Text.Length) boundaries.Add(Math.Min(first.Text.Length, boundaries[^1] + 100));
+        for (var i = 0; i + 1 < boundaries.Count; i++)
+        {
+            using var insert = connection.CreateCommand();
+            insert.CommandText = "INSERT INTO preview_chunks VALUES ((SELECT id FROM sections WHERE heading='First'), $order, $start, $end)";
+            insert.Parameters.AddWithValue("$order", i);
+            insert.Parameters.AddWithValue("$start", boundaries[i]);
+            insert.Parameters.AddWithValue("$end", boundaries[i + 1]);
+            insert.ExecuteNonQuery();
+        }
     }
     using var legacyOut = new StringWriter();
     Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "First"], legacyOut, TextWriter.Null, out var legacyCode)
-        && legacyCode == 0 && legacyOut.ToString() == previewOut.ToString(), "PREVIEW legacy v5 runtime fallback parity");
-    using var legacyFallbackOut = new StringWriter();
-    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "Alternate"], legacyFallbackOut, TextWriter.Null, out var legacyFallbackCode)
-        && legacyFallbackCode == 0 && legacyFallbackOut.ToString() == fallbackPackageOut.ToString(),
-        "PREVIEW legacy v5 no-match chunk fallback parity");
+        && legacyCode == 0 && legacyOut.ToString() == previewOut.ToString(), "PREVIEW ignores legacy chunk tables");
+    var legacySelector = new FakeComposer();
+    new ScryLookup(sqlite, legacySelector).LookupOutcome("First", new ScryOptions(Snippets: true), _ => { });
+    Check(TwoCall.Input(legacySelector.Request!) == requestInput, "SNIPPETS ignores legacy chunk tables");
+    using var fallbackPackageOut = new StringWriter();
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "Alternate"], fallbackPackageOut, TextWriter.Null, out var fallbackCode)
+        && fallbackCode == 0 && fallbackPackageOut.ToString().Contains("\"fallback\":true"), "PREVIEW alias-only fallback");
     Check(rankingBefore.SequenceEqual(sqlite.Search("First").Select(h => (h.Section.Path, h.Section.Heading, h.Score))),
-        "PREVIEW chunk storage does not affect search ranking");
+        "PREVIEW legacy tables do not affect search ranking");
     using var emptyOut = new StringWriter();
     Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "nonexistentzzzz"], emptyOut, TextWriter.Null, out var emptyCode)
         && emptyCode == 0 && emptyOut.ToString().Contains("no_match"), "PREVIEW no match");
