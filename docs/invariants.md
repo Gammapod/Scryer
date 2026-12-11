@@ -283,6 +283,26 @@ covered separately under COLOR-01.
 **Tests:** Color checks below exercise propagated assessments with scripted
 lookups; these do not establish model judgment quality.
 
+### RELATED-01 — Local related-topic menu
+After a validated scry and its automatic color commands, up to three distinct
+titles from the original ranked hits are offered in rank order. Their article
+paths must be directly semantically connected in either direction to a current
+evidence path, and cannot themselves be evidence paths. Duplicate titles are
+collapsed case-insensitively; empty titles and titles containing control
+characters are omitted. No endpoint bodies or providers are consulted.
+Only the next input can select a number; other input dismisses the menu and an
+out-of-range numeric input reports an error. Selection is a literal default scry,
+not command text. Failure to check relationships suppresses the menu without
+affecting the scry. Legacy lookup adapters without ranked outcomes do not offer
+the menu. This is not a relevance or disclosure guarantee.
+
+**Tests:** `TwoCallChecks` RELATED checks cover ranked distinct outgoing and
+incoming results, insufficient and rejected responses, literal selection,
+dismissal including blank input, out-of-range input expiration, one-call,
+relationship failure and subsequent recovery, and menu ordering after automatic
+speculation and apocrypha. They are synthetic and offline; they do not assess
+live relevance.
+
 ### COLOR-01 — Session-gated probabilistic color
 After four validated scrys, whether assessed `true` or `false`, subsequent scrys enter color;
 the fourth does not. A validated `false` gets a speculation check.
@@ -492,7 +512,7 @@ snake_case type strings, not article IDs; their vocabulary is not checked.
 Optional source headings require
 an exact unique heading. Invalid files and entries warn and add no invalid edge.
 The v5 package retains ordered sources, time and sidecar provenance separately
-from wiki links; search ranking, inquiry link counts and ordinary scry do not consume these edges.
+from wiki links; search ranking, inquiry link counts and scry evidence selection do not consume these edges.
 Offline relationship inspection attaches incoming and outgoing edges to each
 existing ranked section hit, including time, ordered sources and sidecar
 provenance, without section bodies or provider calls. It requires v5 even for

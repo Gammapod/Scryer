@@ -266,6 +266,71 @@ var promoted = TwoCall.Candidates("Silver Fox", ranked);
 Check(promoted.Count == 20 && promoted.Skip(12).Take(4).Select(h => h.Section.Path).Distinct().Count() == 4,
     "at most four distinct subject articles");
 Check(promoted[16] == ranked[13], "lexical fill after promotion");
+var topicSearch = new TopicSearch();
+var topicGraph = new TopicGraph();
+var topicOutput = new StringWriter();
+var topicShell = new Shell(topicOutput, new ScriptedParser(), new ScryLookup(topicSearch, new TopicComposer(), topicGraph));
+topicShell.Execute("scry initial");
+var topicText = topicOutput.ToString();
+Check(topicText.Contains("1. --one-call") && topicText.Contains("2. Incoming") && topicText.Contains("3. Later") &&
+    !topicText.Contains("4.") && !topicText.Contains("Disconnected"), "RELATED ranked distinct direct options after insufficient result");
+topicShell.Execute("1");
+Check(topicSearch.Queries.Last() == "--one-call", "RELATED selection is literal and bypasses parser and options");
+topicShell.Execute("99");
+Check(topicOutput.ToString().Contains("Choose a related topic from 1 to 3.") && topicSearch.Queries.Count == 2,
+    "RELATED out of range consumes menu");
+topicShell.Execute("scry initial");
+topicShell.Execute("help");
+topicShell.Execute("1");
+Check(topicSearch.Queries.Count == 3, "RELATED other input dismisses menu and restores parser");
+var oneOutput = new StringWriter();
+new Shell(oneOutput, null, new ScryLookup(new TopicSearch(), new TopicComposer(), new TopicGraph()))
+    .Execute("scry --one-call initial");
+Check(oneOutput.ToString().Contains("1. Later"), "RELATED one-call uses original rankings excluding all evidence paths");
+var failOutput = new StringWriter();
+new Shell(failOutput, null, new ScryLookup(new TopicSearch(), new TopicComposer(), new TopicGraph { Fail = true }))
+    .Execute("scry initial");
+Check(failOutput.ToString().Contains("A synthesized answer.") && !failOutput.ToString().Contains("RELATED TOPICS"),
+    "RELATED graph failure preserves scry");
+var rejectedOutput = new StringWriter();
+new Shell(rejectedOutput, null, new ScryLookup(new TopicSearch(), new TopicComposer { Reject = true }, new TopicGraph()))
+    .Execute("scry initial");
+Check(!rejectedOutput.ToString().Contains("RELATED TOPICS"), "RELATED rejected entry has no menu");
+var colorSearch = new TopicColorSearch();
+var colorSpeculation = new TopicSpeculation();
+var colorApocrypha = new TopicApocrypha();
+var colorOutput = new StringWriter();
+var colorShell = new Shell(colorOutput, null, new ScryLookup(colorSearch, new TopicComposer(), new TopicGraph()),
+    colorSpeculation, apocrypha: colorApocrypha, colorRoll: () => 0);
+for (var i = 0; i < 4; i++) colorShell.Execute($"scry query{i}");
+colorOutput.GetStringBuilder().Clear();
+colorShell.Execute("scry query4");
+var colorText = colorOutput.ToString();
+var specPosition = colorText.IndexOf("Synthetic speculation.", StringComparison.Ordinal);
+var apoPosition = colorText.IndexOf("Synthetic apocrypha.", StringComparison.Ordinal);
+var menuPosition = colorText.IndexOf("> RELATED TOPICS", StringComparison.Ordinal);
+Check(specPosition >= 0 && apoPosition > specPosition && menuPosition > apoPosition &&
+    colorText.IndexOf("1. --one-call", menuPosition, StringComparison.Ordinal) > menuPosition &&
+    colorSpeculation.Calls == 1 && colorApocrypha.Calls == 1 && colorSearch.Calls == 5,
+    "RELATED menu follows automatic speculation and apocrypha");
+var expirySearch = new TopicSearch();
+var expiryOutput = new StringWriter();
+var expiryShell = new Shell(expiryOutput, null, new ScryLookup(expirySearch, new TopicComposer(), new TopicGraph()));
+expiryShell.Execute("scry initial");
+expiryShell.Execute("99");
+expiryShell.Execute("1");
+Check(expirySearch.Queries.Last() == "1", "RELATED invalid selection expires menu");
+expiryShell.Execute("scry initial");
+expiryShell.Execute(" ");
+expiryShell.Execute("1");
+Check(expirySearch.Queries.Last() == "1", "RELATED blank input expires menu");
+var recoveringGraph = new TopicGraph { Fail = true };
+var recoveryOutput = new StringWriter();
+var recoveryShell = new Shell(recoveryOutput, null, new ScryLookup(new TopicSearch(), new TopicComposer(), recoveringGraph));
+recoveryShell.Execute("scry initial");
+recoveringGraph.Fail = false;
+recoveryShell.Execute("scry retry");
+Check(recoveryOutput.ToString().Contains("> RELATED TOPICS"), "RELATED graph failure leaves shell able to offer later menu");
 Console.WriteLine("TwoCallChecks passed");
 
 static void Check(bool condition, string name) { if (!condition) throw new Exception(name); }
@@ -283,6 +348,68 @@ sealed class FakeSearch : IKnowledgeSearch
         new SearchHit(new KnowledgeSection(i.ToString(), i == 25 ? "Silver Fox" : $"Other {i}", "Section",
             $"Section body {i}", $"{i}.md", ["Alias"], []), 30-i, [])).ToArray();
     public CompositionEvidence? GetArticleContext(KnowledgeSection section) => new(section.Title, "Article", "# Article\nOpening context.", section.Aliases);
+}
+sealed class TopicSearch : IKnowledgeSearch
+{
+    public List<string> Queries = [];
+    public IReadOnlyList<SearchHit> Search(string inquiry)
+    {
+        Queries.Add(inquiry);
+        return new[] { ("anchor", "Anchor"), ("out", "--one-call"), ("in", "Incoming"),
+            ("out", "--one-call"), ("later", "Later"), ("other", "Disconnected") }
+            .Select((item, i) => new SearchHit(new(item.Item1, item.Item2, "Section", "source text", item.Item1, [], []), 10-i, [])).ToArray();
+    }
+}
+sealed class TopicGraph : IEdgeWalkGraph
+{
+    public bool Fail;
+    public CompositionEvidence GetArticle(string path) => throw new Exception("Unexpected article read");
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path)
+    {
+        if (Fail) throw new Exception("graph unavailable");
+        return [new("anchor", "out", "Anchor", "related", "Out"),
+            new("in", "anchor", "In", "related", "Anchor"),
+            new("anchor", "later", "Anchor", "related", "Later")];
+    }
+}
+sealed class TopicColorSearch : IKnowledgeSearch
+{
+    public int Calls;
+    public IReadOnlyList<SearchHit> Search(string inquiry)
+    {
+        Calls++;
+        return new TopicSearch().Search(inquiry).Select(hit =>
+            hit with { Section = hit.Section with { Text = $"source text {inquiry}" } }).ToArray();
+    }
+}
+sealed class TopicSpeculation : ISpeculation
+{
+    public int Calls;
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
+    {
+        Calls++;
+        return "Synthetic speculation.";
+    }
+}
+sealed class TopicApocrypha : IApocrypha
+{
+    public int Calls;
+    public string Generate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
+    {
+        Calls++;
+        return "Synthetic apocrypha.";
+    }
+}
+sealed class TopicComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
+{
+    public bool Reject;
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => ["c1"];
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
+        new(Reject ? "source text" : "A synthesized answer.", [1], false);
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => throw new Exception();
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new Exception();
 }
 sealed class EmptySearch : IKnowledgeSearch
 {

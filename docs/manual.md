@@ -84,6 +84,18 @@ are retired and rejected; they are not silently reinterpreted as commands.
 `parse` is a traced internal step, not an explicit public command. Unsupported
 options, parser failures and lookup errors return control to the shell.
 
+After a validated scry, including one assessed insufficient, an experimental
+related-topic menu may appear after any automatic color commands. It lists up to
+three distinct titles in original search rank order, from matching articles
+directly connected in either direction to an article used as evidence. Evidence
+articles themselves are excluded; indirect relationships and articles outside
+the original search results are not suggested. Enter a number to run a normal
+literal scry of that title, using the selected provider and default options.
+The menu applies only to the next input; any other input dismisses it, and an
+out-of-range number reports an error. Suggestion generation uses no provider
+call and failure leaves the scry intact. Titles are untrusted and may disclose
+setting information; this is not an access filter or a relevance guarantee.
+
 The selected provider and disconnected state persist across launches. Connecting
 another provider does not change the selection until setup succeeds. An explicit
 provider model startup option overrides the saved selection for that launch.
@@ -501,7 +513,8 @@ The v5 package stores these edges and their ordered sources separately in
 `semantic_relationships` and `semantic_relationship_sources`, with sidecar
 path and entry index for provenance. Duplicates remain distinct. Inspect these
 tables with SQLite; `--inspect-links` and inquiry link counts still show only
-authored wiki links. Search and ordinary scry do not use semantic relationships.
+authored wiki links. Search ranking and scry evidence selection do not use semantic
+relationships; the related-topic menu and apocrypha filtering do.
 
 SQLite FTS5 uses stemming, experimental field weights and weak-match heuristics.
 Its scores are not probabilities. Search downweights repeated titles and aliases

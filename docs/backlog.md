@@ -16,6 +16,9 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+Review the experimental related-topic menu in an interactive transcript, including
+ranking, duplicate titles and disclosure; offline tests do not establish relevance.
+
 Application version `0.4.0` is declared in the project; `--version` reports the
 informational version. Decide prerelease labels and release/tag policy before
 distribution; clean-tree verification, tag agreement and published-build version
@@ -170,7 +173,7 @@ states are not a claim of implemented transitions.
   random opening phrases later. Strengthen provenance-aware history and tests
   preventing hypotheses from becoming canon.
 - **Inquiry and navigation:** subject/aspect resolution, false premises,
-  ambiguity, related-topic menus and back navigation. Allow for bounded
+  ambiguity and back navigation. Allow for bounded
   model-requested operations such as following authored links; runtime
   validation and state remain application-owned.
 - **Typed relationships and edge walk:** retain for separate offline research experiments.

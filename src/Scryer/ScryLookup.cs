@@ -30,7 +30,8 @@ public interface ILocalEvidenceLookup : IEvidenceLookup, IEvidenceRelationships
 
 public sealed record ScryOutcome(string Text, bool? SufficientEvidence, bool NoMatch = false);
 public sealed record ValidatedScryOutcome(string Text, bool Accepted, bool? SufficientEvidence,
-    bool NoMatch, IReadOnlyList<LocalEvidence> Evidence, bool EmptySelection = false);
+    bool NoMatch, IReadOnlyList<LocalEvidence> Evidence, bool EmptySelection = false,
+    IReadOnlyList<SearchHit>? RankedHits = null);
 public interface IScryOutcomeLookup : ILookup
 {
     ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null);
@@ -131,7 +132,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             trace("state=validate");
             return new(valid ? answer : "The scry could not produce an acceptable entry. Please try again.", valid,
                 valid ? response.SufficientEvidence : null, false,
-                hits.Zip(evidence, (h, e) => new LocalEvidence(e, h.Section.Path)).ToArray());
+                hits.Zip(evidence, (h, e) => new LocalEvidence(e, h.Section.Path)).ToArray(), RankedHits: rankedHits);
         }
         if (inquiry.Length > EdgeWalk.MaxInquiry) throw new ScryException("Inquiry exceeds the 2,000 character limit.");
         trace("state=search");
@@ -197,7 +198,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         trace("state=validate");
         return new(accepted ? entry : "The scry could not produce an acceptable entry. Please try again.", accepted,
             accepted ? composed.SufficientEvidence : null, false,
-            localEvidence.ToArray());
+            localEvidence.ToArray(), RankedHits: ranked);
     }
 
     public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)

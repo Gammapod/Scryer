@@ -48,10 +48,22 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     private readonly List<SessionExchange> history = [];
     private readonly List<IReadOnlyList<LocalEvidence>> validatedEvidence = [];
     private readonly ColorPolicy color = new(colorRoll);
+    private string[] relatedTopics = [];
 
     public bool Execute(string input)
     {
+        var options = relatedTopics;
+        relatedTopics = [];
         input = input.Trim();
+        if (options.Length > 0 && input.Length > 0 && input.All(c => c is >= '0' and <= '9'))
+        {
+            if (!int.TryParse(input, out var choice) || choice < 1 || choice > options.Length)
+            {
+                output.WriteLine($"Choose a related topic from 1 to {options.Length}.");
+                return true;
+            }
+            return Run(new("scry", options[choice - 1]), 0, literalInquiry: true);
+        }
         if (input.Length == 0) return true;
         var split = input.IndexOf(' ');
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
@@ -173,6 +185,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 var noMatch = false;
                 var emptySelection = false;
                 var accepted = false;
+                IReadOnlyList<SearchHit>? rankedHits = null;
                 try
                 {
                     if (scryOptions.OneCall || scryOptions.Alias || scryOptions.Snippets)
@@ -184,6 +197,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         noMatch = outcome.NoMatch;
                         emptySelection = outcome.EmptySelection;
                         accepted = outcome.Accepted;
+                        rankedHits = outcome.RankedHits;
                         usedLocalEvidence = outcome.Evidence.ToArray();
                         usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
                     }
@@ -195,6 +209,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         noMatch = outcome.NoMatch;
                         emptySelection = outcome.EmptySelection;
                         accepted = outcome.Accepted;
+                        rankedHits = outcome.RankedHits;
                         usedLocalEvidence = outcome.Evidence.ToArray();
                         usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
                     }
@@ -259,6 +274,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     else if (selected is not null && color.CheckApocrypha(selected.Length))
                         Run(new("apocrypha", ""), depth + 1, selectedApocrypha: selected, automatic: true);
                 }
+                if (accepted && rankedHits is not null)
+                    ShowRelatedTopics(rankedHits, usedLocalEvidence);
                 break;
             case "apocrypha":
             case "speculate":
@@ -321,6 +338,33 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
 
     private void Trace(int depth, string command) =>
         output.WriteLine($"{new string(' ', depth * 2)}> {command}");
+
+    private void ShowRelatedTopics(IReadOnlyList<SearchHit> ranked, IReadOnlyList<LocalEvidence> evidence)
+    {
+        try
+        {
+            if (lookup is not IEvidenceRelationships graph) return;
+            var anchors = evidence.Select(e => e.Path).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            if (anchors.Count == 0) return;
+            var candidates = ranked.Where(h => !anchors.Contains(h.Section.Path)).ToArray();
+            var paths = candidates.Select(h => h.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
+            if (paths.Length == 0) return;
+            var related = graph.RelatedPaths(anchors, paths);
+            relatedTopics = candidates.Where(h => related.Contains(h.Section.Path))
+                .Select(h => h.Section.Title)
+                .Where(title => !string.IsNullOrWhiteSpace(title) && !title.Any(char.IsControl))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToArray();
+        }
+        catch (Exception)
+        {
+            // Suggestions are optional and must never invalidate a completed scry.
+            relatedTopics = [];
+        }
+        if (relatedTopics.Length == 0) return;
+        output.WriteLine("> RELATED TOPICS");
+        for (var i = 0; i < relatedTopics.Length; i++)
+            output.WriteLine($"  {i + 1}. {relatedTopics[i]}");
+    }
 
     private CompositionEvidence[] SelectApocryphaEvidence()
     {
