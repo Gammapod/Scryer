@@ -70,7 +70,8 @@ retired and rejected; `--new-search` requires a question and adds up to three
 projected results. An undirected request requires a previous exchange and uses
 its query; successful creative exchanges retain that effective query for later
 commands. This also applies to automatic invocations.
-Factual composition does not receive history. The current speculation prompt
+Factual composition also receives recent history, but treats it as non-evidence by
+instruction; see SW-03. The current speculation prompt
 requests hypothetical inferences but does not explicitly instruct the model
 not to treat prior hypotheses as fact; semantic compliance is not guaranteed.
 The heading does not guarantee that the content itself is hypothetical.
@@ -102,7 +103,7 @@ has a direct semantic relationship in either direction to, a latest-evidence
 article. Identities and edges remain local and graph failure stops composition.
 Missing validated-scry evidence stops even fresh search.
 An undirected request requires prior history and reuses its latest query. Successful output is
-recorded as `apocrypha`, not source evidence; factual scry does not receive it
+recorded as `apocrypha`, not source evidence; a later factual scry can receive it
 as history. It has a visible mode heading; automatic invocation is covered under
 COLOR-02. The selected
 provider receives `contract.md`, `entry-output.md` and `apocrypha.md`; no
@@ -143,12 +144,22 @@ Vault metadata warnings do not currently block package creation.
 
 ### SW-03 — Composition context is bounded
 Composition uses at most three provider-selected sections plus their available
-deduplicated introductions; each item is capped at 24,000 UTF-16
-characters and combined context at 80,000. Factual scry does not include
-session history. These bounds do not prove grounding or an access policy.
+deduplicated introductions, alongside deduplicated evidence from the last eight
+validated scrys and up to eight recent exchanges. Prior evidence may support the
+answer; generated history is explicitly not source evidence. The selector
+receives recent queries and scry responses as described under FLAT-01. Session evidence retained for a successful scry is
+only its newly selected evidence, avoiding recirculation. Each evidence item is
+capped at 24,000 UTF-16 characters; inquiry, history fields and evidence share
+an 80,000-character budget, excluding serialization and instructions. History
+kind, query and response are separately capped at 32, 2,000 and 3,000 characters.
+These bounds and prompt instructions do not prove grounding or an access policy.
 
 **Tests:** `TwoCallChecks` checks introduction deduplication and truncated
-evidence; `SW-07 SQLite scry composes from ranked bounded package evidence`.
+evidence, `SESSION factual recent mixed history`, `SESSION factual evidence
+window excludes recirculated old evidence`, `SESSION deduplicates prior evidence
+without capturing it`, `SESSION factual aggregate budget includes history`, and
+`SESSION factual prompt separates history`; `SW-07 SQLite scry composes from ranked bounded package evidence`.
+Mixed-mode semantic isolation and live grounding remain untested.
 
 ### SW-04 — Composition uses the editorial research prompt
 Scry synthesis uses the shared contract, factual instructions and structured
@@ -243,15 +254,22 @@ up to 50 ranked hits, promotes up to four hits from additional distinct article
 paths with a title or alias matching consecutive inquiry words ignoring case
 (with a word longer than one character), then fills to 20 in rank order.
 The selector sees handles, titles, headings, aliases, leading 500-character
-excerpts and available introductions; it may choose zero to three distinct
+excerpts and available introductions, plus the kind and query from up to eight
+recent exchanges, plus the responses of scry exchanges regardless of sufficiency,
+including recorded no-match and validation-failure messages. It does not receive
+creative responses or previous evidence. This history is untrusted context, not
+evidence. It may choose zero to three distinct
 offered handles. The application rejects invalid selections. Selected
 sections and deduplicated introductions become synthesis and session evidence,
-with local paths retained for apocrypha filtering. Aliases are sent by default.
+with local paths retained for apocrypha filtering. Synthesis additionally receives
+the session context described under SW-03. Aliases are sent by default.
 There is no access policy or live relevance, compatibility or grounding proof.
 
 Inquiry is capped at 2,000 UTF-16 characters, titles and headings at 256,
 introductions at 4,000, and total candidate and synthesis contexts separately at
-80,000. Fields and evidence are truncated with visible markers, with budgets
+80,000; selection includes recent history fields and synthesis includes history
+in its budget. Selector history kind, query and response are capped at 32, 2,000
+and 3,000 characters. Fields and evidence are truncated with visible markers, with budgets
 shared among items and then fields; unused space is redistributed. Aliases are
 limited to 4,000 characters each and 16 entries including an omission marker.
 Evidence text is capped at 24,000; the exact projected evidence is retained.
@@ -270,7 +288,13 @@ call. Either may make a subsequent automatic speculation call.
 promotion and lexical fill, aliases, introduction association/deduplication,
 SQLite H1 cases, local provenance, limits and validation. Its checks are
 separate from `tests/Scryer.Tests`. Provider selection uses mocked checks
-`FLAT-04` in the latter. These checks are offline, not live model evaluation.
+`FLAT-04` in the latter. `selector scry responses and mixed queries snippets=False`,
+`selector scry responses and mixed queries snippets=True`, `selector includes all
+scry outcomes as untrusted context`, and `selector history and candidates
+share Unicode-safe budget and trace` cover the selector history projection in
+`TwoCallChecks`; provider requests are checked by
+`selector scry response context reaches both providers as untrusted data`. These checks are
+offline, not live model evaluation.
 
 ### EVAL-01 — Model-reported evidence sufficiency
 The synthesis response must include `sufficient_evidence` as a boolean.

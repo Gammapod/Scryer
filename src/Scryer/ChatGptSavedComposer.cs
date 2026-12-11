@@ -15,6 +15,12 @@ public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, Ht
         Run(composer => { result = composer.ComposeScry(inquiry, evidence); return ""; });
         return result!;
     }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history)
+    {
+        SingleScryResponse? result = null;
+        Run(composer => { result = composer.ComposeScry(inquiry, evidence, history); return ""; });
+        return result!;
+    }
     public IReadOnlyList<string> Select(StartSelectionRequest request)
     {
         IReadOnlyList<string>? result = null;

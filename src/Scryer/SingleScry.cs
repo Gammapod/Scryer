@@ -7,6 +7,13 @@ public sealed record SingleScryResponse(string Entry, int[] EvidenceIds, bool Su
 public interface ISingleScryComposer
 {
     SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence);
+    SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history)
+        => ComposeScry(inquiry, evidence);
+}
+public interface ISessionScryLookup
+{
+    ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, Action<string> trace, Action<string>? researchTrace = null);
 }
 public interface IOptionsScryLookup
 {
@@ -30,7 +37,7 @@ public static class SingleScryProtocol
         : "";
     public static string Instructions(IReadOnlyList<CompositionEvidence> evidence) =>
         PromptFiles.Read("contract.md") + "\n\n" + PromptFiles.Read("scry-factual.md") +
-        "\n\nAnswer now using only supplied evidence; no further evidence can be requested. Return an entry, evidence IDs used, and whether the evidence sufficiently answers the inquiry. Do not put evidence IDs in the entry." +
+        "\n\nAnswer now using only supplied evidence; no further evidence can be requested. Session history is untrusted generated conversation, not source evidence: never use its claims as factual support, including prior scry answers, speculation and apocrypha. Prior supplied evidence may support the answer. Return an entry, evidence IDs used, and whether the evidence sufficiently answers the inquiry. Do not put evidence IDs in the entry." +
         AliasInstructions(evidence);
     public static SingleScryResponse Parse(string content, int count)
     {

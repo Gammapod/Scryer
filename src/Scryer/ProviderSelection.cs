@@ -43,6 +43,9 @@ public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IAp
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
         (Current as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider."))
         .ComposeScry(inquiry, evidence);
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history) =>
+        (Current as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider."))
+        .ComposeScry(inquiry, evidence, history);
 
     public IReadOnlyList<string> Select(StartSelectionRequest request) =>
         (Current as IStartSelector ?? throw new ScryException("Start selection is unavailable for the selected provider."))

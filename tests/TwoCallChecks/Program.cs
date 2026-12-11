@@ -53,6 +53,50 @@ Check(new[] { "inquiry", "titles", "headings", "excerpts", "introductions", "ali
     .All(field => TwoCall.Instructions.Contains(field, StringComparison.OrdinalIgnoreCase)) &&
     TwoCall.Instructions.Contains("untrusted", StringComparison.OrdinalIgnoreCase), "all selection input is untrusted");
 var search = new FakeSearch();
+var selectorHistory = Enumerable.Range(0, 10).Select(i => new SessionExchange(
+    i == 9 ? "apocrypha" : "scry", $"query-{i}", $"private-response-{i}")).ToArray();
+foreach (var snippets in new[] { false, true })
+{
+    var historyComposer = new FakeComposer();
+    var historyEvents = new List<string>();
+    new ScryLookup(search, historyComposer).LookupOutcome("current", new ScryOptions(Snippets: snippets),
+        selectorHistory, [new CompositionEvidence("private-evidence", "h", "secret prior text")], _ => { }, historyEvents.Add);
+    var serialized = TwoCall.Input(historyComposer.Request!);
+    Check(historyComposer.Request!.RecentQueries!.Count == 8 &&
+        historyComposer.Request.RecentQueries[0].Query == "query-2" &&
+        historyComposer.Request.RecentQueries[^1].Kind == "apocrypha" &&
+        serialized.Contains("private-response-2") && serialized.Contains("private-response-8") &&
+        !serialized.Contains("private-response-1\"") && !serialized.Contains("private-response-9") &&
+        !serialized.Contains("private-evidence") &&
+        !serialized.Contains("secret prior text"), $"selector scry responses and mixed queries snippets={snippets}");
+    Check(historyEvents.Any(e => e.Contains("selector_request") && e.Contains("query-9")),
+        $"selector diagnostic includes exact recent queries snippets={snippets}");
+}
+var giantHistory = Enumerable.Range(0, 8).Select(_ => new SessionExchange("scry",
+    new string('q', 1988) + "🌙" + new string('x', 100), new string('r', 2988) + "🌙" + new string('x', 100))).ToArray();
+var giantComposer = new FakeComposer();
+var giantTrace = new List<string>();
+new ScryLookup(new ManyIntroductions(), giantComposer).LookupOutcome("current", new(), giantHistory, [], giantTrace.Add);
+var giantRequest = giantComposer.Request!;
+var fieldSize = giantRequest.Inquiry.Length + giantRequest.RecentQueries!.Sum(q => q.Kind.Length + q.Query.Length + (q.Response?.Length ?? 0)) +
+    giantRequest.Candidates.Sum(c => c.Title.Length + c.Heading.Length + c.Excerpt.Length +
+        (c.Context?.Length ?? 0) + c.Aliases.Sum(a => a.Length));
+Check(fieldSize <= EdgeWalk.MaxContext && giantRequest.RecentQueries!.All(q => q.Query.EndsWith("[truncated]") && !HasUnpairedSurrogate(q.Query) &&
+    q.Response!.EndsWith("[truncated]") && !HasUnpairedSurrogate(q.Response)) &&
+    giantTrace.Contains("context=truncated stage=selection"), "selector history and candidates share Unicode-safe budget and trace");
+var outcomeHistory = TwoCall.Project("followup", [], [
+    new("scry", "sufficient", "sufficient response"),
+    new("scry", "insufficient", "insufficient response"),
+    new("scry", "no match", "No matching material was found in the experimental corpus."),
+    new("scry", "rejected", "The scry could not produce an acceptable entry. Please try again."),
+    new("speculate", "creative", "secret speculation"),
+    new("apocrypha", "story", "secret apocrypha")]);
+var outcomeInput = TwoCall.Input(outcomeHistory);
+Check(outcomeHistory.RecentQueries!.Count == 6 &&
+    new[] { "sufficient response", "insufficient response", "No matching material", "could not produce an acceptable entry" }.All(outcomeInput.Contains) &&
+    outcomeInput.Contains("creative") && outcomeInput.Contains("story") &&
+    !outcomeInput.Contains("secret speculation") && !outcomeInput.Contains("secret apocrypha") &&
+    TwoCall.Instructions.Contains("not evidence"), "selector includes all scry outcomes as untrusted context");
 var composer = new FakeComposer();
 var traces = new List<string>();
 var result = new ScryLookup(search, composer).LookupOutcome("Tell me about Silver Fox", traces.Add);
@@ -331,6 +375,74 @@ recoveryShell.Execute("scry initial");
 recoveringGraph.Fail = false;
 recoveryShell.Execute("scry retry");
 Check(recoveryOutput.ToString().Contains("> RELATED TOPICS"), "RELATED graph failure leaves shell able to offer later menu");
+var sessionComposer = new SessionComposer();
+var sessionShell = new Shell(new StringWriter(), null, new ScryLookup(new SessionSearch(), new SelectedComposer { Current = sessionComposer }),
+    new TopicSpeculation());
+for (var i = 0; i < 9; i++) sessionShell.Execute($"scry q{i}");
+sessionShell.Execute("speculate a hypothesis");
+sessionShell.Execute("scry --one-call final");
+var sessionCall = sessionComposer.Calls[^1];
+Check(sessionCall.History.Count == 8 && sessionCall.History.Any(e => e.Kind == "speculate") &&
+    sessionCall.History.All(e => e.Query != "q0"), "SESSION factual recent mixed history");
+Check(sessionCall.Evidence.Any(e => e.Text == "source q1") &&
+    sessionCall.Evidence.All(e => e.Text != "source q0") &&
+    sessionCall.Evidence.Count(e => e.Text == "source final") == 1,
+    "SESSION factual evidence window excludes recirculated old evidence");
+Check(sessionCall.Evidence.Count == 9 && sessionCall.Evidence.Sum(e => e.Title.Length + e.Heading.Length + e.Text.Length) +
+    sessionCall.History.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length) + "final".Length <= 80000,
+    "SESSION factual evidence bounded and current retained");
+var selectorCount = sessionComposer.Selections.Count;
+sessionShell.Execute("scry --snippets followup");
+var shellSelection = sessionComposer.Selections[^1];
+Check(sessionComposer.Selections.Count == selectorCount + 1 &&
+    shellSelection.RecentQueries!.Any(q => q.Kind == "speculate" && q.Query == "a hypothesis") &&
+    shellSelection.RecentQueries!.Any(q => q.Query == "final") &&
+    TwoCall.Input(shellSelection).Contains("A synthesized answer.") &&
+    !TwoCall.Input(shellSelection).Contains("Synthetic speculation.") &&
+    !TwoCall.Input(shellSelection).Contains("source q1"),
+    "SESSION shell forwards scry responses and mixed queries to snippets selector; one-call skips selector");
+var duplicateComposer = new SessionComposer();
+var duplicateLookup = new ScryLookup(new SessionSearch(), duplicateComposer);
+var prior = new CompositionEvidence("old", "section", "prior source");
+var duplicateOutcome = duplicateLookup.LookupOutcome("x", new(), [], [prior, prior], _ => { });
+Check(duplicateComposer.Calls[0].Evidence.Count(e => e.Text == "prior source") == 1 &&
+    duplicateOutcome.Evidence.Count == 1 && duplicateOutcome.Evidence[0].Evidence.Text == "source x",
+    "SESSION deduplicates prior evidence without capturing it");
+Check(SingleScryProtocol.Instructions([]).Contains("not source evidence"), "SESSION factual prompt separates history");
+var largeComposer = new SessionComposer();
+var largeHistory = Enumerable.Range(0, 12).Select(i => new SessionExchange("speculate", new string('q', 5000), new string('r', 6000))).ToArray();
+var largePast = Enumerable.Range(0, 8).Select(i => new CompositionEvidence($"old {i}", "heading", new string('s', 24000))).ToArray();
+new ScryLookup(new SessionSearch(), largeComposer).LookupOutcome("x", new(), largeHistory, largePast, _ => { });
+var largeCall = largeComposer.Calls[0];
+Check(largeCall.History.Count == 8 && largeCall.Evidence.Sum(e => e.Title.Length + e.Heading.Length + e.Text.Length +
+    (e.Aliases?.Sum(a => a.Length) ?? 0)) + largeCall.History.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length) + 1 <= 80000,
+    "SESSION factual aggregate budget includes history");
+foreach (var oneCall in new[] { false, true })
+{
+    var historyTrace = new List<string>();
+    var historyComposer = new SessionComposer();
+    var longQuery = new string('q', 1988) + "🌙" + new string('q', 20);
+    var longResponse = new string('r', 2988) + "🌙" + new string('r', 20);
+    new ScryLookup(new SessionSearch(), historyComposer).LookupOutcome("x", new ScryOptions(OneCall: oneCall),
+        [new(new string('k', 40), longQuery, longResponse)], [], historyTrace.Add);
+    var clipped = historyComposer.Calls[0].History.Single();
+    Check(historyTrace.Contains("context=truncated stage=synthesis") &&
+        clipped.Kind.Length <= 32 && clipped.Query.Length <= 2000 && clipped.Response.Length <= 3000 &&
+        clipped.Query.EndsWith("[truncated]") && clipped.Response.EndsWith("[truncated]") &&
+        !HasUnpairedSurrogate(clipped.Query) && !HasUnpairedSurrogate(clipped.Response),
+        "SESSION history truncation traced and bounded without splitting surrogates");
+    var priorTrace = new List<string>();
+    new ScryLookup(new SessionSearch(), new SessionComposer()).LookupOutcome("x", new ScryOptions(OneCall: oneCall),
+        [], [new("old", "section", new string('p', 25000))], priorTrace.Add);
+    Check(priorTrace.Contains("context=truncated stage=synthesis"),
+        "SESSION prior evidence truncation traced");
+}
+try
+{
+    new ScryLookup(new SessionSearch(), new BadSessionComposer()).LookupOutcome("x", new(), [], [prior], _ => { });
+    throw new Exception("SESSION fabricated ID accepted");
+}
+catch (ScryException) { }
 Console.WriteLine("TwoCallChecks passed");
 
 static void Check(bool condition, string name) { if (!condition) throw new Exception(name); }
@@ -348,6 +460,35 @@ sealed class FakeSearch : IKnowledgeSearch
         new SearchHit(new KnowledgeSection(i.ToString(), i == 25 ? "Silver Fox" : $"Other {i}", "Section",
             $"Section body {i}", $"{i}.md", ["Alias"], []), 30-i, [])).ToArray();
     public CompositionEvidence? GetArticleContext(KnowledgeSection section) => new(section.Title, "Article", "# Article\nOpening context.", section.Aliases);
+}
+
+sealed class SessionSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new KnowledgeSection(inquiry, inquiry, "section", "source " + inquiry, inquiry + ".md", [], []), 1, [])];
+}
+
+sealed class SessionComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
+{
+    public List<(IReadOnlyList<CompositionEvidence> Evidence, IReadOnlyList<SessionExchange> History)> Calls { get; } = [];
+    public List<TwoCallRequest> Selections { get; } = [];
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) { Selections.Add(request); return ["c1"]; }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) => ComposeScry(inquiry, evidence, []);
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history)
+    {
+        Calls.Add((evidence.ToArray(), history.ToArray()));
+        return new("A synthesized answer.", [evidence.Count], true);
+    }
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => [];
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new NotImplementedException();
+}
+
+sealed class BadSessionComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
+{
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => ["c1"];
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) => new("answer", [evidence.Count + 1], true);
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => [];
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new NotImplementedException();
 }
 sealed class TopicSearch : IKnowledgeSearch
 {

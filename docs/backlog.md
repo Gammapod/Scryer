@@ -39,20 +39,23 @@ session. Explicit `--new-search` still requires a supplied question.
 **Diegetic UI and shared context, in priority order.** The user wants the
 existing interface and provider-facing experience to share a diegetic framing.
 The first wrapper is implemented for review; the shared provider context is
-still planned:
+being reviewed:
 
 1. Review the diegetic boot, command and workflow-stage presentation in an
    interactive transcript. It wraps existing workflows; dowsing and augury
    are proposed interface labels, not established canon.
-2. Standardize the context sent for scry, speculate and apocrypha, including
-   a boot/intro framing and session history, with task-specific prompts. Design
-   and evaluate the evidence and history boundaries before implementation:
-   factual scry currently receives no history, while creative modes have separate
-   history and validated-scry evidence windows and apocrypha filters evidence
-   by relationship. Do not treat prior generated text as source evidence or
-   silently discard these distinctions. Define truncation, aggregate budgets,
-   disclosure and cost implications, and test mixed-mode contamination separately
-   from prompt assembly. Live provider evaluation requires explicit consent.
+2. Review the shared session context experiment: factual scry now receives
+   recent exchanges and prior validated-scry evidence, which may support the
+   answer, while its prompt excludes generated history as source evidence. The
+   selector also receives recent queries and kinds and all recent scry responses,
+   but not creative responses or prior evidence. Evaluate whether that improves
+   follow-up selection without treating generated responses as source evidence.
+   Speculation and apocrypha retain their existing evidence policies, including
+   apocrypha's relationship filter. Scry has a shared context budget; creative
+   evidence still has no aggregate cap. Evaluate mixed-mode contamination,
+   disclosure, relevance and cost separately from offline prompt-assembly tests.
+   Further boot/intro framing is a product idea. Live provider evaluation
+   requires explicit consent.
 
 The evaluation work below remains important but follows these priorities.
 

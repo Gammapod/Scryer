@@ -31,14 +31,17 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         { throw new ScryException("ChatGPT two-call selection unavailable or returned an invalid response."); }
     }
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
-        ComposeScryAsync(inquiry, evidence).GetAwaiter().GetResult();
+        ComposeScryAsync(inquiry, evidence, []).GetAwaiter().GetResult();
 
-    private async Task<SingleScryResponse> ComposeScryAsync(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history) =>
+        ComposeScryAsync(inquiry, evidence, history).GetAwaiter().GetResult();
+
+    private async Task<SingleScryResponse> ComposeScryAsync(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history)
     {
         if (string.IsNullOrWhiteSpace(accessToken)) throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
         try
         {
-            var input = JsonSerializer.Serialize(new { inquiry, evidence = evidence.Select(SingleScryProtocol.Project) });
+            var input = JsonSerializer.Serialize(new { inquiry, history, evidence = evidence.Select(SingleScryProtocol.Project) });
             var body = new { model, instructions = SingleScryProtocol.Instructions(evidence),
                 input = new[] { new { role = "user", content = input } }, store = false, stream = true,
                 text = new { format = new { type = "json_schema", name = "single_scry", strict = true, schema = SingleScryProtocol.Schema } } };

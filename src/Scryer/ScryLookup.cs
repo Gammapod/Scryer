@@ -60,7 +60,7 @@ public interface IEdgeWalkGraph
     string[] GetAliases(string path) => [];
 }
 
-public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup, IOptionsScryLookup
+public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup, IOptionsScryLookup, ISessionScryLookup
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -80,13 +80,17 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         => LookupOutcome(inquiry, new(), trace, researchTrace);
 
     public ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, Action<string> trace, Action<string>? researchTrace = null)
+        => LookupOutcome(inquiry, options, [], [], trace, researchTrace);
+
+    public ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, Action<string> trace, Action<string>? researchTrace = null)
     {
         void Emit(object value)
         {
             if (researchTrace is null) return;
             try { researchTrace(JsonSerializer.Serialize(value)); } catch { /* Diagnostics must not affect the workflow. */ }
         }
-        try { return LookupOutcomeCore(inquiry, options, trace, researchTrace is null ? null : Emit); }
+        try { return LookupOutcomeCore(inquiry, options, history, pastEvidence, trace, researchTrace is null ? null : Emit); }
         catch
         {
             Emit(new { @event = "failure" });
@@ -94,8 +98,27 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         }
     }
 
-    private ValidatedScryOutcome LookupOutcomeCore(string inquiry, ScryOptions options, Action<string> trace, Action<object>? researchTrace)
+    private ValidatedScryOutcome LookupOutcomeCore(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, Action<string> trace, Action<object>? researchTrace)
     {
+        static string Limit(string value, int max)
+        {
+            const string marker = "[truncated]";
+            if (value.Length <= max) return value;
+            var length = max - marker.Length;
+            if (length > 0 && char.IsHighSurrogate(value[length - 1]) && char.IsLowSurrogate(value[length])) length--;
+            return value[..length] + marker;
+        }
+        var recent = history.TakeLast(8).Select(e => new SessionExchange(Limit(e.Kind, 32), Limit(e.Query, 2000), Limit(e.Response, 3000))).ToArray();
+        var historyTruncated = !history.TakeLast(8).SequenceEqual(recent);
+        var budget = EdgeWalk.MaxContext - inquiry.Length - recent.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length);
+        CompositionEvidence[] Combine(IReadOnlyList<CompositionEvidence> current, out CompositionEvidence[] originals)
+        {
+            var seen = current.Select(e => (e.Title, e.Heading, e.Text)).ToHashSet();
+            var prior = pastEvidence.Where(e => seen.Add((e.Title, e.Heading, e.Text))).ToArray();
+            originals = current.Concat(prior).ToArray();
+            return ScryContext.Evidence(originals, budget);
+        }
         if (options.OneCall && options.Snippets) throw new ScryException("--snippets cannot be combined with --one-call: one-call has no selection.");
         search.Validate();
         void TraceRankings(IReadOnlyList<SearchHit> ranked)
@@ -116,19 +139,21 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             if (hits.Length == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "no_match" }); return new("No matching material was found in the experimental corpus.", false, null, true, []); }
             var originalEvidence = hits.Select(h => new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text,
                 options.Alias ? h.Section.Aliases : null)).ToArray();
-            var evidence = ScryContext.Evidence(originalEvidence, EdgeWalk.MaxContext - inquiry.Length);
-            if (ScryContext.Changed(originalEvidence, evidence)) trace("context=truncated stage=synthesis");
+            var combined = Combine(originalEvidence, out var combinedOriginals);
+            var evidence = combined.Take(originalEvidence.Length).ToArray();
+            if (historyTruncated || ScryContext.Changed(combinedOriginals, combined)) trace("context=truncated stage=synthesis");
             trace($"state=compose prompt=scry-one-call evidence={evidence.Length}");
             var oneCallComposer = composer as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider.");
-            researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = evidence.Select(SingleScryProtocol.Project).ToArray() });
-            var response = oneCallComposer.ComposeScry(inquiry, evidence);
+            researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = combined.Select(SingleScryProtocol.Project).ToArray() });
+            var response = oneCallComposer.ComposeScry(inquiry, combined, recent);
             researchTrace?.Invoke(new { @event = "assessment", sufficient_evidence = response.SufficientEvidence });
-            if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > evidence.Length))
+            if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > combined.Length))
                 throw new ScryException("One-call scry returned invalid evidence IDs.");
             var answer = response.Entry.Trim();
             var valid = answer.Length is > 0 and <= 3000 && !evidence.Where((e, i) =>
                 ScryContext.CopiesSource(answer, originalEvidence[i].Text, e.Text) ||
-                (e.Text.Trim().Length > 0 && answer.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any();
+                (e.Text.Trim().Length > 0 && answer.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any()
+                && !combined.Where((e, i) => i >= evidence.Length && ScryContext.CopiesSource(answer, combinedOriginals[i].Text, e.Text)).Any();
             trace("state=validate");
             return new(valid ? answer : "The scry could not produce an acceptable entry. Please try again.", valid,
                 valid ? response.SufficientEvidence : null, false,
@@ -153,12 +178,13 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         {
             var prepared = SnippetPreview.Prepare(inquiry, candidates);
             originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
-            offers = prepared.Request.Candidates.ToArray();
         }
-        else offers = TwoCall.Project(inquiry, offers).Candidates.ToArray();
-        if (ScryContext.Changed(originalOffers, offers)) trace("context=truncated stage=selection");
+        var request = TwoCall.Project(inquiry, originalOffers, history.Count == 0 ? null : history);
+        offers = request.Candidates.ToArray();
+        var selectorHistoryChanged = history.Count > 8 || (history.Count > 0 && !history.TakeLast(8)
+            .Select(e => new SelectorQuery(e.Kind, e.Query, e.Kind == "scry" ? e.Response : null)).SequenceEqual(request.RecentQueries!));
+        if (selectorHistoryChanged || ScryContext.Changed(originalOffers, offers)) trace("context=truncated stage=selection");
         trace($"state=select-starts candidates={offers.Length}");
-        var request = new TwoCallRequest(inquiry, offers);
         var selector = composer as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider.");
         researchTrace?.Invoke(new { @event = "selector_request", mode = options.Snippets ? "snippets" : "prefix", instructions = TwoCall.Instructions, input = TwoCall.Input(request), schema = TwoCall.Schema });
         var selected = selector.SelectTwoCall(request);
@@ -181,20 +207,22 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             localEvidence.Add(new(introduction, hit.Section.Path));
         }
         var originalSelectedEvidence = localEvidence.Select(e => e.Evidence).ToArray();
-        var selectedEvidence = ScryContext.Evidence(originalSelectedEvidence, EdgeWalk.MaxContext - inquiry.Length);
-        if (ScryContext.Changed(originalSelectedEvidence, selectedEvidence)) trace("context=truncated stage=synthesis");
+        var combinedEvidence = Combine(originalSelectedEvidence, out var combinedOriginalEvidence);
+        var selectedEvidence = combinedEvidence.Take(originalSelectedEvidence.Length).ToArray();
+        if (historyTruncated || ScryContext.Changed(combinedOriginalEvidence, combinedEvidence)) trace("context=truncated stage=synthesis");
         localEvidence = localEvidence.Select((e, i) => new LocalEvidence(selectedEvidence[i], e.Path)).ToList();
         trace($"state=compose prompt=scry-one-call evidence={selectedEvidence.Length}");
         var synthesizer = composer as ISingleScryComposer ?? throw new ScryException("Two-call synthesis is unavailable for the selected provider.");
-        researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = selectedEvidence.Select(SingleScryProtocol.Project).ToArray() });
-        var composed = synthesizer.ComposeScry(inquiry, selectedEvidence);
+        researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = combinedEvidence.Select(SingleScryProtocol.Project).ToArray() });
+        var composed = synthesizer.ComposeScry(inquiry, combinedEvidence, recent);
         researchTrace?.Invoke(new { @event = "assessment", sufficient_evidence = composed.SufficientEvidence });
-        if (composed.EvidenceIds is null || composed.EvidenceIds.Any(id => id < 1 || id > selectedEvidence.Length))
+        if (composed.EvidenceIds is null || composed.EvidenceIds.Any(id => id < 1 || id > combinedEvidence.Length))
             throw new ScryException("Two-call scry returned invalid evidence IDs.");
         var entry = composed.Entry.Trim();
         var accepted = entry.Length is > 0 and <= 3000 && !selectedEvidence.Where((e, i) =>
             ScryContext.CopiesSource(entry, originalSelectedEvidence[i].Text, e.Text) ||
-            (e.Text.Trim().Length > 0 && entry.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any();
+            (e.Text.Trim().Length > 0 && entry.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any()
+            && !combinedEvidence.Where((e, i) => i >= selectedEvidence.Length && ScryContext.CopiesSource(entry, combinedOriginalEvidence[i].Text, e.Text)).Any();
         trace("state=validate");
         return new(accepted ? entry : "The scry could not produce an acceptable entry. Please try again.", accepted,
             accepted ? composed.SufficientEvidence : null, false,
@@ -283,11 +311,13 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         { throw new ScryException("OpenRouter two-call selection unavailable or returned an invalid response."); }
     }
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+        => ComposeScry(inquiry, evidence, []);
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history)
     {
         if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable scry composition.");
         try
         {
-            var input = JsonSerializer.Serialize(new { inquiry, evidence = evidence.Select(SingleScryProtocol.Project) });
+            var input = JsonSerializer.Serialize(new { inquiry, history, evidence = evidence.Select(SingleScryProtocol.Project) });
             var body = new { model, provider = model == "openrouter/free"
                     ? (object)new { require_parameters = true } : new { require_parameters = true, allow_fallbacks = false },
                 messages = new[] { new { role = "system", content = SingleScryProtocol.Instructions(evidence) }, new { role = "user", content = input } },

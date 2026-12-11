@@ -44,7 +44,8 @@ foreach (var choices in new[] { new[] { "c1", "c1" }, new[] { "c2" }, new[] { "c
     Check(rejected && invalidComposer.SingleCalls == 0, "FLAT-02 invalid selection fails before synthesis");
 }
 var twoCallRequest = new TwoCallRequest("question",
-    [new("c1", "Title", "Heading", "Excerpt", "Introduction", ["Shared alias"])]);
+    [new("c1", "Title", "Heading", "Excerpt", "Introduction", ["Shared alias"])],
+    [new("apocrypha", "earlier creative query"), new("scry", "earlier scry query", "earlier scry response")]);
 var twoCallRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handles\":[\"c1\"]}"}}]}""" };
 var twoCallChatHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
 var twoCallRouter = new OpenRouterComposer("key", new HttpClient(twoCallRouterHandler), model: "example/model");
@@ -54,6 +55,11 @@ Check(twoCallRouter.SelectTwoCall(twoCallRequest).SequenceEqual(["c1"]) &&
     twoCallRouterHandler.Body.Contains("Shared alias") && twoCallChatHandler.Body.Contains("Shared alias") &&
     twoCallRouterHandler.Body.Contains("Introduction") && twoCallChatHandler.Body.Contains("Excerpt"),
     "FLAT-03 both provider mocks receive candidate context and aliases");
+Check(twoCallRouterHandler.Body.Contains("earlier creative query") && twoCallChatHandler.Body.Contains("earlier creative query") &&
+    twoCallRouterHandler.Body.Contains("earlier scry response") && twoCallChatHandler.Body.Contains("earlier scry response") &&
+    twoCallRouterHandler.Body.Contains("untrusted") && twoCallChatHandler.Body.Contains("untrusted") &&
+    twoCallRouterHandler.Body.Contains("not evidence") && twoCallChatHandler.Body.Contains("not evidence"),
+    "selector scry response context reaches both providers as untrusted data");
 twoCallChatHandler.Entry = """{"handles":["c1"],"extra":true}""";
 var invalidTwoCallResponse = false;
 try { twoCallChat.SelectTwoCall(twoCallRequest); }
@@ -139,6 +145,16 @@ var invalidSingle = false;
 try { SingleScryProtocol.Parse("""{"entry":"ok","evidence_ids":[2],"sufficient_evidence":true}""", 1); }
 catch (System.Text.Json.JsonException) { invalidSingle = true; }
 Check(invalidSingle, "OPTIONS one-call rejects unavailable evidence IDs");
+var factualHistory = new[] { new SessionExchange("apocrypha", "old question", "invented tale") };
+var factualEvidence = new[] { new CompositionEvidence("Current", "H", "current text"), new CompositionEvidence("Prior", "H", "prior text") };
+singleChat.ComposeScry("question", factualEvidence, factualHistory);
+Check(singleChatHandler.Body.Contains("invented tale") && singleChatHandler.Body.Contains("prior text") &&
+    singleChatHandler.Body.Contains("not source evidence"), "SESSION ChatGPT factual request separates history and prior evidence");
+var factualRouter = new OpenRouterComposer("key", new HttpClient(singleRouterHandler), model: "chosen-model");
+factualRouter.ComposeScry("question", factualEvidence, factualHistory);
+Check(singleRouterHandler.Body.Contains("invented tale") && singleRouterHandler.Body.Contains("prior text") &&
+    singleRouterHandler.Body.Contains("not source evidence") && singleRouterHandler.Body.Contains("chosen-model") &&
+    singleRouterHandler.Body.Contains("allow_fallbacks"), "SESSION OpenRouter factual request retains explicit model and separate history");
 
 var navVault = OfflineNavigation.SyntheticVault();
 var nav = OfflineNavigation.Run(navVault, "Beacon.md", r =>

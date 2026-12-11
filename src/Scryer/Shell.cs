@@ -188,7 +188,21 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 IReadOnlyList<SearchHit>? rankedHits = null;
                 try
                 {
-                    if (scryOptions.OneCall || scryOptions.Alias || scryOptions.Snippets)
+                    if (lookup is ISessionScryLookup sessionLookup)
+                    {
+                        var recent = history.TakeLast(8).ToArray();
+                        var past = validatedEvidence.SelectMany(items => items).Select(item => item.Evidence).ToArray();
+                        var outcome = sessionLookup.LookupOutcome(argument, scryOptions, recent, past, LookupTrace, researchTrace);
+                        result = outcome.Text;
+                        sufficientEvidence = outcome.SufficientEvidence;
+                        noMatch = outcome.NoMatch;
+                        emptySelection = outcome.EmptySelection;
+                        accepted = outcome.Accepted;
+                        rankedHits = outcome.RankedHits;
+                        usedLocalEvidence = outcome.Evidence.ToArray();
+                        usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
+                    }
+                    else if (scryOptions.OneCall || scryOptions.Alias || scryOptions.Snippets)
                     {
                         var optionsLookup = lookup as IOptionsScryLookup ?? throw new ScryException("Scry options are unavailable for this knowledge source.");
                         var outcome = optionsLookup.LookupOutcome(argument, scryOptions, LookupTrace, researchTrace);

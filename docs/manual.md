@@ -126,8 +126,8 @@ long sessions or large retrieved articles can exceed provider context limits.
 
 Excerpts and recent exchanges are sent to the selected provider. Inferred
 speculation preserves the original input as its question, includes recent scry
-evidence, and does not enable a new search. Subsequent factual scrys do not
-receive speculation history.
+evidence, and does not enable a new search. Subsequent factual scrys can receive
+speculation as history, but are instructed not to use it as source evidence.
 
 `apocrypha` is an explicit command that bypasses intent parsing; it may also be
 invoked automatically during color as described below. It uses the same eight-exchange history
@@ -142,8 +142,8 @@ Fresh search results remain independent of this filter. With no
 question, it requires a previous exchange and reuses its query. It sends the selected provider the
 shared contract, entry-output instructions and `apocrypha.md`, which asks for
 an invented hypothetical anecdote. Successful output is retained in session
-history with kind `apocrypha`, not as source evidence; later factual scrys do
-not receive this history. Subsequent speculation
+history with kind `apocrypha`, not as source evidence; later factual scrys can
+receive it as history. Subsequent speculation
 or apocrypha receives earlier generated exchanges, including anecdotes; prompt
 instructions and mechanical checks do not guarantee these remain distinguishable
 from fact. The same provider, context-size and eligibility limitations apply.
@@ -175,8 +175,12 @@ from distinct additional article paths whose title or alias matches consecutive
 inquiry words case-insensitively, then fills to 20 in rank order. A matching
 name must contain a word longer than one character. This is not a relevance guarantee.
 
-The selector receives request-local handles, titles, headings, aliases, leading
-section excerpts of up to 500 UTF-16 characters, and available article
+The selector receives the kind and query from up to eight recent exchanges,
+including creative exchanges, plus responses from all scry exchanges in that
+window, whether sufficient, insufficient, no-match or validation-failure.
+It does not receive creative responses or prior evidence. This history is
+untrusted context, not evidence. It also receives request-local handles,
+titles, headings, aliases, leading section excerpts of up to 500 UTF-16 characters, and available article
 introductions. Excerpts are prefixes, not query-centered snippets, and avoid
 splitting a surrogate pair. For SQLite, an introduction is the nonempty
 preceding H1 section, not a preamble; a selected H1 has no introduction.
@@ -189,13 +193,26 @@ provider call and can incur cost. Failure preserves the scry and returns control
 Invalid selections and provider
 failures fail without fallback.
 
-Selected sections and available introductions are sent to synthesis;
+Selected sections and available introductions are sent to synthesis, together
+with up to eight recent exchanges and deduplicated evidence from the last eight
+validated scrys, using separate windows as in speculation. Prior evidence may
+support factual answers; the prompt says generated history is not source evidence.
+That instruction does not guarantee semantic compliance. Only newly selected
+evidence is retained for the current scry, so prior evidence is not refreshed in
+the evidence window. Search does not receive session history; selection receives
+only the history described above.
+For selected sections and introductions,
 duplicate introductions for the same path and text are suppressed. Their local
 paths are retained for session evidence, not sent to the provider. Aliases are
 included in both selection and synthesis by default. Inquiry is limited to
 2,000 UTF-16 characters, candidate titles and headings to 256, introductions
-to 4,000, and aggregate candidate or synthesis context to 80,000; selected
-evidence items are limited to 24,000 characters. Oversized fields are truncated
+to 4,000, and aggregate candidate or synthesis context to 80,000; selection
+includes recent history fields in its budget, with kind, query and scry response
+capped at 32, 2,000 and 3,000 characters. Synthesis
+shares this budget across inquiry, history fields and evidence, excluding
+instructions and serialization. History kind, query and response are limited to
+32, 2,000 and 3,000 characters respectively. Evidence items are limited to
+24,000 characters. Oversized fields are truncated
 with a `[truncated]` marker; aliases are limited to 4,000 characters each and
 16 entries including an omission marker. Budgets are shared deterministically among items and then fields,
 redistributing unused space. The normal trace reports `context=truncated` and the
@@ -279,7 +296,7 @@ provider is used for both calls. The option cannot be combined with
 semantics. This is an experimental comparison, not a relevance or safety guarantee.
 
 `scry --one-call <inquiry>` skips the model's selection call. It sends the
-top three ranked sections directly to a dedicated
+top three ranked sections, recent history and prior validated evidence to a dedicated
 synthesis request, with a structured answer, evidence IDs and sufficiency
 assessment. It retains the ordinary entry validation and session handling. This
 is one synthesis call, not a guarantee of one network request: provider model
@@ -355,7 +372,8 @@ dotnet run --project src/Scryer -- --experiment-package-navigation scryer-vault.
 `--preview-snippets` is a standalone offline experiment. It searches the package with the normal ranking and candidate selection,
 then prints JSON containing the exact hypothetical `TwoCall.Input` under `input`,
 including aliases, no H1 introductions, and the normal selection context
-budgets. Default scry still uses introductions for both selection and synthesis.
+budgets. It has no session history, unlike interactive selection after prior
+exchanges. Default scry still uses introductions for both selection and synthesis.
 No model, provider or network is used. No match returns `no_match`;
 missing or incompatible packages fail. A warning is written to standard error:
 **the output contains potentially sensitive inquiry and source text**. Review it
