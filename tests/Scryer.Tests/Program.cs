@@ -10,6 +10,17 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS: {name}");
 }
 
+var versionCli = CliProcess.Run("--version");
+var assemblyVersion = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+    .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().First().InformationalVersion;
+Check(assemblyVersion.Split('+')[0] == "0.4.0" && versionCli.ExitCode == 0 &&
+    versionCli.Output.Trim() == $"Scryer {assemblyVersion}" &&
+    !versionCli.Output.Contains("Compiled") && !versionCli.Output.Contains("Awaiting query"),
+    "VERSION standalone command reports full application informational version");
+var invalidVersionCli = CliProcess.Run("--version", "extra");
+Check(invalidVersionCli.ExitCode != 0 && invalidVersionCli.Error.Contains("Usage: --version"),
+    "VERSION standalone command rejects extra arguments");
+
 var startHits = Enumerable.Range(1, 25).Select(i => new SearchHit(
     new KnowledgeSection($"id{i}", $"Title {i}", $"Heading {i}", $"secret body {i}", $"path{i}", [], []),
     26 - i, [])).ToArray();
@@ -623,6 +634,9 @@ try
     var traceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace");
     var duplicateTraceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace", "--dev-research-trace");
     var noTraceStartup = CliProcess.Run("--knowledge", package);
+    Check(noTraceStartup.ExitCode == 0 &&
+        noTraceStartup.Output.Contains($"Scryer v{assemblyVersion.Split('+')[0]} online"),
+        "VERSION startup banner displays application version without build metadata");
     Check(traceStartup.ExitCode == 0 && traceStartup.Error.Contains("development research trace") &&
         duplicateTraceStartup.ExitCode != 0 && duplicateTraceStartup.Error.Contains("Usage:") &&
         !noTraceStartup.Error.Contains("development research trace"),
@@ -1313,6 +1327,7 @@ autoGraph.ThrowOnRelationships = true;
 var graphRecovered = autoGraphShell.Execute("scry anchor") && autoGraphShell.Execute("help") &&
     autoGraphApo.Calls == 0 && autoGraphRolls == 0 &&
     autoGraphOutput.ToString().Contains("A synthetic answer.") &&
+    autoGraphOutput.ToString().Contains("apocrypha-evidence=error") &&
     autoGraphOutput.ToString().Contains("Apocrypha could not check evidence relationships.") &&
     autoGraphOutput.ToString().Contains("> HELP");
 autoGraph.ThrowOnRelationships = false;
@@ -1320,18 +1335,21 @@ autoGraphShell.Execute("apocrypha");
 Check(graphRecovered && autoGraphApo.Calls == 1 && autoGraphApo.History.Last().Query == "anchor",
     "AUTO-APO graph failure preserves scry and shell without roll or provider call");
 
-var distinctLookup = new SyntheticColorLookup { Count = 6 };
+var distinctLookup = new SyntheticColorLookup { Count = 4 };
 var distinctApo = new RecordingApocrypha();
 var distinctRolls = 0;
-var distinctShell = new Shell(new StringWriter(), null, distinctLookup, apocrypha: distinctApo,
+var distinctOutput = new StringWriter();
+var distinctShell = new Shell(distinctOutput, null, distinctLookup, apocrypha: distinctApo,
     colorRoll: () => { distinctRolls++; return 0; });
 for (var i = 0; i < 4; i++) distinctShell.Execute("scry unlock");
 distinctShell.Execute("scry duplicate");
 var duplicateSkipped = distinctRolls == 0 && distinctApo.Calls == 0;
-distinctLookup.Count = 7;
+distinctLookup.Count = 5;
 distinctShell.Execute("scry distinct");
 Check(duplicateSkipped && distinctRolls == 1 && distinctApo.Calls == 1 &&
-    distinctApo.PastEvidence.Count == 7 && distinctApo.PastEvidence.Distinct().Count() == 7,
+    distinctApo.PastEvidence.Count == 5 && distinctApo.PastEvidence.Distinct().Count() == 5 &&
+    distinctOutput.ToString().Contains("apocrypha-evidence=4") &&
+    distinctOutput.ToString().Contains("apocrypha-evidence=5"),
     "AUTO-APO eligibility counts deduplicated evidence before rolling");
 
 var emptyCurrentLookup = new SyntheticColorLookup();
@@ -1369,11 +1387,14 @@ Check(firstTrace.Contains("state=color speculation=5% apocrypha=5%") &&
     ineligibleTrace.Contains("state=color speculation=10% apocrypha=10%") &&
     successTrace.Contains("state=color speculation=10% apocrypha=10%") &&
     resetTrace.Contains("state=color speculation=5% apocrypha=5%") &&
+    firstTrace.Contains("sufficient=false apocrypha-evidence=7") &&
+    ineligibleTrace.Contains("sufficient=true apocrypha-evidence=unavailable") &&
+    successTrace.Contains("sufficient=false apocrypha-evidence=7") &&
     traceRolls.Count == 0,
     "COLOR-TRACE entry displays pre-roll independent chances including ineligible growth and reset");
 Check(traceAtRoll.Count == 4 &&
     traceAtRoll[0].Contains("state=color speculation=5% apocrypha=5%") &&
-    traceAtRoll[2].EndsWith("state=color speculation=10% apocrypha=10%" + Environment.NewLine),
+    traceAtRoll[2].EndsWith("state=color speculation=10% apocrypha=10% sufficient=false apocrypha-evidence=7" + Environment.NewLine),
     "COLOR-TRACE entry precedes speculation and apocrypha checks");
 var rejectedTypedLookup = new RejectedTypedEvidenceLookup();
 var rejectedTypedApo = new RecordingApocrypha();
@@ -1408,10 +1429,10 @@ var autoApoShell = new Shell(new StringWriter(), null, autoApoLookup, apocrypha:
 for (var i = 0; i < 4; i++) autoApoShell.Execute("scry unlock");
 autoApoLookup.Count = 0;
 autoApoShell.Execute("scry empty");
-autoApoLookup.Count = 6;
-autoApoShell.Execute("scry six");
-autoApoLookup.Count = 7;
-autoApoShell.Execute("scry seven");
+autoApoLookup.Count = 4;
+autoApoShell.Execute("scry four");
+autoApoLookup.Count = 5;
+autoApoShell.Execute("scry five");
 autoApo.Fail = true;
 autoApoShell.Execute("scry failure");
 autoApo.Fail = false;
@@ -1564,8 +1585,9 @@ try
     automaticShell.Execute("scry prior");
     automaticShell.Execute("scry endpoint");
     var selectionsBeforeAutomatic = automaticGraph.RelationshipSelections;
+    var callsBeforeAutomatic = automaticApo.Calls;
     automaticShell.Execute("scry anchor");
-    Check(automaticApo.Calls == 1 && automaticApo.PastEvidence.Count == 7 &&
+    Check(automaticApo.Calls == callsBeforeAutomatic + 1 && automaticApo.PastEvidence.Count == 7 &&
         automaticGraph.RelationshipSelections == selectionsBeforeAutomatic + 1 && automaticGraph.AllEdgeReads == 0,
         "APO-INTEGRATION SQLite automatic dispatch batches once and reuses selected evidence");
 
@@ -2824,7 +2846,7 @@ sealed class SyntheticColorLookup : IAssessedLookup
     public ScryOutcome LookupWithAssessment(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
     {
         captureEvidence(Enumerable.Range(0, Count).Select(i => new CompositionEvidence($"title{i}", "", $"text{i}"))
-            .Concat(Count == 6 ? [new CompositionEvidence("title0", "", "text0")] : []).ToArray());
+            .Concat(Count == 4 ? [new CompositionEvidence("title0", "", "text0")] : []).ToArray());
         return new("entry", Sufficient);
     }
 }

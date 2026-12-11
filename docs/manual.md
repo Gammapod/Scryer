@@ -32,6 +32,7 @@ Options:
 
 | Option | Current behavior |
 | --- | --- |
+| `--version` | Print the full application informational version and exit; cannot be combined with other options. |
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
@@ -50,9 +51,13 @@ Startup fails if compilation fails rather than falling back to another corpus.
 Selected vault excerpts or full article bodies are sent to the composition
 provider. Full-vault compilation is not an access-control mechanism.
 
-The interactive banner shows the application's assembly informational version
-(without build metadata; currently the SDK default, as no release version is
-declared in the project). Aethernet is the interface's fictional framing for
+The application version is declared in `src/Scryer/Scryer.csproj`, currently
+`0.4.0`. The interactive banner shows the assembly informational version
+without build metadata; `--version` prints it in full without starting the shell
+or compiling a vault. The SDK may append a source revision, but this does not
+indicate whether the working tree was clean or identify bundled vault content.
+SQLite package schema versions are independent of the application version.
+Aethernet is the interface's fictional framing for
 provider configuration, not a verified network connection. Startup identifies
 the selected provider or a configuration problem; it does not test that a
 provider will accept a request. `Awaiting query` introduces the `>` prompt.
@@ -195,9 +200,16 @@ sufficiently answers the inquiry. It is a model judgment, not verified grounding
 or confidence. Validated scrys count toward unlocking the color step, whether
 the assessment is `true` or `false`. After the fourth, subsequent scrys reaching
 color enter it. The fourth itself does not.
-The normal `state=color` trace shows both stored chances at entry, for example
-`state=color speculation=5% apocrypha=5%`. These are pre-check values, not a
-claim that either check is eligible on that scry.
+The normal `state=color` trace shows both stored chances at entry and their
+trigger inputs, for example
+`state=color speculation=5% apocrypha=5% sufficient=false apocrypha-evidence=7`.
+`sufficient` is the current model assessment, or `unavailable` when none is
+reported. `apocrypha-evidence` is the deduplicated, relationship-filtered item
+count used for the check; it is `unavailable` when the current scry is not
+eligible or apocrypha is unavailable, and `error` if relationship selection
+fails. Selection is prepared before the trace, reused for the subsequent check,
+and errors are reported after the speculation check. The percentages are
+pre-check values, not a claim that either check is eligible.
 
 In color, a validated scry assessed `false` gets a random
 speculation check. Its chance starts at 5%, rises by five percentage points after
@@ -210,7 +222,7 @@ may incur cost where paid calls are enabled; if it fails, the scry remains and
 control returns to the shell.
 
 After the speculation check, color checks for automatic apocrypha. The current
-scry must be validated and have evidence, and more than six distinct evidence items must be
+scry must be validated and have evidence, and more than four distinct evidence items must be
 available to a normal no-argument apocrypha request, using its usual filtered
 validated-scry window. This count is an experimental trigger, not a measure of
 narrative complexity. If eligible, an

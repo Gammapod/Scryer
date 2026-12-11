@@ -12,9 +12,18 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `4bf853b` — rolled back compile-time chunking.
+**Latest commit:** `567c25a` — automatic speculation when no relevant search results.
 
 ## Now
+
+Application version `0.4.0` is declared in the project; `--version` reports the
+informational version. Decide prerelease labels and release/tag policy before
+distribution; clean-tree verification, tag agreement and published-build version
+checks are not implemented. A source revision does not identify the bundled vault.
+
+Review the color trace's sufficiency and filtered apocrypha evidence count in
+an interactive transcript; neither value establishes narrative quality. The
+apocrypha roll threshold is now more than four items; review its frequency.
 
 Review the new early-stop experiment: no search candidates or an empty selector
 result immediately invokes speculation without entering color or changing its
@@ -96,7 +105,7 @@ states are not a claim of implemented transitions.
   prompt, recent session history and relationship-filtered scry evidence.
   In unlocked color it may also run automatically when the current scry is
   validated and has
-  evidence and the filtered context has more than six distinct items; evaluate
+  evidence and the filtered context has more than four distinct items; evaluate
   the frequency separately. Evaluate its generated anecdotes and
   provenance separately with consent; no canonical promotion is implemented.
 - **Prioritize starting search.** Standard scry now uses provider selection from

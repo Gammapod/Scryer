@@ -1,5 +1,21 @@
 using Scryer;
 
+static string ApplicationVersion() =>
+    typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
+    ?? typeof(Shell).Assembly.GetName().Version?.ToString() ?? "unknown";
+
+if (args.Length > 0 && args[0] == "--version")
+{
+    if (args.Length != 1)
+    {
+        Console.Error.WriteLine("Usage: --version");
+        Environment.ExitCode = 1;
+    }
+    else Console.WriteLine($"Scryer {ApplicationVersion()}");
+    return;
+}
+
 if (args.Length > 0 && args[0] == "--openrouter-login")
 {
     if (args.Length != 1)
@@ -149,9 +165,7 @@ try
         sessionOutput = new SessionLogWriter(terminal, log);
     }
     TextWriter output = sessionOutput ?? terminal;
-    var version = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-        .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0]
-        ?? typeof(Shell).Assembly.GetName().Version?.ToString() ?? "unknown";
+    var version = ApplicationVersion().Split('+')[0];
     output.WriteLine($"Scryer v{version} online");
     if (packagePath is null)
     {

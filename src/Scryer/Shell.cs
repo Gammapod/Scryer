@@ -243,19 +243,21 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 if (color.Enter(accepted))
                 {
-                    output.WriteLine($"  state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}%");
-                    if (color.CheckSpeculation(noMatch, sufficientEvidence))
-                        Run(new("speculate", ""), depth + 1, automatic: true);
+                    CompositionEvidence[]? selected = null;
+                    ScryException? selectionError = null;
                     if (accepted && usedEvidence.Count > 0 && apocrypha is not null)
                     {
-                        try
-                        {
-                            var selected = SelectApocryphaEvidence();
-                            if (color.CheckApocrypha(selected.Length))
-                                Run(new("apocrypha", ""), depth + 1, selectedApocrypha: selected, automatic: true);
-                        }
-                        catch (ScryException e) { output.WriteLine(e.Message); }
+                        try { selected = SelectApocryphaEvidence(); }
+                        catch (ScryException e) { selectionError = e; }
                     }
+                    var sufficiency = sufficientEvidence.HasValue ? (sufficientEvidence.Value ? "true" : "false") : "unavailable";
+                    var evidenceCount = selectionError is not null ? "error" : selected is null ? "unavailable" : selected.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    output.WriteLine($"  state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}% sufficient={sufficiency} apocrypha-evidence={evidenceCount}");
+                    if (color.CheckSpeculation(noMatch, sufficientEvidence))
+                        Run(new("speculate", ""), depth + 1, automatic: true);
+                    if (selectionError is not null) output.WriteLine(selectionError.Message);
+                    else if (selected is not null && color.CheckApocrypha(selected.Length))
+                        Run(new("apocrypha", ""), depth + 1, selectedApocrypha: selected, automatic: true);
                 }
                 break;
             case "apocrypha":

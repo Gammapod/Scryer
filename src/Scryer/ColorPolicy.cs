@@ -21,7 +21,7 @@ internal sealed class ColorPolicy(Func<int>? roll)
         (noMatch || sufficient == false) && Check(ref speculationChance);
 
     public bool CheckApocrypha(int evidenceCount) =>
-        evidenceCount > 6 && Check(ref apocryphaChance);
+        evidenceCount > 4 && Check(ref apocryphaChance);
 
     public void SpeculationSucceeded() => speculationChance = 5;
     public void ApocryphaSucceeded() => apocryphaChance = 5;

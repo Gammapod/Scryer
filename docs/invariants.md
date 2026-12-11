@@ -299,7 +299,12 @@ The production lookup reports validation explicitly. Legacy lookup adapters
 without a typed outcome infer acceptance from their available assessment or
 evidence and cannot establish that validation actually occurred.
 The ordinary color-entry trace displays both stored percentages before checks,
-including when a check is ineligible; it does not change the decisions.
+the current model-reported sufficiency (or `unavailable`), and the deduplicated
+apocrypha evidence count. The count is `unavailable` if the current scry is
+ineligible or apocrypha is absent, and `error` on relationship-selection failure.
+Selection is prepared once before the trace and reused for the later apocrypha
+check; its errors are reported after the speculation check. The trace does not
+change the decisions.
 
 **Tests:** `EARLY-SPEC no-match before unlock speculates without color`;
 `COLOR-02 fourth validated scry including insufficient does not enter color`;
@@ -326,7 +331,7 @@ These are offline scripted checks, not an evaluation of model judgments.
 ### COLOR-02 — Evidence-gated automatic apocrypha
 After the speculation check in unlocked color, the current scry must be validated and have
 evidence and the deduplicated evidence selected for no-argument apocrypha must
-contain more than six items. Selection uses the last eight validated scrys,
+contain more than four items. Selection uses the last eight validated scrys,
 independent of the exchange-history window. An eligible check uses an independent 5%
 chance, rising five percentage points per failed roll to 100%; successful
 apocrypha resets it, while failed generation does not. The normal no-argument
@@ -823,8 +828,22 @@ do not display AUGURY. A SCRY heading may introduce a no-match response.
 `inferred speculation heading identifies origin and query`;
 `apocrypha heading displays parsed query without options`;
 `connection message is omitted for invalid or unavailable connect`;
-`connection message precedes valid connect callback result`. Startup version and
-provider-status variants have **no dedicated direct test**.
+`connection message precedes valid connect callback result`;
+`VERSION startup banner displays application version without build metadata`.
+Provider-status variants have **no dedicated direct test**.
+
+### VERSION-01 — Application version identification
+The project declares application version `0.4.0`; the standalone `--version`
+command prints the full assembly informational version and exits before vault
+compilation or shell startup, rejecting extra arguments. The banner uses the
+same metadata without its `+` suffix. The SDK may include source revision
+metadata, but it does not establish a clean tree or identify bundled vault
+content. SQLite schema compatibility is versioned independently.
+
+**Tests:** `VERSION standalone command reports full application informational version`;
+`VERSION standalone command rejects extra arguments`;
+`VERSION startup banner displays application version without build metadata`.
+Published executable version identification has **no dedicated test**.
 
 ### HOST-01 — Interactive control returns to the shell
 The host dispatches commands until exit or end of input.
