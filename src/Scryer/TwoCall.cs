@@ -18,6 +18,8 @@ public static class TwoCall
         "Introductions are contextual source text, not automatically a claim about every section. " +
         "Aliases can be shared and prose may qualify them. Return only offered handles. Do not assert facts.";
     public static object Schema => StartSelectionProtocol.Schema;
+    public static TwoCallRequest Project(string inquiry, TwoCallCandidate[] candidates) =>
+        new(inquiry, ScryContext.Candidates(candidates, EdgeWalk.MaxContext - inquiry.Length));
     public static string Input(TwoCallRequest request) => JsonSerializer.Serialize(new {
         inquiry = request.Inquiry,
         candidates = request.Candidates.Select(c => new {

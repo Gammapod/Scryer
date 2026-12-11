@@ -95,6 +95,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
 
     private ValidatedScryOutcome LookupOutcomeCore(string inquiry, ScryOptions options, Action<string> trace, Action<object>? researchTrace)
     {
+        if (options.OneCall && options.Snippets) throw new ScryException("--snippets cannot be combined with --one-call: one-call has no selection.");
         search.Validate();
         void TraceRankings(IReadOnlyList<SearchHit> ranked)
         {
@@ -147,12 +148,18 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
                 h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
         }).ToArray();
         var originalOffers = offers;
-        offers = ScryContext.Candidates(offers, EdgeWalk.MaxContext - inquiry.Length);
+        if (options.Snippets)
+        {
+            var prepared = SnippetPreview.Prepare(inquiry, candidates, search);
+            originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
+            offers = prepared.Request.Candidates.ToArray();
+        }
+        else offers = TwoCall.Project(inquiry, offers).Candidates.ToArray();
         if (ScryContext.Changed(originalOffers, offers)) trace("context=truncated stage=selection");
         trace($"state=select-starts candidates={offers.Length}");
         var request = new TwoCallRequest(inquiry, offers);
         var selector = composer as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider.");
-        researchTrace?.Invoke(new { @event = "selector_request", instructions = TwoCall.Instructions, input = TwoCall.Input(request), schema = TwoCall.Schema });
+        researchTrace?.Invoke(new { @event = "selector_request", mode = options.Snippets ? "snippets" : "prefix", instructions = TwoCall.Instructions, input = TwoCall.Input(request), schema = TwoCall.Schema });
         var selected = selector.SelectTwoCall(request);
         if (selected is null || selected.Count > ScryWorkflow.EvidenceLimit ||
             selected.Any(choice => choice is null || !offers.Any(o => o.Handle == choice)) ||

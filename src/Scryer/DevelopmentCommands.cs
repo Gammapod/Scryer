@@ -9,6 +9,40 @@ public static class DevelopmentCommands
         if (args.Length == 0) return false;
         switch (args[0])
         {
+            case "--preview-snippets":
+                if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
+                {
+                    error.WriteLine("Usage: --preview-snippets <package-path> <inquiry>");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    var inquiry = string.Join(" ", args[2..]);
+                    if (inquiry.Length > EdgeWalk.MaxInquiry) throw new ScryException("Inquiry exceeds the 2,000 character limit.");
+                    var search = new SqliteKnowledgeSearch(args[1]);
+                    ((IKnowledgeSearch)search).Validate();
+                    var hits = TwoCall.Candidates(inquiry, search.Search(inquiry));
+                    error.WriteLine("WARNING: preview output contains sensitive source text and inquiry data; review before sharing. No provider is called.");
+                    if (hits.Count == 0)
+                        output.WriteLine("{\"status\":\"no_match\"}");
+                    else
+                    {
+                        var (request, snippets) = SnippetPreview.Prepare(inquiry, hits, search);
+                        using var input = System.Text.Json.JsonDocument.Parse(TwoCall.Input(request));
+                        output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
+                            status = "preview", input = input.RootElement,
+                            diagnostics = snippets.Select((s, i) => new {
+                                handle = $"c{i + 1}", fallback = s.Fallback,
+                                spans = s.Spans.Select(span => new { start = span.Start, end = span.End }),
+                                terms = s.Terms
+                            })
+                        }));
+                    }
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                return true;
+
             case "--experiment-chatgpt-decision":
                 if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
                 {

@@ -1,6 +1,52 @@
 using Scryer;
 using System.Text.Json;
 
+// PREVIEW-01: contextual snippets are bounded, deterministic, and visibly omit source.
+var snippetText = "Opening unrelated. " + new string('x', 240) + ". The moon-lantern glows. " + new string('z', 240) + ".";
+var snippet = SnippetPreview.Excerpt(snippetText, "moon-lantern");
+Check(snippet.Contains("moon-lantern") && snippet.StartsWith("[...]") && snippet.EndsWith("[...]") && snippet.Length <= 500,
+    "PREVIEW contextual match and omission markers");
+var fallbackSource = string.Concat(Enumerable.Repeat("Unrelated material fills this sentence. ", 20));
+var fallback = SnippetPreview.Build(fallbackSource, "absent");
+var fallbackChunks = SnippetPreview.Chunks(fallbackSource).Take(3).ToArray();
+Check(fallback.Fallback && fallback.Spans.SequenceEqual(fallbackChunks) &&
+    fallback.Text == fallbackSource[..fallbackChunks[^1].End] + "[...]" &&
+    fallback.Text.Length <= 305, "PREVIEW no-match fallback uses at most three chunks");
+Check(SnippetPreview.Excerpt("First café. Second café. Last.", "café").Contains("First café. Second café."),
+    "PREVIEW adjacent Unicode matches merge");
+var longSnippet = SnippetPreview.Excerpt(new string('a', 245) + " 🌙target " + new string('b', 300), "target");
+Check(longSnippet.Contains("target") && longSnippet.Length <= 500 && !longSnippet.Contains('\uFFFD'),
+    "PREVIEW long sentence Unicode boundary");
+var rankText = "What is this? " + new string('x', 230) + ". Lantern alone. " + new string('y', 230) +
+    ". Lantern harbor lantern. " + new string('z', 230) + ". Harbor lantern.";
+var rankedSnippet = SnippetPreview.Excerpt(rankText, "What is the lantern harbor?");
+Check(!rankedSnippet.Contains("What is this") &&
+    rankedSnippet.Contains("Lantern harbor lantern") && rankedSnippet.Contains("Harbor lantern"),
+    "PREVIEW meaningful terms rank distinct terms then occurrences");
+Check(SnippetPreview.Build("No lantern. " + new string('x', 500), "not").Fallback,
+    "PREVIEW negation is not evidence");
+Check(SnippetPreview.Excerpt("Opening. Lantern appears. End.", "lantern").Contains("Lantern appears."),
+    "PREVIEW short matching text retained");
+var threeSource = string.Join(" ", Enumerable.Repeat("Lantern shines. " + new string('x', 105) + ".", 4));
+var three = SnippetPreview.Build(threeSource, "lantern");
+Check(three.Spans.Count == 3 && three.Spans.All(s => s.End - s.Start <= 100),
+    "PREVIEW three precomputed sized chunks");
+var diagnosticSource = "Authored [...] opening. " + new string('a', 240) +
+    ". Lantern [...] shines. " + new string('b', 250);
+var diagnosticSnippet = SnippetPreview.Build(diagnosticSource, "lantern");
+Check(!diagnosticSnippet.Fallback && diagnosticSnippet.Spans.Count > 0 &&
+    diagnosticSnippet.Spans.All(s => s.Start >= 0 && s.End > s.Start) &&
+    diagnosticSnippet.Text == "[...]" + diagnosticSource[diagnosticSnippet.Spans[0].Start..diagnosticSnippet.Spans[0].End] + "[...]" &&
+    diagnosticSnippet.Text.Contains("Lantern [...] shines."), "PREVIEW exact offsets distinguish authored markers");
+var unicodeSnippet = SnippetPreview.Excerpt(new string('a', 228) + "🌙 target. " + new string('b', 500), "target");
+Check(!System.Text.Rune.DecodeFromUtf16(unicodeSnippet.AsSpan(), out _, out _).Equals(System.Buffers.OperationStatus.InvalidData) &&
+    !HasUnpairedSurrogate(unicodeSnippet), "PREVIEW no unpaired surrogates");
+using (var previewOut = new StringWriter())
+using (var previewError = new StringWriter())
+{
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", "missing-preview-package.sqlite", "test"], previewOut, previewError, out var code)
+        && code != 0 && previewError.ToString().Length > 0, "PREVIEW missing package fails offline");
+}
 // Invariants: lexical head retained, matching subjects promoted without graph expansion;
 // article introductions are bounded context, aliases and selected local evidence survive.
 Check(new[] { "inquiry", "titles", "headings", "excerpts", "introductions", "aliases" }
@@ -46,6 +92,22 @@ Check(result.Evidence[0].Evidence.Aliases!.SequenceEqual(new[] { "Alias" }), "ev
 Check(traces.Count >= 4 && traces[0] == "state=search" && traces[1].StartsWith("state=assess candidates=") &&
     traces[2].StartsWith("state=select-starts") && traces.Any(t => t.StartsWith("state=compose")), "separate traces");
 var multiSearch = new MultiSearch();
+// PREVIEW-01 / START-01: opt-in selection matches the preview projection,
+// while synthesis retains the complete selected section and introduction.
+var snippetComposer = new MultiComposer(["c1"]);
+var snippetEvents = new List<string>();
+var snippetOutcome = new ScryLookup(multiSearch, snippetComposer).LookupOutcome("inquiry",
+    new ScryOptions(Snippets: true), _ => { }, snippetEvents.Add);
+var snippetHits = TwoCall.Candidates("inquiry", multiSearch.Search("inquiry"));
+var expectedSnippetOffers = snippetHits.Select((h, i) => new TwoCallCandidate($"c{i + 1}",
+    h.Section.Title, h.Section.Heading, SnippetPreview.Excerpt(h.Section.Text, "inquiry"), null, h.Section.Aliases)).ToArray();
+Check(TwoCall.Input(snippetComposer.Request!) == TwoCall.Input(SnippetPreview.Project("inquiry", expectedSnippetOffers)),
+    "SNIPPETS preview input equivalence");
+Check(snippetOutcome.Evidence.Count == 2 && snippetComposer.Evidence![1].Text.Contains("Intro with qualifier."),
+    "SNIPPETS synthesis retains introduction");
+Check(snippetEvents.Select(s => JsonDocument.Parse(s).RootElement.Clone()).Any(e =>
+    e.GetProperty("event").GetString() == "selector_request" && e.GetProperty("mode").GetString() == "snippets" &&
+    e.GetProperty("input").GetString() == TwoCall.Input(snippetComposer.Request!)), "SNIPPETS trace mode and exact input");
 var multiComposer = new MultiComposer(["c1", "c2"]);
 var multiResult = new ScryLookup(multiSearch, multiComposer).LookupOutcome("inquiry", _ => { });
 Check(multiComposer.Request!.Candidates.Take(2).All(c => c.Context == "# Article\nIntro with qualifier.") &&
@@ -67,6 +129,12 @@ Check(overflowComposer.Request!.Candidates[0].Context!.Contains("[truncated]"), 
 var contextComposer = new MultiComposer(["c1"]);
 new ScryLookup(new ManyIntroductions(), contextComposer).LookupOutcome("inquiry", _ => { });
 Check(contextComposer.Request!.Candidates.Any(c => c.Context!.Contains("[truncated]") || c.Aliases.Any(a => a.Contains("[truncated]"))), "TRUNCATE aggregate candidate marked");
+var aggregateSearch = new ManyIntroductions();
+var aggregateHits = TwoCall.Candidates("inquiry", aggregateSearch.Search("inquiry"));
+var aggregateOffers = aggregateHits.Select((h, i) => new TwoCallCandidate($"c{i + 1}", h.Section.Title, h.Section.Heading,
+    SnippetPreview.Excerpt(h.Section.Text, "inquiry"), aggregateSearch.GetArticleContext(h.Section)?.Text, h.Section.Aliases)).ToArray();
+Check(TwoCall.Input(SnippetPreview.Project("inquiry", aggregateOffers)) == TwoCall.Input(contextComposer.Request!),
+    "PREVIEW aggregate projection parity with real selector");
 var validationComposer = new MultiComposer(["c1"]) { Answer = "# Article\nIntro with qualifier." };
 Check(!new ScryLookup(multiSearch, validationComposer).LookupOutcome("inquiry", _ => { }).Accepted, "introduction included in validation");
 var largeEvidenceComposer = new MultiComposer(["c1"]);
@@ -114,7 +182,7 @@ try
 {
     var vault = Path.Combine(temp, "vault");
     Directory.CreateDirectory(vault);
-    File.WriteAllText(Path.Combine(vault, "Article.md"), "---\nid: article\n---\nPreamble\n## Before\nBody\n# Article\nA qualified introduction.\n## First\nFirst body.\n# Other\nAnother introduction.\n## Second\nSecond body.\n# Empty\n---\n## After\nBody\n");
+    File.WriteAllText(Path.Combine(vault, "Article.md"), "---\nid: article\naliases: [Alternate]\n---\nPreamble\n## Before\nBody\n# Article\nA qualified introduction.\n## First\nFirst body. 😀\n" + fallbackSource + "\n# Other\nAnother introduction.\n## Second\nSecond body.\n# Empty\n---\n## After\nBody\n");
     var compiled = VaultCompiler.Compile(vault);
     var package = Path.Combine(temp, "package.sqlite");
     SqliteKnowledgePackage.Create(package, compiled);
@@ -126,6 +194,174 @@ try
     Check(sqlite.GetArticleContext(compiled.Sections.Single(s => s.Heading == "Article")) is null, "SQLite selected H1");
     Check(sqlite.GetArticleContext(compiled.Sections.Single(s => s.Heading == "Before")) is null, "SQLite preamble is not introduction");
     Check(sqlite.GetArticleContext(compiled.Sections.Single(s => s.Heading == "After")) is null, "SQLite empty H1");
+    using var previewOut = new StringWriter();
+    using var previewError = new StringWriter();
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "First"], previewOut, previewError, out var previewCode) && previewCode == 0,
+        "PREVIEW SQLite command succeeds");
+    using var previewJson = JsonDocument.Parse(previewOut.ToString());
+    var requestInput = previewJson.RootElement.GetProperty("input").GetRawText();
+    Check(previewJson.RootElement.GetProperty("diagnostics")[0].GetProperty("spans").GetArrayLength() > 0 &&
+        previewJson.RootElement.GetProperty("diagnostics")[0].GetProperty("terms").GetArrayLength() > 0,
+        "PREVIEW separate match diagnostics");
+    var selectedHits = TwoCall.Candidates("First", sqlite.Search("First"));
+    var expected = selectedHits.Select((h, i) => new TwoCallCandidate($"c{i + 1}", h.Section.Title, h.Section.Heading,
+        SnippetPreview.Excerpt(h.Section.Text, "First"), null, h.Section.Aliases)).ToArray();
+    Check(requestInput == TwoCall.Input(SnippetPreview.Project("First", expected)), "PREVIEW shared bounded selector input");
+    var actualSelector = new FakeComposer();
+    new ScryLookup(sqlite, actualSelector).LookupOutcome("First", _ => { });
+    var sqliteSnippetSelector = new FakeComposer();
+    new ScryLookup(sqlite, sqliteSnippetSelector).LookupOutcome("First", new ScryOptions(Snippets: true), _ => { });
+    Check(requestInput == TwoCall.Input(sqliteSnippetSelector.Request!), "SNIPPETS SQLite preview command exact equivalence");
+    Check(previewJson.RootElement.GetProperty("input").GetProperty("candidates").EnumerateArray()
+        .All(c => c.GetProperty("article_introduction").ValueKind == JsonValueKind.Null),
+        "PREVIEW excludes introductions without changing normal selection");
+    Check(actualSelector.Request!.Candidates.Any(c => c.Context is not null), "PREVIEW normal selection retains introductions");
+    Check(previewError.ToString().Contains("sensitive", StringComparison.OrdinalIgnoreCase), "PREVIEW sensitive warning");
+    var rankingBefore = sqlite.Search("First").Select(h => (h.Section.Path, h.Section.Heading, h.Score)).ToArray();
+    Check(SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)),
+        "PREVIEW valid stored chunk rows match deterministic boundaries");
+    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
+    {
+        connection.Open();
+        using var removeLast = connection.CreateCommand();
+        removeLast.CommandText = """
+            DELETE FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First')
+                AND chunk_order=(SELECT max(chunk_order) FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First'))
+            """;
+        removeLast.ExecuteNonQuery();
+    }
+    Check(SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)),
+        "PREVIEW incomplete stored chunks recompute complete boundaries");
+    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
+    {
+        connection.Open();
+        using var removeAll = connection.CreateCommand();
+        removeAll.CommandText = "DELETE FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First')";
+        removeAll.ExecuteNonQuery();
+    }
+    Check(SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)),
+        "PREVIEW missing section chunk rows recompute boundaries");
+    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
+    {
+        connection.Open();
+        using var corrupt = connection.CreateCommand();
+        corrupt.CommandText = """
+            DELETE FROM preview_chunks WHERE section_id = (SELECT id FROM sections WHERE heading='First');
+            """;
+        corrupt.ExecuteNonQuery();
+        var boundaries = new List<int> { 0, 1 };
+        while (boundaries[^1] < first.Text.Length) boundaries.Add(Math.Min(first.Text.Length, boundaries[^1] + 100));
+        for (var i = 0; i + 1 < boundaries.Count; i++)
+        {
+            using var insertCorrupt = connection.CreateCommand();
+            insertCorrupt.CommandText = "INSERT INTO preview_chunks VALUES ((SELECT id FROM sections WHERE heading='First'), $order, $start, $end)";
+            insertCorrupt.Parameters.AddWithValue("$order", i);
+            insertCorrupt.Parameters.AddWithValue("$start", boundaries[i]);
+            insertCorrupt.Parameters.AddWithValue("$end", boundaries[i + 1]);
+            insertCorrupt.ExecuteNonQuery();
+        }
+    }
+    var alternate = new List<SnippetSpan>();
+    for (var start = 0; start < first.Text.Length;)
+    {
+        var end = start == 0 ? 1 : Math.Min(first.Text.Length, start + 100);
+        alternate.Add(new(start, end));
+        start = end;
+    }
+    Check(!alternate.SequenceEqual(SnippetPreview.Chunks(first.Text)) &&
+        SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(alternate),
+        "PREVIEW compatible structural partition is used without recomputing boundaries");
+    void Sql(string sql)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+    }
+    void FallsBack(string name) => Check(
+        SqliteKnowledgePackage.PreviewChunks(package, first).SequenceEqual(SnippetPreview.Chunks(first.Text)), name);
+    Sql("UPDATE preview_chunk_format SET version=2");
+    FallsBack("PREVIEW incompatible chunk version recomputes");
+    Sql("UPDATE preview_chunk_format SET version='invalid'");
+    FallsBack("PREVIEW malformed chunk version recomputes");
+    Sql("DELETE FROM preview_chunk_format");
+    FallsBack("PREVIEW unversioned chunks recompute");
+    Sql("INSERT INTO preview_chunk_format VALUES (1)");
+    Sql("INSERT INTO preview_chunk_format VALUES (1)");
+    FallsBack("PREVIEW duplicate format metadata recomputes");
+    Sql("DELETE FROM preview_chunk_format WHERE rowid=(SELECT max(rowid) FROM preview_chunk_format)");
+    Sql("UPDATE preview_chunks SET chunk_order=999 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=0");
+    FallsBack("PREVIEW invalid order recomputes");
+    Sql("UPDATE preview_chunks SET chunk_order=0 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=999");
+    Sql("UPDATE preview_chunks SET end_offset=102 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
+    FallsBack("PREVIEW oversized chunk recomputes");
+    Sql("UPDATE preview_chunks SET end_offset=101 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
+    Sql("UPDATE preview_chunks SET start_offset=2 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
+    FallsBack("PREVIEW gap recomputes");
+    Sql("UPDATE preview_chunks SET start_offset=0 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
+    FallsBack("PREVIEW overlap recomputes");
+    Sql("UPDATE preview_chunks SET start_offset=1 WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
+    var surrogate = first.Text.IndexOf("😀", StringComparison.Ordinal);
+    Sql($"UPDATE preview_chunks SET end_offset={surrogate + 1} WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=0");
+    Sql($"UPDATE preview_chunks SET start_offset={surrogate + 1} WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=1");
+    FallsBack("PREVIEW surrogate split recomputes");
+    Sql("DELETE FROM preview_chunks WHERE section_id=(SELECT id FROM sections WHERE heading='First')");
+    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
+    {
+        connection.Open();
+        using var insert = connection.CreateCommand();
+        insert.CommandText = "INSERT INTO preview_chunks VALUES ((SELECT id FROM sections WHERE heading='First'), $order, $start, $end)";
+        var order = insert.Parameters.Add("$order", Microsoft.Data.Sqlite.SqliteType.Integer);
+        var start = insert.Parameters.Add("$start", Microsoft.Data.Sqlite.SqliteType.Integer);
+        var end = insert.Parameters.Add("$end", Microsoft.Data.Sqlite.SqliteType.Integer);
+        for (int position = 0, index = 0; position < first.Text.Length; index++)
+        {
+            var next = position + (char.IsHighSurrogate(first.Text[position]) &&
+                position + 1 < first.Text.Length && char.IsLowSurrogate(first.Text[position + 1]) ? 2 : 1);
+            order.Value = index;
+            start.Value = position;
+            end.Value = next;
+            insert.ExecuteNonQuery();
+            position = next;
+        }
+    }
+    FallsBack("PREVIEW overfragmented compatible partition recomputes");
+    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
+    {
+        connection.Open();
+        using var corrupt = connection.CreateCommand();
+        corrupt.CommandText = "UPDATE preview_chunks SET end_offset='invalid' WHERE section_id=(SELECT id FROM sections WHERE heading='First') AND chunk_order=0";
+        corrupt.ExecuteNonQuery();
+    }
+    using var malformedOut = new StringWriter();
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "First"], malformedOut, TextWriter.Null, out var malformedCode)
+        && malformedCode == 0 && malformedOut.ToString() == previewOut.ToString(), "PREVIEW handles malformed chunk offsets");
+    using var fallbackPackageOut = new StringWriter();
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "Alternate"], fallbackPackageOut, TextWriter.Null, out var fallbackCode)
+        && fallbackCode == 0 && fallbackPackageOut.ToString().Contains("\"fallback\":true"), "PREVIEW alias-only fallback");
+    using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={package};Pooling=False"))
+    {
+        connection.Open();
+        using var count = connection.CreateCommand();
+        count.CommandText = "SELECT count(*) FROM preview_chunks";
+        Check(Convert.ToInt32(count.ExecuteScalar()) > 0, "PREVIEW compilation stores chunks");
+        using var drop = connection.CreateCommand();
+        drop.CommandText = "DROP TABLE preview_chunks";
+        drop.ExecuteNonQuery();
+    }
+    using var legacyOut = new StringWriter();
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "First"], legacyOut, TextWriter.Null, out var legacyCode)
+        && legacyCode == 0 && legacyOut.ToString() == previewOut.ToString(), "PREVIEW legacy v5 runtime fallback parity");
+    using var legacyFallbackOut = new StringWriter();
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "Alternate"], legacyFallbackOut, TextWriter.Null, out var legacyFallbackCode)
+        && legacyFallbackCode == 0 && legacyFallbackOut.ToString() == fallbackPackageOut.ToString(),
+        "PREVIEW legacy v5 no-match chunk fallback parity");
+    Check(rankingBefore.SequenceEqual(sqlite.Search("First").Select(h => (h.Section.Path, h.Section.Heading, h.Score))),
+        "PREVIEW chunk storage does not affect search ranking");
+    using var emptyOut = new StringWriter();
+    Check(DevelopmentCommands.TryRun(["--preview-snippets", package, "nonexistentzzzz"], emptyOut, TextWriter.Null, out var emptyCode)
+        && emptyCode == 0 && emptyOut.ToString().Contains("no_match"), "PREVIEW no match");
 }
 finally { Directory.Delete(temp, true); }
 var ranked = Enumerable.Range(0, 30).Select(i => new SearchHit(
@@ -138,6 +374,13 @@ Check(promoted[16] == ranked[13], "lexical fill after promotion");
 Console.WriteLine("TwoCallChecks passed");
 
 static void Check(bool condition, string name) { if (!condition) throw new Exception(name); }
+static bool HasUnpairedSurrogate(string text)
+{
+    for (var i = 0; i < text.Length; i++)
+        if (char.IsHighSurrogate(text[i])) { if (++i == text.Length || !char.IsLowSurrogate(text[i])) return true; }
+        else if (char.IsLowSurrogate(text[i])) return true;
+    return false;
+}
 
 sealed class FakeSearch : IKnowledgeSearch
 {

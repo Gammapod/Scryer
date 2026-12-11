@@ -385,7 +385,8 @@ they do not evaluate live models or all possible input sizes.
 Explicit, literal and inferred scrys use FLAT-01 unless explicit `--one-call`
 selects the top three ranked sections for direct synthesis. In one-call mode
 `--alias` includes aliases; default two-call includes them regardless. Flags are
-not persisted. Both paths validate the answer and retain accepted local evidence
+not persisted. Explicit `--snippets` changes only selector presentation to PREVIEW-01,
+and cannot be combined with `--one-call`. Both paths validate the answer and retain accepted local evidence
 for session use. One-call means one synthesis call, not necessarily one network
 request or one call including automatic color. The coordinated normal trace uses
 `state=assess candidates=...` including no match and `state=select-starts` for
@@ -546,6 +547,43 @@ interactive scry. It does not explain match reasons or establish relevance.
 **Tests:** `search comparison shows independent ranked results offline without
 source text`; `search comparison rejects invalid arguments and missing package`.
 These are offline synthetic checks, not retrieval-quality evaluation.
+
+### PREVIEW-01 — Offline contextual selector preview
+The standalone preview uses SQLite search, FLAT-01 candidate selection and the
+same bounded selector projection as normal scry, but excludes introductions and
+uses deterministic sentence-oriented chunks matching normalized meaningful inquiry
+terms, excluding common words and negation. Compilation stores versioned contiguous
+chunks of at most 100 UTF-16 units separately from the search index. Compatible
+metadata is checked for integer, ordered, contiguous, full-coverage, bounded and
+surrogate-safe offsets without recomputing boundaries. Missing, unversioned,
+incompatible, structurally malformed or excessively fragmented metadata falls
+back to runtime chunking
+without writes. Structurally valid stale or malicious offsets can still mislead;
+this is not an integrity or access-control guarantee. Chunks rank by
+distinct matching terms, then occurrences and source position. At most three fitting chunks in source order are
+included, omitted intervals are marked, and the 500 UTF-16 excerpt limit
+includes markers; without a match the first up to three chunks are used, with
+remaining text marked as omitted. Separate
+diagnostics report fallback, matched terms and half-open source spans before
+aggregate projection, which can further truncate the input. Aliases remain available. Output contains the exact
+hypothetical serialized selector input and warns of sensitive source disclosure.
+No provider or shell is started. No-match and package errors return safely.
+Explicit interactive `scry --snippets` uses the same projection and stored-chunk
+fallback, but retains ordinary full selected sections and introductions for synthesis;
+default scry remains unchanged. Selector diagnostics identify the mode and exact
+request. No relevance,
+grounding or disclosure eligibility is established.
+
+**Tests:** `TwoCallChecks` PREVIEW checks exercise matching, fallback, adjacent
+and Unicode text, long sentences, ranking, source offsets and authored markers,
+aggregate and SQLite input projection, alternate compatible stored boundaries,
+corrupt or overfragmented partitions and metadata, legacy v5 fallback parity,
+unchanged ranking, warning, missing package and no match; `SNIPPETS preview input
+equivalence`, `SNIPPETS SQLite preview command exact equivalence`, `SNIPPETS
+synthesis retains introduction`, `SNIPPETS trace mode and exact input`, and
+`SNIPPETS invalid options stop before provider` / `SNIPPETS shell recovers and
+uses selected provider with aliases` cover the interactive opt-in. FLAT-01 and
+TRUNCATE-01 retain normal-scry coverage.
 
 ## Models and provider boundaries
 

@@ -106,6 +106,15 @@ scryOptionShell.Execute("scry --one-call --one-call Lantern");
 scryOptionShell.Execute("scry --alias");
 Check(optionComposer.SingleCalls == beforeInvalid && scryOptionOutput.ToString().Contains("Unknown option") &&
     scryOptionOutput.ToString().Contains("An inquiry is required"), "OPTIONS duplicate and empty options do not invoke provider");
+var snippetSelectBefore = optionComposer.SelectCalls;
+scryOptionShell.Execute("scry --snippets --one-call Lantern");
+scryOptionShell.Execute("scry --snippets --snippets Lantern");
+scryOptionShell.Execute("scry --snippets");
+Check(optionComposer.SelectCalls == snippetSelectBefore && optionComposer.SingleCalls == beforeInvalid &&
+    scryOptionOutput.ToString().Contains("one-call has no selection"), "SNIPPETS invalid options stop before provider");
+scryOptionShell.Execute("scry --snippets --alias Lantern");
+Check(optionComposer.SelectCalls == snippetSelectBefore + 1 && optionComposer.SingleCalls == beforeInvalid + 1 &&
+    optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]), "SNIPPETS shell recovers and uses selected provider with aliases");
 var singleChatHandler = new ChatGptHandler { Entry = """{"entry":"Answer.","evidence_ids":[1],"sufficient_evidence":true}""" };
 var singleChat = new ChatGptComposer("token", "model", new HttpClient(singleChatHandler));
 singleChat.ComposeScry("question", [new("Title", "Heading", "Source.", ["Alias"])]);

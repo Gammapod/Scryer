@@ -14,6 +14,52 @@ public sealed record RelationshipSearchResult(string RecordId, string Heading, s
 // Experimental development package. It is not an access-control boundary.
 public static class SqliteKnowledgePackage
 {
+    // Optional in v5: unversioned or invalid metadata falls back to runtime chunking.
+    public static IReadOnlyList<SnippetSpan> PreviewChunks(string path, KnowledgeSection section)
+    {
+        IReadOnlyList<SnippetSpan> Fallback() => SnippetPreview.Chunks(section.Text);
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var version = db.CreateCommand();
+            version.CommandText = "SELECT version FROM preview_chunk_format";
+            using (var versions = version.ExecuteReader())
+            {
+                if (!versions.Read() || versions.GetValue(0) is not long value || value != 1 || versions.Read())
+                    return Fallback();
+            }
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                SELECT c.chunk_order, c.start_offset, c.end_offset FROM preview_chunks c
+                WHERE c.section_id = (SELECT id FROM sections WHERE source_path=$path AND heading=$heading AND body=$body ORDER BY id LIMIT 1)
+                ORDER BY c.chunk_order
+                """;
+            command.Parameters.AddWithValue("$path", section.Path);
+            command.Parameters.AddWithValue("$heading", section.Heading);
+            command.Parameters.AddWithValue("$body", section.Text);
+            using var reader = command.ExecuteReader();
+            var index = 0;
+            var stored = new List<SnippetSpan>();
+            var maxRows = Math.Min((long)section.Text.Length, 100L + 10L * ((section.Text.Length + 99L) / 100L));
+            while (reader.Read())
+            {
+                if (index >= maxRows || reader.GetValue(0) is not long order ||
+                    reader.GetValue(1) is not long start || reader.GetValue(2) is not long end ||
+                    order != index || start != (stored.Count == 0 ? 0 : stored[^1].End) ||
+                    end <= start || end > section.Text.Length || end - start > 100 ||
+                    (end < section.Text.Length && char.IsHighSurrogate(section.Text[(int)end - 1]) &&
+                     char.IsLowSurrogate(section.Text[(int)end])))
+                    return Fallback();
+                stored.Add(new((int)start, (int)end));
+                index++;
+            }
+            return (stored.Count == 0 ? 0 : stored[^1].End) == section.Text.Length ? stored : Fallback();
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException or OverflowException)
+        { return Fallback(); }
+    }
     public static (IReadOnlyList<RelationshipSearchResult> Hits, NavigationResult? Result) NavigateScripted(string path, string query)
     {
         try
@@ -160,6 +206,13 @@ public static class SqliteKnowledgePackage
                     heading TEXT NOT NULL, body TEXT NOT NULL, source_path TEXT NOT NULL,
                     aliases_json TEXT NOT NULL, links_json TEXT NOT NULL
                 );
+                CREATE TABLE preview_chunks (
+                    section_id INTEGER NOT NULL REFERENCES sections(id),
+                    chunk_order INTEGER NOT NULL, start_offset INTEGER NOT NULL, end_offset INTEGER NOT NULL,
+                    PRIMARY KEY (section_id, chunk_order)
+                );
+                CREATE TABLE preview_chunk_format (version INTEGER NOT NULL);
+                INSERT INTO preview_chunk_format VALUES (1);
                 CREATE TABLE topic_links (
                     source_section_id INTEGER NOT NULL REFERENCES sections(id),
                     authored_link TEXT NOT NULL,
@@ -214,6 +267,17 @@ public static class SqliteKnowledgePackage
                 insert.Parameters.AddWithValue("$searchAliases", string.Join(" ", section.Aliases));
                 insert.Parameters.AddWithValue("$frontmatter", section.Frontmatter);
                 insert.ExecuteNonQuery();
+                var chunks = SnippetPreview.Chunks(section.Text);
+                for (var chunkIndex = 0; chunkIndex < chunks.Count; chunkIndex++)
+                {
+                    using var chunk = db.CreateCommand();
+                    chunk.CommandText = "INSERT INTO preview_chunks VALUES ($section, $order, $start, $end)";
+                    chunk.Parameters.AddWithValue("$section", index + 1);
+                    chunk.Parameters.AddWithValue("$order", chunkIndex);
+                    chunk.Parameters.AddWithValue("$start", chunks[chunkIndex].Start);
+                    chunk.Parameters.AddWithValue("$end", chunks[chunkIndex].End);
+                    chunk.ExecuteNonQuery();
+                }
             }
             foreach (var link in corpus.Links ?? [])
             {

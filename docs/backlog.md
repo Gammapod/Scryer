@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `5ba69d5` — mined search-experiments branch findings.
+**Latest commit:** `bbe1a0c` — restored research trace and bounded context.
 
 ## Now
 
@@ -20,9 +20,28 @@ broader product-intent reference. Ideas below are not all approved designs.
 with aliases, bounded introductions and subject-aware candidates from existing
 lexical hits; scry no longer walks edges. Offline checks do not establish retrieval
 quality, grounding or provider compatibility. Compare query-relevant selection
-  windows with the current leading excerpts next, using independently reviewed
-  questions and preserving qualifications. Replacement of introductory context
-  is deferred until a window experiment establishes the tradeoffs. Conduct live evaluation only with
+  windows with the current leading excerpts. An initial offline
+  [window probe](search-experiments/query-window-probe.md) found more exact query
+  terms but also displaced causal context; it did not evaluate model selection.
+  A subsequent [prefix-plus-window probe](search-experiments/combined-window-probe.md)
+  retained some opening context and later qualifications but also lost
+  antecedents and causal details. The [chunk-first probe](search-experiments/chunk-window-probe.md)
+  split sections before matching but also omitted connecting context; it did not
+  test model selection. A subsequent [search-snippet probe](search-experiments/search-snippets-probe.md)
+  compared one or two contiguous groups; it did not establish whether people or
+  models can select better from them. The offline `--preview-snippets` command
+  now previews up to three approximately 100-character snippets without
+  introductions, a provider call or a change to default scry. Newly compiled
+  packages store versioned chunk offsets without changing the section search
+  index. Preview validates their structure and falls back to recomputation for
+  incompatible or invalid data; structurally valid stale data can still mislead.
+  The explicit `scry --snippets` option now applies the same presentation during
+  interactive selection, while ordinary scry remains the comparison baseline.
+  Measure performance separately; a speedup is not yet established. Review
+  selection before deciding whether to promote it.
+  Compare selection and preservation of qualifications on independently reviewed
+  questions. Replacement of introductory context
+  remains deferred. Conduct live evaluation only with
 explicit consent. Graph-slot policies, graph presentation, local rerankers and
 BM25 retuning remain separate experiments.
 
@@ -96,6 +115,10 @@ states are not a claim of implemented transitions.
 
 ## Later
 
+- **Chunk-level indexing:** separately explore indexing precomputed chunks rather
+  than whole sections. Compare retrieval quality, duplicate-result crowding,
+  package size, compilation time and query latency; it changes ranking and is
+  not part of the current section-indexed preview.
 - **Retrieval arguments:** compare deterministic and model-assisted search-term
   selection while preserving the original inquiry for composition. Evaluate
   subject-only versus aspect-aware searches before wiring either in.

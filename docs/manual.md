@@ -55,7 +55,7 @@ provider. Full-vault compilation is not an access-control mechanism.
 | Command | Implemented behavior |
 | --- | --- |
 | `help` | Print available commands. No model call. |
-| `scry [--one-call] [--alias] <inquiry>` | Search and answer; `--one-call` skips selection, and `--alias` adds aliases in that mode. |
+| `scry [--one-call\|--snippets] [--alias] <inquiry>` | Search and answer; `--one-call` skips selection, `--snippets` changes selector excerpts, and `--alias` adds aliases in one-call mode. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
 | `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
@@ -226,6 +226,15 @@ The separate offline
 
 ### Experimental scry options
 
+`scry --snippets <inquiry>` opts into the same candidate projection as the
+offline snippet preview below: up to three query-matching precomputed chunks
+per candidate, without introductions in the selector. Ranking and aliases are
+unchanged. Selected full sections and available deduplicated introductions
+still reach synthesis under the usual limits and validation. The selected
+provider is used for both calls. The option cannot be combined with
+`--one-call`, which has no selector. `--alias` retains its normal two-call
+semantics. This is an experimental comparison, not a relevance or safety guarantee.
+
 `scry --one-call <inquiry>` skips the model's selection call. It sends the
 top three ranked sections directly to a dedicated
 synthesis request, with a structured answer, evidence IDs and sufficiency
@@ -292,11 +301,49 @@ dotnet run --project src/Scryer -- --inspect-sqlite scryer-vault.sqlite "lightho
 dotnet run --project src/Scryer -- --inspect-links scryer-vault.sqlite
 dotnet run --project src/Scryer -- --inspect-inquiry scryer-vault.sqlite "luxon"
 dotnet run --project src/Scryer -- --compare-search scryer-vault.sqlite "What is a lighthouse?" "lighthouse"
+dotnet run --project src/Scryer -- --preview-snippets scryer-vault.sqlite "What is a lighthouse?"
 dotnet run --project src/Scryer -- --trace-research scryer-vault.sqlite "lighthouse"
 dotnet run --project src/Scryer -- --inspect-relationships scryer-vault.sqlite "luxon"
 dotnet run --project src/Scryer -- --experiment-navigation
 dotnet run --project src/Scryer -- --experiment-package-navigation scryer-vault.sqlite "luxon"
 ```
+
+`--preview-snippets` is a standalone offline experiment. It searches the package with the normal ranking and candidate selection,
+then prints JSON containing the exact hypothetical `TwoCall.Input` under `input`,
+including aliases, no H1 introductions, and the normal selection context
+budgets. Default scry still uses introductions for both selection and synthesis.
+No model, provider or network is used. No match returns `no_match`;
+missing or incompatible packages fail. A warning is written to standard error:
+**the output contains potentially sensitive inquiry and source text**. Review it
+before saving or sharing; there is no disclosure or access filter.
+
+Package compilation stores versioned contiguous sentence-oriented chunks of at
+most 100 UTF-16 units per section, separately from the search index. Preview
+checks compatible stored offsets for integer ordering, contiguous full coverage,
+size and surrogate-safe boundaries without recomputing the partition. Missing,
+unversioned, incompatible or structurally malformed metadata falls back to runtime
+chunking without a rebuild or package writes, including for existing v5 packages.
+Excessively fragmented cached partitions also fall back, limiting cached-row
+processing relative to text length; unusually fragmented legitimate chunks may
+therefore be recomputed.
+Structurally valid stale or malicious offsets can still mislead the preview: this
+check is not an integrity guarantee or access filter. No speedup has been measured.
+The experiment ranks matching chunks by distinct meaningful inquiry terms, followed
+by occurrence count and source position. Terms are Unicode-normalized, with
+common question words and negations excluded; at most 32 distinct terms of at
+most 64 units are used. It chooses up to three chunks that fit, displays them in
+source order and marks omitted intervals with `[...]`. Adjacent chunks join
+without a marker. Without a match it uses the first up to three chunks, marking
+any remaining omitted text. The
+excerpt is at most 500 UTF-16 units including markers.
+
+The separate `diagnostics` array reports each candidate's fallback flag, matched
+normalized terms and half-open UTF-16 source spans. Spans describe the snippet
+before the normal aggregate projection; that projection may further truncate it,
+so the `input` object is authoritative. Spans distinguish source text containing
+an authored `[...]` from synthetic omission markers. Both input and diagnostics
+are JSON-escaped. This does not establish relevance or grounding, and default scry
+still uses its existing leading excerpts.
 
 `--compare-search` runs two to eight separately quoted queries independently
 against the existing search and prints up to three ranked section paths, headings
