@@ -20,6 +20,11 @@ public interface IEvidenceRelationships
 {
     IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates);
 }
+// Optional local-only ranking for workflows that do not already have search hits.
+public interface ILocalRankedSearch
+{
+    IReadOnlyList<SearchHit> SearchRanked(string inquiry);
+}
 public interface ILocalEvidenceLookup : IEvidenceLookup, IEvidenceRelationships
 {
     string LookupLocal(string inquiry, Action<string> trace, Action<IReadOnlyList<LocalEvidence>> captureEvidence, Action<string>? researchTrace = null);
@@ -60,7 +65,7 @@ public interface IEdgeWalkGraph
     string[] GetAliases(string path) => [];
 }
 
-public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup, IOptionsScryLookup, ISessionScryLookup
+public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup, IOptionsScryLookup, ISessionScryLookup, ILocalRankedSearch
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -232,6 +237,12 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
         => graph?.RelatedPaths(anchors, candidates) ?? new HashSet<string>(StringComparer.Ordinal);
 
+    public IReadOnlyList<SearchHit> SearchRanked(string inquiry)
+    {
+        search.Validate();
+        return search.Search(inquiry);
+    }
+
     public string LookupLocal(string inquiry, Action<string> trace, Action<IReadOnlyList<LocalEvidence>> captureEvidence, Action<string>? researchTrace = null)
     {
         return LookupCore(inquiry, trace, _ => { }, researchTrace, captureEvidence).Text;
@@ -282,7 +293,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public string? ApiKey { get; set; } = apiKey;
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
@@ -436,6 +447,9 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
     public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
         => Send("apocrypha", query ?? "", evidence, history, startLabel);
 
+    public string Oracle(OfflineOraclePacket.Packet packet) =>
+        Send("oracle", packet.Query, OracleInput.Evidence(packet), [], null);
+
     private string Send(string task, string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {
         var apiKey = ApiKey;
@@ -496,7 +510,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         {
             using var response = client.SendAsync(request).GetAwaiter().GetResult();
             var responseBody = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-            if (diagnostics is not null)
+            if (diagnostics is not null && task != "oracle")
             {
                 diagnostics.WriteLine($"[composition diagnostics] HTTP {(int)response.StatusCode}; response body follows (may contain sensitive setting data):");
                 diagnostics.WriteLine(responseBody.Length <= 32768 ? responseBody : responseBody[..32768] + "\n[truncated]");

@@ -9,6 +9,19 @@ public static class DevelopmentCommands
         if (args.Length == 0) return false;
         switch (args[0])
         {
+            case "--experiment-oracle-packet":
+                if (args.Length > 2 || (args.Length == 2 &&
+                    args[1] is not ("session" or "fallback" or "empty" or "missing" or "ambiguous")))
+                {
+                    error.WriteLine("Usage: --experiment-oracle-packet [session|fallback|empty|missing|ambiguous]");
+                    exitCode = 1;
+                    return true;
+                }
+                output.WriteLine("OFFLINE SYNTHETIC ORACLE PACKET: illustrative labels only; no vault, provider or narrative facts.");
+                output.WriteLine("LIMITS: 3 anchors in session order; 4 distinct direct relationships sorted ordinally by subject, predicate, object.");
+                output.WriteLine(System.Text.Json.JsonSerializer.Serialize(OfflineOraclePacket.Scenario(args.Length == 1 ? "session" : args[1])));
+                return true;
+
             case "--preview-snippets":
                 if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
                 {

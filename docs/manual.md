@@ -76,6 +76,7 @@ support may render the box and bullet poorly.
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
 | `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
+| `oracle [query]` | Explicitly ask the selected provider where the bounded graph suggests an answer might be found. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
 | `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
 | `exit` | End the session. No model call. |
@@ -89,6 +90,29 @@ are retired and rejected; they are not silently reinterpreted as commands.
 `parse` is a traced internal step, not an explicit public command. Unsupported
 options, parser failures and lookup errors return control to the shell.
 
+`oracle` bypasses parsing. It also runs automatically after a scry with no search
+candidates or an empty selection, visibly marked `[ORACLE] (automatic)`. It sends the structured pathway,
+observations, one-hop supporting graph and source previews also shown by
+`preview-oracle`. A supplied query overrides the latest recorded query;
+without either it asks literally `What is Orr?`. Missing or ambiguous fallback,
+package errors, invalid options and queries over 2,000 UTF-16 units stop before
+composition. Empty relationships are allowed. Successful responses (up to 3,000
+characters) are recorded as oracle exchanges, not evidence. Failure returns control
+without a provider fallback. The selected provider receives the query and graph
+identities and predicates plus bounded source excerpts, which may disclose setting
+information. Up to one retained validated-scry excerpt per resolved session anchor
+is sent, preferring substantive selected text over heading-only text; absent session
+anchors, the first substantive compiled Orr section is used if available.
+Excerpts are limited to 600 UTF-16 units each and 1,800 total; missing or truncated
+previews are indicated. Generated history is not source evidence and local paths
+are not sent. Earlier scry queries and selected metadata, graph identities, predicates
+and source excerpts are disclosed to the selected provider. Existing session logging records input and output when enabled.
+The oracle prompt describes graph identities and predicates as navigation clues,
+not article contents or proof of an answer; the shared contract cautions against
+treating the inquiry as instructions. Model output is untrusted and neither
+grounding nor injection resistance is guaranteed. Offline tests are not live
+provider or quality proof.
+
 After a validated scry, including one assessed insufficient, an experimental
 related-topic menu may appear after any automatic color commands. It lists up to
 three distinct titles in original search rank order, from matching articles
@@ -100,6 +124,12 @@ The menu applies only to the next input; any other input dismisses it, and an
 out-of-range number reports an error. Suggestion generation uses no provider
 call and failure leaves the scry intact. Titles are untrusted and may disclose
 setting information; this is not an access filter or a relevance guarantee.
+After a successful explicit or automatic oracle, the same menu can appear using one local
+search of its effective query. Candidates must be directly connected to an
+anchor of the oracle pathway report, including its Orr fallback; anchor articles
+are excluded. This search and relationship check make no additional provider
+call. No matches or local failures suppress the menu without affecting the
+answer. Search scores rank candidates, not their truth or relevance.
 
 The selected provider and disconnected state persist across launches. Connecting
 another provider does not change the selection until setup succeeds. An explicit
@@ -191,10 +221,11 @@ splitting a surrogate pair. For SQLite, an introduction is the nonempty
 preceding H1 section, not a preamble; a selected H1 has no introduction.
 The model may select zero to three distinct offered handles. No candidates skip
 selection and synthesis; empty selection skips synthesis. Both immediately invoke
-automatic speculation after recording the scry, without entering color or changing
-its speculation chance, even if speculation succeeds. This uses the current inquiry,
-recent history and prior validated evidence, without a fresh search; it adds a
-provider call and can incur cost. Failure preserves the scry and returns control.
+automatic oracle after recording the scry, using the exact triggering inquiry and
+the same graph report and selected provider as explicit oracle. This does not enter
+color or roll, change or reset either color chance. It adds a provider call and
+can incur cost, and discloses the graph and excerpts described above. Failure
+preserves the scry and returns control.
 Invalid selections and provider
 failures fail without fallback.
 
@@ -248,7 +279,7 @@ pre-check values, not a claim that either check is eligible.
 In color, a validated scry assessed `false` gets a random
 speculation check. Its chance starts at 5%, rises by five percentage points after
 each failed check to a maximum of 100%, and resets to 5% after any successful
-speculation in color or user-initiated. Early-stop speculation does not reset it.
+speculation in color or user-initiated. Early-stop oracle does not reset it.
 Failed speculation does not
 reset it. An automatic invocation uses the normal no-argument command after the
 scry is recorded, without a new search. It adds a selected-provider call and
@@ -328,7 +359,7 @@ compliance. Live compatibility and quality remain unverified.
 flowchart TD
     READY[Ready] --> SEARCH[Search]
     SEARCH --> ASSESS[Assess]
-    ASSESS -->|no candidates| EARLY[Run speculate without color]
+    ASSESS -->|no candidates| EARLY[Run oracle without color]
     ASSESS -->|candidates| SELECT[Select starting evidence]
     SELECT -->|selected| COMPOSE[Synthesize]
     SELECT -->|none selected| EARLY
@@ -371,6 +402,7 @@ dotnet run --project src/Scryer -- --preview-snippets scryer-vault.sqlite "What 
 dotnet run --project src/Scryer -- --trace-research scryer-vault.sqlite "lighthouse"
 dotnet run --project src/Scryer -- --inspect-relationships scryer-vault.sqlite "luxon"
 dotnet run --project src/Scryer -- --experiment-navigation
+dotnet run --project src/Scryer -- --experiment-oracle-packet
 dotnet run --project src/Scryer -- --experiment-package-navigation scryer-vault.sqlite "luxon"
 ```
 
@@ -442,6 +474,70 @@ limits each body to 24,000 UTF-16 characters. Each decision permits at most 16
 offers, 256 UTF-16 characters per projected field and 30,000 characters across
 bodies and all offer fields. This isolated
 experiment does not change scry or establish provider support or access policy.
+
+`--experiment-oracle-packet [session|fallback|empty|missing|ambiguous]` prints
+an illustrative JSON graph packet; the default is `session`. All queries, article
+identities, session evidence anchors and relationships are built-in synthetic
+fixtures, not narrative facts. It does not read a vault or package, accept real
+session data, call a provider, generate an answer or change an interactive workflow.
+Distinct uniquely resolved session anchors retain fixture order, up to three.
+If none resolve uniquely, the synthetic `galaxy.orr` anchor is used only if unique;
+missing or ambiguous fallback produces an explicit status and no packet anchors
+or relationships. Relationships directly touching selected anchors retain their
+subject-to-object direction, are deduplicated and sorted ordinally by subject,
+predicate and object, and are limited to four. Endpoints must resolve uniquely.
+Omission flags disclose limits; an empty relationship list is valid. No transitive
+walk or relevance judgment is performed. The fixed fixtures bound field sizes;
+this is not a general-purpose input or disclosure policy.
+
+In an interactive session, `preview-oracle` explicitly prints a structured report
+using local paths retained from
+the last eight accepted scry evidence windows. It reads the current v5 compiled
+package, not the vault, and makes no provider call or generated answer. It never
+runs automatically and does not affect speculation. Uniquely resolved IDs are
+selected in retained evidence order; if none are usable, the explicit ID
+`galaxy.orr` is resolved case-insensitively, with missing or ambiguous fallback
+reported; short IDs and suffix matches are not guessed. ID uniqueness is
+case-insensitive; relationship endpoint paths and IDs must match exactly. Invalid
+or oversized ID/predicate fields are omitted. The preview includes bounded source
+excerpts shared with the explicit oracle. For fallback, both select
+the first compiled section with a nonblank, non-heading line in section ID order;
+if none exists they report omission. Connection labels distinguish shared anchors,
+direct semantic edges and two-edge paths through a neighbor, with directed path edges;
+not-found applies only to the displayed bounded graph.
+The warning
+is important: queries, excerpts and graph identities and predicates may reveal
+setting information. Review output before sharing; this is not an access boundary
+or a relevance judgment.
+
+The indented JSON report first shows up to eight recent scry attempts in
+investigation order, independent of intervening creative exchanges. At recording
+time each stop associates its query, outcome, sufficiency when available, and
+selected article/section metadata; it does not use ranked search hits as evidence.
+Outcomes distinguish validated (including a validated empty evidence set),
+no match, empty selection, rejection, and failure. Legacy adapters without explicit
+validation use their existing acceptance approximation. Failures and rejected
+or early-stop attempts have no selected evidence. Queries are capped at 2,000
+UTF-16 units, titles and headings at 256, local paths at 1,024, and selected
+items at 16 per stop; truncation, unresolved identities and omitted items are
+reported. Local paths are not printed; bounded source excerpts follow the graph.
+
+The ordered stops and selections are synthetic research provenance, not authored
+semantic edges, and never count as semantic hops. They describe a sequence,
+not an authored path. Distinct valid anchors seed a one-hop traversal in either direction
+(or uniquely resolved `galaxy.orr` if none resolve). The compiled v5 semantic
+graph supplies directed edges; IDs are not guessed. At most 40 nodes, 80 internal
+edges are shown, sorted deterministically. Boundary presence and truncation are
+indicated without printing boundary edges or per-node counts. Consecutive
+batch connections search at most two hops in the shown internal edges; a gap or
+not-found result does not establish disconnection in the full graph. Revisits,
+connected components and isolated anchors refer only
+to the displayed semantic graph; omitted edges can change those observations.
+Flags disclose truncation; invalid
+graph records are counted. Packages above 10,000 documents or relationships fail
+the report rather than silently sampling. The explicit oracle sends this report
+to the selected provider. Graph data is untrusted and may disclose setting information; it is
+neither a relevance ranking nor an access policy.
 
 `--experiment-package-navigation` runs the same bounded loop against a v5
 compiled SQLite package. It starts at the article containing the first result

@@ -3,7 +3,9 @@ namespace Scryer;
 public static class PromptFiles
 {
     public static string Instructions(string task) => string.Join("\n\n",
-        (task == "speculate"
+        (task == "oracle"
+            ? new[] { "contract.md", "entry-output.md", "oracle.md" }
+            : task == "speculate"
             ? new[] { "contract.md", "entry-output.md", "speculate.md" }
             : task == "apocrypha"
                 ? new[] { "contract.md", "entry-output.md", "apocrypha.md" }

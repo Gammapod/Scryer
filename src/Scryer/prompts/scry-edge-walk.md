@@ -1,3 +1,3 @@
 Request an offered handle when further evidence would help; otherwise finish with the best grounded answer available. If the available cognitive echoes are insufficient, acknowledge the limitation rather than inventing an answer.
 
-For an evidence request, return the handle, a null entry, an empty evidence_ids array, and null for sufficient_evidence. To finish, return a null handle, the entry, the supplied numeric evidence_ids used, and a boolean sufficient_evidence: true if you believe the supplied evidence sufficiently answers the inquiry, otherwise false. Do not include evidence_ids in the entry.
+For an evidence request, return the handle, a null entry, an empty evidence_ids array, and null for sufficient_evidence. To finish, return a null handle, the entry, the supplied numeric evidence_ids used, and a boolean sufficient_evidence: true if the supplied evidence unambiguously answers the inquiry, otherwise false. Do not include evidence_ids in the entry.

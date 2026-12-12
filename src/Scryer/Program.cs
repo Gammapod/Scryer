@@ -352,7 +352,10 @@ try
     var shell = new Shell(output, intentParser,
         new ScryLookup(search, selectedComposer), new Speculation(search, selectedComposer), ManageProvider,
         researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
-        new Apocrypha(search, selectedComposer));
+        new Apocrypha(search, selectedComposer), oraclePreview:
+            (query, paths) => OfflineOraclePacket.FromPackage(package.Path, query, paths), oracle: selectedComposer,
+        trailPreview: (trail, omitted) => OracleTrailPreview.FromPackage(package.Path, trail, omitted),
+        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet));
     Action<string?>? recordInput = sessionOutput is null ? null : sessionOutput.RecordInput;
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }

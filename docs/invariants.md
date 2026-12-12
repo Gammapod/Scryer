@@ -305,7 +305,7 @@ marker, but never removes an authored marker. Truncation
 avoids splitting surrogate pairs. Missing introductions are
 allowed; SQLite uses a nonempty preceding H1, not a preamble or selected H1.
 No match makes no selection or synthesis call; empty selection makes no synthesis
-call. Either may make a subsequent automatic speculation call.
+call. Either invokes automatic oracle when the graph and provider are available.
 
 **Tests:** `FLAT-01 default scry selects then synthesizes without an edge walk`;
 `FLAT-02 invalid selection fails before synthesis`;
@@ -347,12 +347,30 @@ not command text. Failure to check relationships suppresses the menu without
 affecting the scry. Legacy lookup adapters without ranked outcomes do not offer
 the menu. This is not a relevance or disclosure guarantee.
 
+After a successful explicit or automatic oracle, the same filtering and selection semantics
+apply to one local search of its effective query. Anchors are the locally resolved
+pathway report seeds, including fallback Orr; absent a pathway report, the
+packet's resolved anchors are used. Local paths are not projected to providers.
+No matches or search/relationship failures suppress the menu without affecting
+the recorded oracle; rejected output and failed oracle calls do not initiate
+this search. No additional provider call or access policy is introduced.
+
 **Tests:** `TwoCallChecks` RELATED checks cover ranked distinct outgoing and
 incoming results, insufficient and rejected responses, literal selection,
 dismissal including blank input, out-of-range input expiration, one-call,
 relationship failure and subsequent recovery, and menu ordering after automatic
 speculation and apocrypha. They are synthetic and offline; they do not assess
 live relevance.
+
+**Tests:** `TwoCallChecks` named checks `ORACLE-RELATED fallback ranks direct topics once without extra provider`,
+`ORACLE-RELATED selection is literal scry`, `ORACLE-RELATED session report anchors and latest effective query`,
+`ORACLE-RELATED search failure preserves answer without provider retry`,
+`ORACLE-RELATED no matches suppress menu`, `ORACLE-RELATED search failure recovers`,
+`ORACLE-RELATED rejected output does not search or retry provider`,
+`ORACLE-RELATED graph failure suppresses menu`, `ORACLE-RELATED graph failure recovers`,
+and `ORACLE-RELATED all report anchors retained locally without serialization`.
+`EARLY-ORACLE empty selection uses current query and session report once for related topics`;
+`EARLY-ORACLE related selection is literal scry`; `EARLY-ORACLE rejected answer skips related search and recovers`.
 
 ### COLOR-01 — Session-gated probabilistic color
 After four validated scrys, whether assessed `true` or `false`, subsequent scrys enter color;
@@ -362,9 +380,9 @@ failed check up to 100%, and resets after a successfully completed speculation,
 automatic or user-initiated. Failed speculation does not reset it. Automatic
 speculation uses normal no-argument dispatch after the scry is recorded, with no
 fresh search; failure returns control with the scry preserved. No-match and empty
-selection instead immediately dispatch no-argument speculation after recording
-the scry, without entering color, rolling or changing the stored speculation chance,
-even on success. Rejected entries and provider failures do not trigger speculation. The following
+selection instead immediately dispatch oracle with the exact triggering query after
+recording the scry, without entering color, rolling or changing either stored chance,
+even on success. Rejected entries and provider failures do not trigger oracle. The following
 apocrypha check is covered under COLOR-02.
 The production lookup reports validation explicitly. Legacy lookup adapters
 without a typed outcome infer acceptance from their available assessment or
@@ -377,16 +395,17 @@ Selection is prepared once before the trace and reused for the later apocrypha
 check; its errors are reported after the speculation check. The trace does not
 change the decisions.
 
-**Tests:** `EARLY-SPEC no-match before unlock speculates without color`;
+**Tests:** `EARLY-ORACLE no-match before unlock without color`;
+`EARLY-ORACLE empty selection before gate but invalid and rejected do not call oracle`;
 `COLOR-02 fourth validated scry including insufficient does not enter color`;
 `COLOR-03 later sufficient scry enters color without rolling`;
-`EARLY-SPEC no-match after unlock speculates without color`;
+`EARLY-ORACLE no-match after unlock without color`;
 `COLOR-05 insufficient scry after unlock rolls and can speculate`;
-`EARLY-SPEC empty selection speculates while rejection enters color`;
-`EARLY-SPEC both early stops preserve rising chance and reuse inquiry`;
-`EARLY-SPEC both early stops dispatch without fresh search after recording scry`;
-`EARLY-SPEC one-call no-match speculates without color`;
-`EARLY-SPEC provider failure preserves scry and returns control`;
+`EARLY-ORACLE empty selection after unlock while rejection enters color`;
+`EARLY-ORACLE both early stops preserve rising chance and reuse inquiry`;
+`EARLY-ORACLE both early stops send exact query`;
+`EARLY-ORACLE one-call no-match without color`;
+`EARLY-ORACLE provider failure preserves scry and returns control`;
 `COLOR-07 provider failure returns control without entering color`;
 `COLOR-08 failed rolls increase and automatic and explicit success reset chance`;
 `COLOR-09 failed speculation provider does not reset chance`;
@@ -503,6 +522,127 @@ evidence context`; `NAV-04 navigation bounds offers before decision`; `NAV-05
 navigation experiment runs offline as standalone command`; `NAV-04 navigation bounds
 relationship fields before decision`; `NAV-05 navigation
 experiment rejects arguments`. These do not prove model quality or provider support.
+
+### ORACLE-01 — Offline graph packet experiments
+The standalone named-fixture command emits a query, anchor source and status,
+up to three unique session article anchors in fixture order, and up to four
+distinct directly incident directed relationships sorted ordinally by subject,
+predicate and object. Both endpoints must resolve uniquely. When no session
+anchors resolve, the synthetic `galaxy.orr` fallback must resolve uniquely or an
+explicit missing/ambiguous status returns no anchors or edges. Empty edges are
+valid and omission flags report limits. Fixtures bound field sizes. No vault,
+package, real session, provider, narrative generation or normal workflow is used.
+This is an illustrative experiment, not a product or access policy.
+
+**Tests:** `ORACLE packet preserves session order and directed direct relationships`;
+`ORACLE packet handles fallback empty and unresolved anchors without guessing`;
+`ORACLE packet reports deterministic anchor and relationship limits`;
+`ORACLE packet standalone command is synthetic and rejects unknown scenarios`.
+
+The explicit interactive `preview-oracle` separately resolves retained local
+evidence paths from the last eight accepted evidence windows against the current
+v5 package. IDs must be unique case-insensitively and edge paths and IDs must
+agree exactly. When no usable anchors remain, the explicit ID `galaxy.orr` is
+resolved case-insensitively and must be unique; short IDs and suffixes are not
+guessed. Query is limited to 2,000 UTF-16 characters; IDs and predicates
+to 256, with invalid fields excluded. The report warns that output exposes query,
+bounded source excerpts and graph
+metadata. No provider, generation, automatic invocation or workflow change is involved.
+Package failure is reported; this is not an access-control boundary.
+
+**Tests:** `ORACLE fallback resolves explicit real-format identity`;
+`ORACLE local graph resolves paths and endpoint identities without guessing`;
+`ORACLE local preview bounds fields and reports package failures`;
+`ORACLE interactive preview uses retained eight evidence windows and compiled package`.
+
+The experimental trail object is shared by the interactive preview and explicit
+oracle without altering the exchange and validated-evidence windows. At
+recording time it associates query, outcome, sufficiency and selected evidence
+metadata, never ranked hits, retaining the last eight scry attempts independently
+of creative turns. No-match, empty-selection, rejected and failed attempts have
+no selected evidence; validated empty remains distinct. Legacy adapters preserve
+their existing approximation of acceptance. Capture caps queries at 2,000,
+title/heading at 256, local path at 1,024 UTF-16 units and items at 16; flags
+indicate truncation and omissions. It never displays local paths; bounded excerpts
+are separately displayed after the graph.
+It resolves selected items without guessing, and expands valid
+seeds (or unique Orr) one semantic hop in both directions. It bounds nodes and
+displayed internal edges at 40/80, discloses boundary presence, omissions and
+invalid records, and reports connection status for paths of at most two shown
+edges. Ordered stops and their selections are synthetic research provenance,
+not semantic edges; they are excluded from hop counting. Connections distinguish
+shared anchors, direct edges and two-edge paths, retaining the actual directed path
+edges. Not-found is scoped to the displayed graph and two hops. The compact display
+does not print per-node counts. Revisits, components
+and isolated anchors describe only the displayed internal graph. Graph data is
+untrusted and traversal order is not an authored path.
+A v5 graph over 10,000 documents or
+relationships fails rather than sampling.
+
+**Tests:** `TRAIL batches preserve gaps revisits cycles and directed bidirectional traversal`;
+`TRAIL graph ordering is deterministic`; `TRAIL fallback resolves explicit identity or reports missing`;
+`TRAIL limits disclose deterministic truncation and scoped boundary`;
+`TRAIL invalid and ambiguous identities are disclosed without guessing`;
+`TRAIL edge limit and counts describe shown graph`;
+`TRAIL-REPORT semantic neighborhood is one hop and preserves direction`;
+`TRAIL-REPORT compact pathway retains shared neighbor connection without duplicated graph`;
+`TRAIL-REPORT synthetic research edges preserve gaps and revisits`;
+`TRAIL-REPORT selected section provenance excludes paths and bodies`;
+`TRAIL-REPORT capture bounds query and selected metadata`;
+`TRAIL-REPORT mixed creative history retains recorded query outcome and selected evidence association`;
+`TRAIL-REPORT retention bounds scry stops independently of creative turns`;
+`TRAIL-REPORT production selection records selected section not ranked hits`;
+`ORACLE-REPORT fallback selects first substantive section for preview and provider`;
+`TRAIL-REPORT preview fallback reports missing substantive section`;
+`TRAIL-REPORT preview fallback package failure is safe`.
+
+### ORACLE-02 — Explicit and early-stop graph orientation
+`oracle [query]` bypasses parsing and uses the structured preview report and selected composer;
+early no-candidate or empty-selection scrys invoke the same path automatically with
+the exact triggering query and visible status; no other outcome triggers it, and it
+never falls back to another provider. Omitted explicit query
+reuses the latest recorded query or literally `What is Orr?` on the first turn. Invalid options, oversized query,
+package failure, missing or ambiguous fallback stop before composition; a valid
+anchor without edges is allowed. Accepted nonempty output up to 3,000 UTF-16 units
+is recorded as an oracle exchange, not evidence. The provider sees bounded graph
+metadata and query, plus separately labelled untrusted source previews. Each resolved
+session anchor receives at most one matching retained validated-scry excerpt; no
+generated history or local paths are projected. Fallback uses the first compiled
+substantive Orr section if present. Selected excerpts prefer substantive text over
+heading-only text without altering the source. Excerpts are bounded to 600 UTF-16 units each and 1,800
+total; missing and truncated excerpts are indicated. Both providers receive
+`contract.md`, `entry-output.md` and `oracle.md` in that order as instructions.
+The current oracle resource describes graph identities and predicates as navigation
+clues, not article contents or proof of an answer; the shared contract cautions
+against treating the inquiry as instructions. These are not guarantees. Output
+remains untrusted; no grounding, disclosure policy or live proof follows.
+
+**Tests:** `ORACLE-REPORT distinguishes shared direct and neighbor paths with directed edges`;
+`ORACLE-REPORT prefers exact substantive selected preview`;
+`ORACLE-REPORT both providers receive same bounded report without local paths`;
+`ORACLE-REPORT both provider assemblies send source previews once separately`;
+`ORACLE-REPORT scry does not automatically call oracle` (validated scry);
+`EARLY-ORACLE no candidates sends triggering query and recorded trail`;
+`ORACLE-REPORT explicit query and earlier scry pathway reach selected provider`;
+`ORACLE-REPORT graph failure stops before composition`;
+`ORACLE-REPORT fallback selects first substantive section for preview and provider`.
+
+**Tests:** `ORACLE-EXPLICIT empty query and empty edges use selected OpenRouter without parser`;
+`ORACLE-PREVIEW associates retained evidence by resolved path and bounds text`;
+`ORACLE-PREVIEW missing and stale evidence are not mispaired`;
+`ORACLE-PREVIEW both mocked providers receive separated bounded source previews`;
+`ORACLE-PREVIEW empty session reads bounded synthetic compiled Orr section`;
+`ORACLE-PREVIEW first turn resolves real-format fallback from package`;
+`ORACLE-EXPLICIT first turn composes real-format package fallback`;
+`ORACLE-PREVIEW missing fallback section reports omission`;
+`ORACLE-EXPLICIT explicit query reaches provider`;
+`ORACLE-EXPLICIT omitted query reuses latest exchange`;
+`ORACLE-EXPLICIT selected ChatGPT receives graph prompt via mocked HTTP`;
+`ORACLE-EXPLICIT invalid graph and arguments stop before provider`;
+`ORACLE-EXPLICIT provider failure returns control and recovers`;
+`ORACLE-EXPLICIT disconnected provider does not fall back`;
+`ORACLE-EXPLICIT graph error stops provider and shell recovers`;
+`ORACLE-EXPLICIT empty model output is rejected`.
 
 ### NAV-06 — Offline package navigation experiment
 The separate package command validates v5 and relationship tables even for

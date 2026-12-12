@@ -407,6 +407,125 @@ recoveryShell.Execute("scry initial");
 recoveringGraph.Fail = false;
 recoveryShell.Execute("scry retry");
 Check(recoveryOutput.ToString().Contains("[RELATED TOPICS]"), "RELATED graph failure leaves shell able to offer later menu");
+// Oracle suggestions use report seeds, not graph scores or the older packet's limited anchors.
+var oracleDocs = new[] { new OfflineOraclePacket.Document("anchor", "galaxy.orr"),
+    new OfflineOraclePacket.Document("session", "session.id") };
+OfflineOraclePacket.Packet OraclePacket(string q, IReadOnlyList<string> paths) =>
+    OfflineOraclePacket.FromGraph(q, paths, oracleDocs, []);
+OracleTrailPreview.Result OracleTrail(IReadOnlyList<OracleTrailPreview.ScryRecord> trail, bool omitted) =>
+    OracleTrailPreview.BuildRecords(trail, omitted, oracleDocs, []);
+var oracleSearch = new OracleTopicSearch();
+var oracleComposer = new TopicOracle();
+var earlyOracle = new TopicOracle();
+var earlyOracleOutput = new StringWriter();
+var earlyOracleShell = new Shell(earlyOracleOutput, null,
+    new ScryLookup(new EmptySearch(), new TopicComposer()), oraclePreview: OraclePacket,
+    oracle: earlyOracle, trailPreview: OracleTrail);
+earlyOracleShell.Execute("scry exact missing query");
+Check(earlyOracle.Calls == 1 && earlyOracle.Packet?.Query == "exact missing query" &&
+    earlyOracle.Packet.TrailReport?.Stops.Last().Query == "exact missing query" &&
+    earlyOracleOutput.ToString().Contains("[ORACLE] (automatic)"),
+    "EARLY-ORACLE no candidates sends triggering query and recorded trail");
+var earlyTopicsSearch = new OracleTopicSearch();
+var earlyTopicsComposer = new TopicComposer();
+var earlyTopicsOracle = new TopicOracle();
+var earlyTopicsOutput = new StringWriter();
+var earlyTopicsShell = new Shell(earlyTopicsOutput, null,
+    new ScryLookup(earlyTopicsSearch, earlyTopicsComposer, new OracleSessionGraph()),
+    new TopicSpeculation(), oraclePreview: OraclePacket, oracle: earlyTopicsOracle, trailPreview: OracleTrail);
+earlyTopicsShell.Execute("scry initial");
+earlyTopicsShell.Execute("speculate unrelated creative query");
+earlyTopicsOutput.GetStringBuilder().Clear();
+earlyTopicsComposer.Empty = true;
+earlyTopicsShell.Execute("scry triggering query");
+Check(earlyTopicsOracle.Calls == 1 && earlyTopicsOracle.Packet?.Query == "triggering query" &&
+    earlyTopicsOracle.Packet.TrailReport?.Stops.Last().Query == "triggering query" &&
+    earlyTopicsOracle.Packet.TrailReport.AnchorPaths.Contains("session") &&
+    earlyTopicsSearch.Queries.TakeLast(2).SequenceEqual(["triggering query", "triggering query"]) &&
+    earlyTopicsOutput.ToString().Split("RELATED TOPICS").Length == 2 &&
+    !earlyTopicsOutput.ToString().Contains("state=color"),
+    "EARLY-ORACLE empty selection uses current query and session report once for related topics");
+earlyTopicsShell.Execute("1");
+Check(earlyTopicsSearch.Queries.Last() == "Incoming",
+    "EARLY-ORACLE related selection is literal scry");
+var earlyRejectedSearch = new OracleTopicSearch();
+var earlyRejectedComposer = new TopicComposer { Empty = true };
+var earlyRejectedOracle = new TopicOracle { Reject = true };
+var earlyRejectedOutput = new StringWriter();
+var earlyRejectedShell = new Shell(earlyRejectedOutput, null,
+    new ScryLookup(earlyRejectedSearch, earlyRejectedComposer, new TopicGraph()),
+    oraclePreview: OraclePacket, oracle: earlyRejectedOracle, trailPreview: OracleTrail);
+earlyRejectedShell.Execute("scry rejected oracle");
+Check(earlyRejectedOracle.Calls == 1 && earlyRejectedSearch.Queries.Count == 1 &&
+    !earlyRejectedOutput.ToString().Contains("RELATED TOPICS") && earlyRejectedShell.Execute("help"),
+    "EARLY-ORACLE rejected answer skips related search and recovers");
+var oracleOut = new StringWriter();
+var oracleShell = new Shell(oracleOut, new ScriptedParser(),
+    new ScryLookup(oracleSearch, new TopicComposer(), new TopicGraph()), oraclePreview: OraclePacket,
+    oracle: oracleComposer, trailPreview: OracleTrail);
+oracleShell.Execute("oracle");
+Check(oracleSearch.Queries.SequenceEqual(new[] { "What is Orr?" }) &&
+    oracleOut.ToString().Contains("1. --one-call") && oracleOut.ToString().Contains("2. Incoming") &&
+    oracleOut.ToString().Contains("3. Later") && !oracleOut.ToString().Contains("Disconnected") &&
+    oracleComposer.Calls == 1, "ORACLE-RELATED fallback ranks direct topics once without extra provider");
+oracleShell.Execute("1");
+Check(oracleSearch.Queries.Last() == "--one-call", "ORACLE-RELATED selection is literal scry");
+var oracleSessionSearch = new OracleTopicSearch();
+var oracleSessionOut = new StringWriter();
+var oracleSessionShell = new Shell(oracleSessionOut, null,
+    new ScryLookup(oracleSessionSearch, new TopicComposer(), new OracleSessionGraph()),
+    oraclePreview: OraclePacket, oracle: new TopicOracle(), trailPreview: OracleTrail);
+oracleSessionShell.Execute("scry initial");
+oracleSessionOut.GetStringBuilder().Clear();
+oracleSessionShell.Execute("oracle");
+Check(oracleSessionSearch.Queries.SequenceEqual(new[] { "initial", "initial" }) &&
+    oracleSessionOut.ToString().Contains("1. Incoming") && !oracleSessionOut.ToString().Contains("--one-call"),
+    "ORACLE-RELATED session report anchors and latest effective query");
+var oracleFailureSearch = new OracleTopicSearch { Fail = true };
+var oracleFailureComposer = new TopicOracle();
+var oracleFailureOut = new StringWriter();
+var oracleFailureShell = new Shell(oracleFailureOut, null,
+    new ScryLookup(oracleFailureSearch, new TopicComposer(), new TopicGraph()),
+    oraclePreview: OraclePacket, oracle: oracleFailureComposer, trailPreview: OracleTrail);
+oracleFailureShell.Execute("oracle first");
+Check(oracleFailureOut.ToString().Contains("Oracle answer.") && !oracleFailureOut.ToString().Contains("RELATED TOPICS") &&
+    oracleFailureComposer.Calls == 1, "ORACLE-RELATED search failure preserves answer without provider retry");
+oracleFailureSearch.Fail = false;
+oracleFailureSearch.Empty = true;
+oracleFailureShell.Execute("oracle no matches");
+Check(!oracleFailureOut.ToString().Contains("RELATED TOPICS") && oracleFailureComposer.Calls == 2,
+    "ORACLE-RELATED no matches suppress menu");
+oracleFailureSearch.Empty = false;
+oracleFailureShell.Execute("oracle recovery");
+Check(oracleFailureOut.ToString().Contains("RELATED TOPICS") && oracleFailureComposer.Calls == 3,
+    "ORACLE-RELATED search failure recovers");
+var rejectOracleSearch = new OracleTopicSearch();
+var rejectOracle = new TopicOracle { Reject = true };
+var rejectOracleShell = new Shell(new StringWriter(), null,
+    new ScryLookup(rejectOracleSearch, new TopicComposer(), new TopicGraph()),
+    oraclePreview: OraclePacket, oracle: rejectOracle, trailPreview: OracleTrail);
+rejectOracleShell.Execute("oracle rejected");
+Check(rejectOracleSearch.Queries.Count == 0 && rejectOracle.Calls == 1,
+    "ORACLE-RELATED rejected output does not search or retry provider");
+var oracleGraph = new TopicGraph { Fail = true };
+var oracleGraphSearch = new OracleTopicSearch();
+var oracleGraphOut = new StringWriter();
+var oracleGraphShell = new Shell(oracleGraphOut, null,
+    new ScryLookup(oracleGraphSearch, new TopicComposer(), oracleGraph),
+    oraclePreview: OraclePacket, oracle: new TopicOracle(), trailPreview: OracleTrail);
+oracleGraphShell.Execute("oracle graph failure");
+Check(oracleGraphOut.ToString().Contains("Oracle answer.") && !oracleGraphOut.ToString().Contains("RELATED TOPICS"),
+    "ORACLE-RELATED graph failure suppresses menu");
+oracleGraph.Fail = false;
+oracleGraphShell.Execute("oracle graph recovery");
+Check(oracleGraphOut.ToString().Contains("RELATED TOPICS") && oracleGraphSearch.Queries.Count == 2,
+    "ORACLE-RELATED graph failure recovers");
+var seedDocs = Enumerable.Range(0, 4).Select(i => new OfflineOraclePacket.Document($"private-path-{i}", $"id-{i}")).ToArray();
+var seedTrail = seedDocs.Select(d => OracleTrailPreview.Capture("q", "validated", true,
+    [new(new("title", "heading", "source"), d.Path)])).ToArray();
+var seedReport = OracleTrailPreview.BuildRecords(seedTrail, false, seedDocs, []);
+Check(seedReport.AnchorPaths.Count == 4 && !JsonSerializer.Serialize(seedReport).Contains("private-path-"),
+    "ORACLE-RELATED all report anchors retained locally without serialization");
 var sessionComposer = new SessionComposer();
 var sessionShell = new Shell(new StringWriter(), null, new ScryLookup(new SessionSearch(), new SelectedComposer { Current = sessionComposer }),
     new TopicSpeculation());
@@ -533,6 +652,33 @@ sealed class TopicSearch : IKnowledgeSearch
             .Select((item, i) => new SearchHit(new(item.Item1, item.Item2, "Section", "source text", item.Item1, [], []), 10-i, [])).ToArray();
     }
 }
+sealed class OracleTopicSearch : IKnowledgeSearch
+{
+    public List<string> Queries = [];
+    public bool Fail, Empty;
+    public IReadOnlyList<SearchHit> Search(string inquiry)
+    {
+        Queries.Add(inquiry);
+        if (Fail) throw new Exception("offline search failure");
+        if (Empty) return [];
+        return new TopicSearch().Search(inquiry).Select(hit =>
+            inquiry == "initial" && hit.Section.Path == "anchor"
+                ? hit with { Section = hit.Section with { Path = "session" } } : hit).ToArray();
+    }
+}
+sealed class OracleSessionGraph : IEdgeWalkGraph
+{
+    public CompositionEvidence GetArticle(string path) => throw new Exception();
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) =>
+        [new("in", "session", "In", "related", "Session")];
+}
+sealed class TopicOracle : IOracleComposer
+{
+    public int Calls;
+    public bool Reject;
+    public OfflineOraclePacket.Packet? Packet;
+    public string Oracle(OfflineOraclePacket.Packet packet) { Calls++; Packet = packet; return Reject ? "" : "Oracle answer."; }
+}
 sealed class TopicGraph : IEdgeWalkGraph
 {
     public bool Fail;
@@ -577,8 +723,8 @@ sealed class TopicApocrypha : IApocrypha
 }
 sealed class TopicComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
 {
-    public bool Reject;
-    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => ["c1"];
+    public bool Reject, Empty;
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => Empty ? [] : ["c1"];
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) =>
         new(Reject ? "source text" : "A synthesized answer.", [1], false);
     public IReadOnlyList<string> Select(StartSelectionRequest request) => throw new Exception();

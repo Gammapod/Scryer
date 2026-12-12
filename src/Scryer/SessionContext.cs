@@ -6,6 +6,14 @@ internal sealed class SessionContext
 {
     private readonly List<SessionExchange> exchanges = [];
     private readonly List<IReadOnlyList<LocalEvidence>> evidence = [];
+    private readonly List<OracleTrailPreview.ScryRecord> trail = [];
+    public IReadOnlyList<OracleTrailPreview.ScryRecord> Trail => trail;
+    public bool TrailOmitted { get; private set; }
+    public void RecordTrail(string query, string outcome, bool? sufficient, IReadOnlyList<LocalEvidence> items)
+    {
+        trail.Add(OracleTrailPreview.Capture(query, outcome, sufficient, items));
+        if (trail.Count > 8) { trail.RemoveAt(0); TrailOmitted = true; }
+    }
 
     public IReadOnlyList<(string Kind, string Query)> InvestigationPrompts =>
         exchanges.TakeLast(8).Select(e => (e.Kind, e.Query)).ToArray();

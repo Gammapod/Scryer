@@ -43,7 +43,11 @@ public sealed class StubLookup : ILookup
 
 public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup lookup, ISpeculation? speculation = null,
     Func<string, string, bool, string>? providerConnection = null, Action<string>? researchTrace = null,
-    IApocrypha? apocrypha = null, Func<int>? colorRoll = null)
+    IApocrypha? apocrypha = null, Func<int>? colorRoll = null,
+    Func<string, IReadOnlyList<string>, OfflineOraclePacket.Packet>? oraclePreview = null,
+    IOracleComposer? oracle = null,
+    Func<IReadOnlyList<OracleTrailPreview.ScryRecord>, bool, OracleTrailPreview.Result>? trailPreview = null,
+    Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null)
 {
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
@@ -67,7 +71,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         var split = input.IndexOf(' ');
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
-        if (name is "help" or "scry" or "speculate" or "apocrypha" or "exit" or "connect" or "disconnect")
+        if (name is "help" or "scry" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle")
             return Run(new(name, args), 0);
 
         if (parser is null)
@@ -104,7 +108,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     }
 
     private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false, bool literalInquiry = false,
-        CompositionEvidence[]? selectedApocrypha = null, bool automatic = false, bool preserveSpeculationChance = false)
+        CompositionEvidence[]? selectedApocrypha = null, bool automatic = false)
     {
         var argument = request.Argument.Trim();
         if (request.Name is "help" or "connect" or "disconnect" or "exit")
@@ -113,7 +117,50 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--one-call|--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry [--one-call|--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], oracle [query], preview-oracle, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                break;
+            case "oracle":
+                if (automatic) output.WriteLine("[ORACLE] (automatic)");
+                if (!literalInquiry && argument.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(x => x.StartsWith("--", StringComparison.Ordinal)))
+                { output.WriteLine("Usage: oracle [query]"); break; }
+                if (oraclePreview is null || oracle is null) { output.WriteLine("Oracle is unavailable."); break; }
+                try
+                {
+                    var query = literalInquiry ? request.Argument : argument.Length > 0 ? argument.Trim('"', '\'') : context.HasExchanges ? context.LatestQuery : "What is Orr?";
+                    if (query.Length > OfflineOraclePacket.MaxQuery) throw new ScryException("Oracle query exceeds 2,000 characters.");
+                    var paths = context.SelectedEvidence.SelectMany(items => items).Select(item => item.Path).OfType<string>().ToArray();
+                    var packet = OfflineOraclePacket.AddPreviews(oraclePreview(query, paths), context.SelectedEvidence.SelectMany(items => items).ToArray());
+                    if (improvePreview is not null) packet = improvePreview(packet);
+                    if (trailPreview is not null) packet = packet with { TrailReport = trailPreview(context.Trail, context.TrailOmitted) };
+                    if (packet.Status != "ok" || packet.Anchors.Count == 0)
+                    { output.WriteLine($"Oracle graph unavailable ({packet.Status})."); break; }
+                    if (packet.TrailReport is { Status: not "ok" } report)
+                    { output.WriteLine($"Oracle graph unavailable ({report.Status})."); break; }
+                    var answer = oracle.Oracle(packet).Trim();
+                    if (answer.Length == 0 || answer.Length > 3000)
+                        throw new ScryException("The oracle could not produce an acceptable response. Please try again.");
+                    if (!automatic) output.WriteLine("[ORACLE]");
+                    output.WriteLine(answer);
+                    context.RecordExchange("oracle", query, answer);
+                    ShowOracleRelatedTopics(query, packet);
+                }
+                catch (ScryException e) { output.WriteLine(e.Message); }
+                break;
+            case "preview-oracle":
+                if (argument.Length != 0) { output.WriteLine("Usage: preview-oracle"); break; }
+                if (oraclePreview is null) { output.WriteLine("Oracle preview is unavailable."); break; }
+                output.WriteLine("WARNING: OFFLINE preview exposes recent queries, source excerpts and compiled graph identities and relationships; review before sharing. No provider call or answer.");
+                try
+                {
+                    var paths = context.SelectedEvidence.SelectMany(items => items).Select(item => item.Path).OfType<string>().ToArray();
+                    var packet = OfflineOraclePacket.AddPreviews(oraclePreview(context.HasExchanges ? context.LatestQuery : "", paths), context.SelectedEvidence.SelectMany(items => items).ToArray());
+                    if (improvePreview is not null) packet = improvePreview(packet);
+                    if (trailPreview is not null)
+                        output.WriteLine(System.Text.Json.JsonSerializer.Serialize(OracleTrailPreview.Display(trailPreview(context.Trail, context.TrailOmitted), packet),
+                            new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                    else output.WriteLine(System.Text.Json.JsonSerializer.Serialize(packet));
+                }
+                catch (ScryException e) { output.WriteLine(e.Message); }
                 break;
             case "connect":
             case "disconnect":
@@ -253,10 +300,15 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 catch (ScryException e)
                 {
+                    context.RecordTrail(argument, "failure", null, []);
                     output.WriteLine(e.Message);
                     break;
                 }
                 context.RecordExchange("scry", argument, result);
+                context.RecordTrail(argument, noMatch ? "no_match" : emptySelection ? "empty_selection" :
+                    accepted ? "validated" : "rejected", accepted ? sufficientEvidence : null,
+                    accepted ? (usedLocalEvidence.Count > 0 ? usedLocalEvidence :
+                        usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray()) : []);
                 if (accepted)
                 {
                     context.RecordEvidence(usedLocalEvidence.Count > 0 ? usedLocalEvidence : usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray());
@@ -267,7 +319,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 output.WriteLine();
                 if (noMatch || emptySelection)
                 {
-                    Run(new("speculate", ""), depth + 1, automatic: true, preserveSpeculationChance: true);
+                    Run(new("oracle", argument), depth + 1, literalInquiry: true, automatic: true);
                     break;
                 }
                 if (color.Enter(accepted))
@@ -339,7 +391,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     context.RecordExchange(request.Name, query, presented);
                     if (request.Name == "speculate")
                     {
-                        if (!preserveSpeculationChance) color.SpeculationSucceeded();
+                        color.SpeculationSucceeded();
                     }
                     else color.ApocryphaSucceeded();
                 }
@@ -356,11 +408,30 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         output.WriteLine($"{new string(' ', depth * 2)}· {command}");
 
     private void ShowRelatedTopics(IReadOnlyList<SearchHit> ranked, IReadOnlyList<LocalEvidence> evidence)
+        => ShowRelatedTopics(ranked, evidence.Select(e => e.Path).OfType<string>());
+
+    private void ShowOracleRelatedTopics(string query, OfflineOraclePacket.Packet packet)
+    {
+        try
+        {
+            if (lookup is not ILocalRankedSearch search || lookup is not IEvidenceRelationships) return;
+            var anchors = (packet.TrailReport is null ? packet.AnchorPaths.Keys : packet.TrailReport.AnchorPaths).ToArray();
+            if (anchors.Length == 0) return;
+            ShowRelatedTopics(search.SearchRanked(query), anchors);
+        }
+        catch (Exception)
+        {
+            // An optional local search must not invalidate a completed oracle.
+            relatedTopics = [];
+        }
+    }
+
+    private void ShowRelatedTopics(IReadOnlyList<SearchHit> ranked, IEnumerable<string> anchorPaths)
     {
         try
         {
             if (lookup is not IEvidenceRelationships graph) return;
-            var anchors = evidence.Select(e => e.Path).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var anchors = anchorPaths.ToHashSet(StringComparer.Ordinal);
             if (anchors.Count == 0) return;
             var candidates = ranked.Where(h => !anchors.Contains(h.Section.Path)).ToArray();
             var paths = candidates.Select(h => h.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
@@ -373,7 +444,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         }
         catch (Exception)
         {
-            // Suggestions are optional and must never invalidate a completed scry.
+            // Suggestions are optional and must never invalidate a completed response.
             relatedTopics = [];
         }
         if (relatedTopics.Length == 0) return;

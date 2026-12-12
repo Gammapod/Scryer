@@ -34,9 +34,12 @@ public sealed class ProviderSelectionStore(string directory)
     }
 }
 
-public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public IEntryComposer? Current { get; set; }
+    public string Oracle(OfflineOraclePacket.Packet packet) =>
+        (Current as IOracleComposer ?? throw new ScryException("Oracle is unavailable for the selected provider."))
+        .Oracle(packet);
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) =>
         (Current as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider."))
         .SelectTwoCall(request);

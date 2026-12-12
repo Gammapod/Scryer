@@ -1,7 +1,7 @@
 namespace Scryer;
 
 // Selected explicitly by the application; it never falls back to OpenRouter.
-public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, HttpClient client, string model) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, HttpClient client, string model) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
     {
@@ -38,6 +38,8 @@ public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, Ht
 
     public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null)
         => Run(composer => composer.Apocrypha(query, history, evidence, startLabel));
+
+    public string Oracle(OfflineOraclePacket.Packet packet) => Run(composer => composer.Oracle(packet));
 
     private string Run(Func<ChatGptComposer, string> compose)
     {

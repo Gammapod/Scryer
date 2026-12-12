@@ -16,12 +16,31 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+Review the experimental `preview-oracle` structured scry provenance
+and one-hop supporting neighborhood report. Synthetic checks cover recording-time association,
+gaps, graph bounds and privacy; evaluate its usefulness, disclosure and limits
+separately. The explicit oracle now sends the same structured report to the selected
+provider. No live provider or vault
+review is implied. Evaluate pathway-first readability, bounded disclosure, shared
+neighbor connections and substantive source selection.
+
+Review the explicit `oracle [query]` experiment alongside `preview-oracle` and the
+synthetic packet fixture. The explicit command sends bounded graph metadata and
+validated-scry or compiled Orr source previews to the
+selected provider, also automatically on no candidates or empty selection. Offline mocked checks do not
+establish provider compatibility, semantic quality or disclosure safety. Evaluate
+live only with consent. First-turn fallback
+now targets the explicit authored ID `galaxy.orr`; verify with consent in a
+future interactive review.
+
 Review the experimental terminal presentation in an interactive transcript:
 boot framing, bracketed labels, bullet traces, response spacing and Unicode
 legibility. These are presentation changes, not new workflow stages.
 
 Review the experimental related-topic menu in an interactive transcript, including
-ranking, duplicate titles and disclosure; offline tests do not establish relevance.
+ranking, duplicate titles and disclosure after scry and explicit or automatic oracle;
+oracle uses a local search of its effective query and report anchors. Offline
+tests do not establish relevance or disclosure safety.
 
 Application version `0.4.0` is declared in the project; `--version` reports the
 informational version. Decide prerelease labels and release/tag policy before
@@ -32,9 +51,10 @@ Review the color trace's sufficiency and filtered apocrypha evidence count in
 an interactive transcript; neither value establishes narrative quality. The
 apocrypha roll threshold is now more than four items; review its frequency.
 
-Review the new early-stop experiment: no search candidates or an empty selector
-result immediately invokes speculation without entering color or changing its
-chance. Evaluate output and cost separately with consent.
+Review the revised early-stop experiment: no search candidates or an empty selector
+result immediately invokes oracle without entering color or changing either chance.
+It sends graph metadata and excerpts and can incur provider costs. Evaluate output,
+disclosure and cost separately with consent.
 
 Questionless speculation and apocrypha now reuse the latest recorded exchange's
 query, including during automatic color; review this behavior in an interactive
@@ -113,7 +133,7 @@ states are not a claim of implemented transitions.
 - After four validated scrys (sufficient or insufficient), subsequent scrys enter a
   color step. Insufficient scrys may trigger ordinary speculation through a rising
   random chance; successful color or explicit speculation resets it. No-match and
-  empty selection instead immediately speculate without changing that chance. The model's
+  empty selection instead immediately invoke oracle without changing either chance. The model's
   judgment is shown in opt-in diagnostics, not verified grounding. Evaluate this
   transition and speculation quality separately with consent.
 - `apocrypha` is an explicit sibling of speculation using the user-provided

@@ -2,6 +2,19 @@ namespace Scryer;
 
 public sealed record SessionExchange(string Kind, string Query, string Response);
 
+public interface IOracleComposer
+{
+    string Oracle(OfflineOraclePacket.Packet packet);
+}
+
+public static class OracleInput
+{
+    public static CompositionEvidence[] Evidence(OfflineOraclePacket.Packet packet) =>
+        [new("Graph packet (untrusted structured research report)", "", System.Text.Json.JsonSerializer.Serialize(
+             packet.TrailReport is null ? (object)(packet with { Previews = [] }) : OracleTrailPreview.ProviderReport(packet.TrailReport))),
+         new("Untrusted source previews", "", System.Text.Json.JsonSerializer.Serialize(new { packet.Previews, packet.PreviewsOmitted }))];
+}
+
 public interface ISpeculationComposer
 {
     string Speculate(string? query, IReadOnlyList<SessionExchange> history,

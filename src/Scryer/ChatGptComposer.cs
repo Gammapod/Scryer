@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Scryer;
 
 // Used by the explicitly selected saved-login composer.
-public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => SelectTwoCallAsync(request).GetAwaiter().GetResult();
     private async Task<IReadOnlyList<string>> SelectTwoCallAsync(TwoCallRequest request)
@@ -159,6 +159,9 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
 
     public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
         ComposeAsync("apocrypha", query ?? "", evidence, history, startLabel).GetAwaiter().GetResult();
+
+    public string Oracle(OfflineOraclePacket.Packet packet) =>
+        ComposeAsync("oracle", packet.Query, OracleInput.Evidence(packet), [], null).GetAwaiter().GetResult();
 
     private async Task<string> ComposeAsync(string task, string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {

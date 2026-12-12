@@ -21,6 +21,139 @@ var invalidVersionCli = CliProcess.Run("--version", "extra");
 Check(invalidVersionCli.ExitCode != 0 && invalidVersionCli.Error.Contains("Usage: --version"),
     "VERSION standalone command rejects extra arguments");
 
+Check(OfflineOraclePacket.FromGraph("", [], [new("Orr.md", "galaxy.orr")], []) is
+    { Status: "ok", AnchorSource: "fallback" } realIdFallback &&
+    realIdFallback.Anchors.SequenceEqual(["galaxy.orr"]),
+    "ORACLE fallback resolves explicit real-format identity");
+var oracleSession = OfflineOraclePacket.Scenario("session");
+Check(oracleSession.AnchorSource == "session" && oracleSession.Anchors.SequenceEqual(["beacon", "harbor"]) &&
+    oracleSession.Relationships.SequenceEqual(new[] {
+        new OfflineOraclePacket.Edge("beacon", "relates_to", "island"),
+        new OfflineOraclePacket.Edge("galaxy.orr", "relates_to", "beacon"),
+        new OfflineOraclePacket.Edge("harbor", "relates_to", "galaxy.orr") }),
+    "ORACLE packet preserves session order and directed direct relationships");
+Check(OfflineOraclePacket.Scenario("fallback") is { AnchorSource: "fallback", Status: "ok" } fallbackPacket &&
+    fallbackPacket.Anchors.SequenceEqual(["galaxy.orr"]) && fallbackPacket.Relationships.Count == 2 &&
+    OfflineOraclePacket.Scenario("empty") is { Status: "ok", Relationships.Count: 0 } &&
+    OfflineOraclePacket.Scenario("missing").Status == "fallback_missing" &&
+    OfflineOraclePacket.Scenario("ambiguous").Status == "fallback_ambiguous",
+    "ORACLE packet handles fallback empty and unresolved anchors without guessing");
+var oracleArticles = Enumerable.Range(0, 7).Select(i => new OfflineOraclePacket.Article($"a{i}")).ToArray();
+var oracleEdges = Enumerable.Range(1, 6).Reverse().Select(i => new OfflineOraclePacket.Edge("a0", "p", $"a{i}")).ToArray();
+var boundedOracle = OfflineOraclePacket.Build("q", ["a0", "a1", "a2", "a3"], oracleArticles, oracleEdges, "a6");
+Check(boundedOracle.Anchors.SequenceEqual(["a0", "a1", "a2"]) && boundedOracle.AnchorsOmitted &&
+    boundedOracle.Relationships.Select(e => e.Object).SequenceEqual(["a1", "a2", "a3", "a4"]) &&
+    boundedOracle.RelationshipsOmitted,
+    "ORACLE packet reports deterministic anchor and relationship limits");
+var oracleCli = CliProcess.Run("--experiment-oracle-packet", "fallback");
+var badOracleCli = CliProcess.Run("--experiment-oracle-packet", "invalid");
+Check(oracleCli.ExitCode == 0 && oracleCli.Output.Contains("OFFLINE SYNTHETIC") &&
+    oracleCli.Output.Contains("\"AnchorSource\":\"fallback\"") &&
+    badOracleCli.ExitCode != 0 && badOracleCli.Error.Contains("Usage:"),
+    "ORACLE packet standalone command is synthetic and rejects unknown scenarios");
+var graphDocs = new[] { new OfflineOraclePacket.Document("o", "Galaxy.Orr"), new OfflineOraclePacket.Document("a", "a"),
+    new OfflineOraclePacket.Document("b", "b"), new OfflineOraclePacket.Document("c", "b") };
+var graphEdges = new[] { new OfflineOraclePacket.GraphEdge("o", "Galaxy.Orr", "p", "a", "a"),
+    new OfflineOraclePacket.GraphEdge("a", "a", "p", "b", "b"),
+    new OfflineOraclePacket.GraphEdge("o", "wrong", "p", "a", "a") };
+var graphPacket = OfflineOraclePacket.FromGraph("q", ["a", "b"], graphDocs, graphEdges);
+var previewPacket = OfflineOraclePacket.AddPreviews(graphPacket, [
+    new(new("wrong", "heading", "wrong text"), "b"),
+    new(new("right", "heading", new string('z', 700)), "a"),
+    new(new("other", "", "unrelated"), "o")]);
+Check(previewPacket.Previews.Count == 1 && previewPacket.Previews[0].Anchor == "a" &&
+    previewPacket.Previews[0].Text.Length == 600 && previewPacket.Previews[0].Truncated &&
+    !System.Text.Json.JsonSerializer.Serialize(previewPacket).Contains("\"AnchorPaths\"") &&
+    !System.Text.Json.JsonSerializer.Serialize(previewPacket).Contains("wrong text"),
+    "ORACLE-PREVIEW associates retained evidence by resolved path and bounds text");
+Check(OfflineOraclePacket.AddPreviews(graphPacket, []).PreviewsOmitted &&
+    OfflineOraclePacket.AddPreviews(graphPacket, [new(new("", "", "stale"), "o")]).Previews.Count == 0,
+    "ORACLE-PREVIEW missing and stale evidence are not mispaired");
+Check(graphPacket.Anchors.SequenceEqual(["a"]) && graphPacket.Relationships.SequenceEqual([new("Galaxy.Orr", "p", "a")]) &&
+    OfflineOraclePacket.FromGraph("", ["b"], graphDocs, graphEdges).Anchors.SequenceEqual(["Galaxy.Orr"]) &&
+    OfflineOraclePacket.FromGraph("", [], [.. graphDocs, new("x", "galaxy.orr")], []).Status == "fallback_ambiguous" &&
+    OfflineOraclePacket.FromGraph("", [], [new("x", "orr"), new("y", "other.galaxy.orr")], []).Status == "fallback_missing",
+    "ORACLE local graph resolves paths and endpoint identities without guessing");
+var oversizedOracle = false;
+try { OfflineOraclePacket.FromGraph(new string('x', 2001), [], graphDocs, []); }
+catch (ScryException) { oversizedOracle = true; }
+var missingOraclePackage = false;
+try { OfflineOraclePacket.FromPackage(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()), "", []); }
+catch (ScryException) { missingOraclePackage = true; }
+Check(oversizedOracle && missingOraclePackage &&
+    OfflineOraclePacket.FromGraph("", ["a"], graphDocs,
+        [new("o", "Galaxy.Orr", new string('x', 257), "a", "a")]).Relationships.Count == 0,
+    "ORACLE local preview bounds fields and reports package failures");
+
+var oracleHandler = new CompositionHandler();
+var oracleChatHandler = new ChatGptHandler();
+var oracleSelected = new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(oracleHandler)) };
+var oracleOutput = new StringWriter();
+var oracleParser = new RecordingParser();
+var oracleGraphMode = "empty";
+var oracleShell = new Shell(oracleOutput, oracleParser, new StubLookup(), oraclePreview:
+    (q, paths) => OfflineOraclePacket.Scenario(oracleGraphMode) with { Query = q }, oracle: oracleSelected);
+oracleShell.Execute("oracle");
+var oracleInstructions = string.Join("\n\n", new[] { "contract.md", "entry-output.md", "oracle.md" }.Select(PromptFiles.Read));
+using var oracleRequest = System.Text.Json.JsonDocument.Parse(oracleHandler.Body);
+var oracleMessages = oracleRequest.RootElement.GetProperty("messages");
+Check(oracleParser.Calls == 0 && oracleHandler.Body.Contains("Graph packet") &&
+    oracleMessages[0].GetProperty("role").GetString() == "system" &&
+    oracleMessages[0].GetProperty("content").GetString() == oracleInstructions && oracleHandler.Body.Contains("isolated") &&
+    oracleHandler.Body.Contains("What is Orr?"),
+    "ORACLE-EXPLICIT empty query and empty edges use selected OpenRouter without parser");
+oracleShell.Execute("oracle Where next?");
+Check(oracleHandler.Body.Contains("Where next?"), "ORACLE-EXPLICIT explicit query reaches provider");
+oracleShell.Execute("oracle");
+Check(oracleHandler.Body.Contains("Where next?"), "ORACLE-EXPLICIT omitted query reuses latest exchange");
+oracleSelected.Current = new ChatGptComposer("token", "model", new HttpClient(oracleChatHandler));
+oracleShell.Execute("oracle new question");
+using var oracleChatRequest = System.Text.Json.JsonDocument.Parse(oracleChatHandler.Body);
+Check(oracleChatHandler.Body.Contains("new question") &&
+    oracleChatRequest.RootElement.GetProperty("instructions").GetString() == oracleInstructions,
+    "ORACLE-EXPLICIT selected ChatGPT receives graph prompt via mocked HTTP");
+new OpenRouterComposer("key", new HttpClient(oracleHandler)).Oracle(previewPacket);
+new ChatGptComposer("token", "model", new HttpClient(oracleChatHandler)).Oracle(previewPacket);
+Check(oracleHandler.Body.Contains("Untrusted source previews") && oracleHandler.Body.Contains(new string('z', 100)) &&
+    oracleChatHandler.Body.Contains("Untrusted source previews") && oracleChatHandler.Body.Contains(new string('z', 100)) &&
+    !oracleHandler.Body.Contains("wrong text") && !oracleChatHandler.Body.Contains("wrong text"),
+    "ORACLE-PREVIEW both mocked providers receive separated bounded source previews");
+var priorChatBody = oracleChatHandler.Body;
+oracleGraphMode = "missing";
+oracleShell.Execute("oracle missing");
+oracleGraphMode = "ambiguous";
+oracleShell.Execute("oracle ambiguous");
+oracleShell.Execute("oracle --bad");
+oracleShell.Execute("oracle " + new string('x', 2001));
+Check(oracleChatHandler.Body == priorChatBody && oracleOutput.ToString().Contains("fallback_missing") &&
+    oracleOutput.ToString().Contains("fallback_ambiguous") && oracleOutput.ToString().Contains("2,000"),
+    "ORACLE-EXPLICIT invalid graph and arguments stop before provider");
+oracleGraphMode = "fallback";
+oracleChatHandler.StatusCode = System.Net.HttpStatusCode.InternalServerError;
+oracleShell.Execute("oracle fail");
+oracleChatHandler.StatusCode = System.Net.HttpStatusCode.OK;
+oracleShell.Execute("oracle recovered");
+Check(oracleChatHandler.Body.Contains("recovered") && oracleOutput.ToString().Contains("[ORACLE]"),
+    "ORACLE-EXPLICIT provider failure returns control and recovers");
+oracleSelected.Current = null;
+oracleShell.Execute("oracle disconnected");
+Check(oracleOutput.ToString().Contains("unavailable for the selected provider"),
+    "ORACLE-EXPLICIT disconnected provider does not fall back");
+oracleSelected.Current = new OpenRouterComposer("key", new HttpClient(oracleHandler));
+var beforeGraphError = oracleHandler.Body;
+var graphErrorOutput = new StringWriter();
+var graphErrorShell = new Shell(graphErrorOutput, null, new StubLookup(),
+    oraclePreview: (q, paths) => throw new ScryException("Graph unavailable."), oracle: oracleSelected);
+graphErrorShell.Execute("oracle test");
+graphErrorShell.Execute("help");
+Check(oracleHandler.Body == beforeGraphError && graphErrorOutput.ToString().Contains("Graph unavailable.") &&
+    graphErrorOutput.ToString().Contains("Commands:"),
+    "ORACLE-EXPLICIT graph error stops provider and shell recovers");
+oracleHandler.Response = """{"choices":[{"message":{"content":"{\"entry\":\"\",\"evidence_ids\":[]}"}}]}""";
+oracleShell.Execute("oracle invalid output");
+Check(oracleOutput.ToString().Contains("could not produce an acceptable response"),
+    "ORACLE-EXPLICIT empty model output is rejected");
+
 var startHits = Enumerable.Range(1, 25).Select(i => new SearchHit(
     new KnowledgeSection($"id{i}", $"Title {i}", $"Heading {i}", $"secret body {i}", $"path{i}", [], []),
     26 - i, [])).ToArray();
@@ -213,6 +346,167 @@ var navBadCli = CliProcess.Run("--experiment-navigation", "extra");
 Check(navBadCli.ExitCode != 0 && navBadCli.Error.Contains("Usage:"),
     "NAV-05 navigation experiment rejects arguments");
 
+void RunTrailChecks()
+{
+var trailDocs = new[] { new OfflineOraclePacket.Document("a", "a"), new OfflineOraclePacket.Document("b", "b"),
+    new OfflineOraclePacket.Document("c", "c"), new OfflineOraclePacket.Document("d", "d"),
+    new OfflineOraclePacket.Document("orr", "galaxy.orr") };
+var trailEdges = new[] { new OfflineOraclePacket.GraphEdge("b", "b", "p", "a", "a"),
+    new OfflineOraclePacket.GraphEdge("b", "b", "q", "c", "c"),
+    new OfflineOraclePacket.GraphEdge("c", "c", "r", "a", "a") };
+LocalEvidence TrailItem(string p) => new(new("", "", "evidence"), p);
+IReadOnlyList<IReadOnlyList<LocalEvidence>> trailBatches = [
+    new[] { TrailItem("a") }, new[] { TrailItem("c") }, Array.Empty<LocalEvidence>(),
+    new[] { TrailItem("a") }, new[] { TrailItem("d") }, new[] { TrailItem("a") }];
+var trailResult = OracleTrailPreview.Build(trailBatches, false, trailDocs, trailEdges);
+ Check(trailResult.Stops.Count == 6 && trailResult.Connections[0].Status == "direct_semantic_edge" &&
+    trailResult.Connections[1].Status == "gap" && trailResult.Connections[3].Status == "not_found_within_shown_two_hops" &&
+    trailResult.Edges.Any(e => e.Subject == "b" && e.Object == "a"),
+    "TRAIL batches preserve gaps revisits cycles and directed bidirectional traversal");
+var reverseTrail = OracleTrailPreview.Build(trailBatches, false, trailDocs.Reverse().ToArray(), trailEdges.Reverse().ToArray());
+Check(System.Text.Json.JsonSerializer.Serialize(trailResult) == System.Text.Json.JsonSerializer.Serialize(reverseTrail),
+    "TRAIL graph ordering is deterministic");
+var fallbackTrail = OracleTrailPreview.Build([], false, trailDocs, trailEdges);
+Check(fallbackTrail.SeedSource == "fallback" && fallbackTrail.Nodes.Contains("galaxy.orr") &&
+    OracleTrailPreview.Build([], false, trailDocs[..4], trailEdges).Status == "fallback_missing",
+    "TRAIL fallback resolves explicit identity or reports missing");
+var manyDocs = Enumerable.Range(0, 100).Select(i => new OfflineOraclePacket.Document($"p{i:D3}", $"n{i:D3}")).ToArray();
+var manyEdges = manyDocs.Skip(1).Select(d => new OfflineOraclePacket.GraphEdge("p000", "n000", "p", d.Path, d.Id)).ToArray();
+var limitedTrail = OracleTrailPreview.Build([new[] { TrailItem("p000") }], true, manyDocs, manyEdges);
+Check(limitedTrail.Nodes.Count == OracleTrailPreview.MaxNodes && limitedTrail.NodesOmitted &&
+    limitedTrail.EarlierStopsOmitted && limitedTrail.Boundary.Count <= OracleTrailPreview.MaxEdges,
+    "TRAIL limits disclose deterministic truncation and scoped boundary");
+var ambiguousTrail = OracleTrailPreview.Build([new[] { TrailItem("a"), TrailItem("missing") }], false,
+    [.. trailDocs, new("duplicate", "A")], trailEdges);
+Check(ambiguousTrail.SeedSource == "fallback" && ambiguousTrail.Stops[0].Unresolved == 2 &&
+    ambiguousTrail.InvalidDocuments == 2 && ambiguousTrail.InvalidEdges > 0,
+    "TRAIL invalid and ambiguous identities are disclosed without guessing");
+var denseEdges = Enumerable.Range(0, 100).Select(i =>
+    new OfflineOraclePacket.GraphEdge("a", "a", $"p{i:D3}", "b", "b")).ToArray();
+var denseTrail = OracleTrailPreview.Build([new[] { TrailItem("a") }], false, trailDocs, denseEdges);
+Check(denseTrail.Edges.Count == 80 && denseTrail.EdgesOmitted && denseTrail.LocalCounts.Single(c => c.Node == "a").IncludedIncidentEdges == 80 &&
+    denseTrail.LocalCounts.Single(c => c.Node == "a").OmittedIncidentEdges == 20,
+    "TRAIL edge limit and counts describe shown graph");
+var richDocs = new[] { new OfflineOraclePacket.Document("private-a", "a"), new OfflineOraclePacket.Document("private-b", "b"),
+    new OfflineOraclePacket.Document("private-c", "c"), new OfflineOraclePacket.Document("private-d", "d") };
+var richEdges = new[] { new OfflineOraclePacket.GraphEdge("private-b", "b", "p", "private-a", "a"),
+    new OfflineOraclePacket.GraphEdge("private-b", "b", "q", "private-c", "c"),
+    new OfflineOraclePacket.GraphEdge("private-c", "c", "r", "private-d", "d") };
+var records = new[] {
+    OracleTrailPreview.Capture("first", "validated", true, [new(new("Article", "Section", "secret body"), "private-a")]),
+    OracleTrailPreview.Capture("gap", "no_match", null, []),
+    OracleTrailPreview.Capture("again", "validated", false, [new(new("Article", "Other", "secret body"), "private-a")]) };
+var rich = OracleTrailPreview.BuildRecords(records, false, richDocs, richEdges);
+var richJson = System.Text.Json.JsonSerializer.Serialize(rich);
+ Check(rich.Nodes.SequenceEqual(["a", "b"]) && rich.Edges.Count == 1 &&
+    rich.Boundary.Single().Object == "c" && rich.Edges[0].Subject == "b" &&
+    rich.LocalCounts.Single(c => c.Node == "b").BoundaryEdges == 1 &&
+    rich.Observations.Components.Count == 1 && rich.Observations.IsolatedAnchors.Count == 0,
+    "TRAIL-REPORT semantic neighborhood is one hop and preserves direction");
+ var shared = OracleTrailPreview.Build([[TrailItem("private-a")], [TrailItem("private-c")]], false, richDocs, richEdges);
+ var compact = System.Text.Json.JsonSerializer.Serialize(OracleTrailPreview.Display(shared, OfflineOraclePacket.Scenario("empty")));
+ Check(shared.Nodes.SequenceEqual(["a", "b", "c", "d"]) && shared.Connections.Single().Status == "path_via_neighbor" &&
+     shared.Connections.Single().Edges.Count == 2 && compact.IndexOf("\"Pathway\"") < compact.IndexOf("\"Observations\"") &&
+     compact.IndexOf("\"Observations\"") < compact.IndexOf("\"SupportingGraph\"") &&
+     compact.IndexOf("\"SupportingGraph\"") < compact.IndexOf("\"SourcePreviews\"") &&
+     !compact.Contains("ResearchEdges") && !compact.Contains("LocalCounts") && !compact.Contains("Relationships"),
+      "TRAIL-REPORT compact pathway retains shared neighbor connection without duplicated graph");
+ var revisitConnection = OracleTrailPreview.Build([[TrailItem("private-a")], [TrailItem("private-a")]], false, richDocs, richEdges);
+ Check(revisitConnection.Connections.Single() is { Status: "shared_anchor", Edges.Count: 0 } &&
+     compact.Contains("path_via_neighbor") && compact.Contains("\"Predicate\":\"p\"") && compact.Contains("\"Predicate\":\"q\""),
+     "ORACLE-REPORT distinguishes shared direct and neighbor paths with directed edges");
+ var chosen = OfflineOraclePacket.FromGraph("current", ["private-a"], richDocs, richEdges);
+ chosen = OfflineOraclePacket.AddPreviews(chosen, [new(new("", "heading", "# Heading"), "private-a"),
+     new(new("", "substantive", "# Heading\nExact text"), "private-a")]) with { TrailReport = shared };
+ Check(chosen.Previews.Single().Text == "# Heading\nExact text" && chosen.Previews.Single().Heading == "substantive",
+     "ORACLE-REPORT prefers exact substantive selected preview");
+ var openHandler = new CompositionHandler();
+ var chatHandler = new ChatGptHandler();
+ new OpenRouterComposer("key", new HttpClient(openHandler)).Oracle(chosen);
+ new ChatGptComposer("token", "model", new HttpClient(chatHandler)).Oracle(chosen);
+ var reportPayload = System.Text.Json.JsonSerializer.Serialize(OracleTrailPreview.ProviderReport(shared));
+ Check(OracleInput.Evidence(chosen)[0].Text == reportPayload && openHandler.Body.Contains("path_via_neighbor") &&
+     chatHandler.Body.Contains("path_via_neighbor") && openHandler.Body.Contains("current") && chatHandler.Body.Contains("current") &&
+     !openHandler.Body.Contains("private-a") && !chatHandler.Body.Contains("private-a"),
+     "ORACLE-REPORT both providers receive same bounded report without local paths");
+ Check(openHandler.Body.Split("Exact text", StringSplitOptions.None).Length == 2 &&
+     chatHandler.Body.Split("Exact text", StringSplitOptions.None).Length == 2 &&
+     !OracleInput.Evidence(chosen)[0].Text.Contains("Exact text") &&
+     OracleInput.Evidence(chosen)[1].Title == "Untrusted source previews",
+     "ORACLE-REPORT both provider assemblies send source previews once separately");
+ var shellHandler = new CompositionHandler();
+ var reportShell = new Shell(new StringWriter(), null, new TrailOutcomeLookup(), new RecordingSpeculation(),
+     colorRoll: () => 99, oraclePreview: (q, paths) => OfflineOraclePacket.AddPreviews(
+         OfflineOraclePacket.FromGraph(q, paths, richDocs, richEdges), [new(new("", "", "source"), "private-a")]),
+     oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(shellHandler)) },
+     trailPreview: (items, omitted) => OracleTrailPreview.BuildRecords(items, omitted, richDocs, richEdges));
+ reportShell.Execute("scry one");
+ Check(string.IsNullOrEmpty(shellHandler.Body), "ORACLE-REPORT scry does not automatically call oracle");
+ reportShell.Execute("oracle explicit-current");
+ Check(shellHandler.Body.Contains("explicit-current") && shellHandler.Body.Contains("Pathway") &&
+     shellHandler.Body.Contains("one") && !shellHandler.Body.Contains("private-a"),
+     "ORACLE-REPORT explicit query and earlier scry pathway reach selected provider");
+ var previousBody = shellHandler.Body;
+ var failedReportShell = new Shell(new StringWriter(), null, new StubLookup(),
+     oraclePreview: (q, paths) => OfflineOraclePacket.FromGraph(q, ["private-a"], richDocs, richEdges),
+     oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(shellHandler)) },
+     trailPreview: (items, omitted) => throw new ScryException("Graph unavailable."));
+ failedReportShell.Execute("oracle fail");
+ Check(shellHandler.Body == previousBody, "ORACLE-REPORT graph failure stops before composition");
+Check(rich.ResearchEdges.Count(e => e.Relation == "selected") == 2 &&
+    rich.ResearchEdges.Count(e => e.Relation == "followed_by") == 2 &&
+    rich.Observations.Revisits.Single().Stops.SequenceEqual([1, 3]) &&
+    rich.Connections.All(c => c.Status == "gap"),
+    "TRAIL-REPORT synthetic research edges preserve gaps and revisits");
+Check(rich.Stops[0].SelectedEvidence.Single() is { Article: "a", Title: "Article", Heading: "Section" } &&
+    !richJson.Contains("secret body") && !richJson.Contains("private-a"),
+    "TRAIL-REPORT selected section provenance excludes paths and bodies");
+var capped = OracleTrailPreview.Capture(new string('q', 2001), "validated", true,
+    Enumerable.Repeat(new LocalEvidence(new(new string('t', 257), "h", "body"), "private-a"), 17).ToArray());
+Check(capped.QueryTruncated && capped.ItemsOmitted && capped.Evidence.Count == 16 &&
+    capped.Evidence[0].MetadataTruncated && capped.Evidence[0].Title.Length == 256,
+    "TRAIL-REPORT capture bounds query and selected metadata");
+
+OracleTrailPreview.Result? capturedTrail = null;
+var mixed = new Shell(new StringWriter(), null, new TrailOutcomeLookup(), new RecordingSpeculation(),
+    colorRoll: () => 99, oraclePreview: (q, p) => OfflineOraclePacket.Build(q, [], [new("galaxy.orr")], [], "galaxy.orr"),
+    trailPreview: (items, omitted) => capturedTrail = OracleTrailPreview.BuildRecords(items, omitted, richDocs, richEdges));
+mixed.Execute("scry one");
+mixed.Execute("speculate other");
+mixed.Execute("scry none");
+mixed.Execute("scry reject");
+mixed.Execute("scry empty");
+mixed.Execute("scry unselected");
+mixed.Execute("scry fail");
+mixed.Execute("scry two");
+mixed.Execute("preview-oracle");
+Check(capturedTrail is not null && capturedTrail.Stops.Select(s => s.Query).SequenceEqual(["one", "none", "reject", "empty", "unselected", "fail", "two"]) &&
+    capturedTrail.Stops.Select(s => s.Outcome).SequenceEqual(["validated", "no_match", "rejected", "validated", "empty_selection", "failure", "validated"]) &&
+    capturedTrail.Stops[0].SelectedEvidence.Single().Heading == "one" &&
+    capturedTrail.Stops[6].SelectedEvidence.Single().Heading == "two" &&
+    capturedTrail.Stops.Skip(1).Take(5).All(s => s.SelectedEvidence.Count == 0),
+    "TRAIL-REPORT mixed creative history retains recorded query outcome and selected evidence association");
+mixed.Execute("scry three");
+mixed.Execute("scry four");
+mixed.Execute("preview-oracle");
+Check(capturedTrail is { EarlierStopsOmitted: true, Stops.Count: 8 } && capturedTrail.Stops[0].Query == "none" &&
+    capturedTrail.Stops[^1].Query == "four", "TRAIL-REPORT retention bounds scry stops independently of creative turns");
+var actualComposer = new SelectingWalkComposer { SelectedHandle = "c2" };
+var actualSearch = new ScriptedKnowledgeSearch([
+    new("1", "First", "First section", "first material", "private-a", [], []),
+    new("2", "Second", "Second section", "second material", "private-b", [], [])]);
+OracleTrailPreview.Result? selectedTrail = null;
+var actualShell = new Shell(new StringWriter(), null, new ScryLookup(actualSearch, actualComposer),
+    oraclePreview: (q, p) => OfflineOraclePacket.Build(q, [], [new("galaxy.orr")], [], "galaxy.orr"),
+    trailPreview: (items, omitted) => selectedTrail = OracleTrailPreview.BuildRecords(items, omitted, richDocs, richEdges));
+actualShell.Execute("scry topic");
+actualShell.Execute("preview-oracle");
+Check(selectedTrail is not null && selectedTrail.Stops.Single().Anchors.SequenceEqual(["b"]) &&
+    selectedTrail.Stops.Single().SelectedEvidence.Single().Heading == "Second section",
+    "TRAIL-REPORT production selection records selected section not ranked hits");
+}
+RunTrailChecks();
+
 var navPackageDir = Path.Combine(Path.GetTempPath(), $"scryer-nav-{Guid.NewGuid():N}");
 Directory.CreateDirectory(navPackageDir);
 try
@@ -220,8 +514,79 @@ try
     var package = Path.Combine(navPackageDir, "synthetic.sqlite");
     SqliteKnowledgePackage.Create(package, navVault with { Documents = navVault.Documents.Select(d =>
         d with { Markdown = $"---\nid: {d.RecordId}\n---\n{d.Markdown}" }).ToArray() });
+    var fallbackPackage = Path.Combine(navPackageDir, "fallback.sqlite");
+    SqliteKnowledgePackage.Create(fallbackPackage, navVault with { Documents = navVault.Documents.Select((d, i) =>
+    {
+        var id = i == 0 ? "galaxy.orr" : d.RecordId;
+        return d with { RecordId = id, Markdown = $"---\nid: {id}\n---\n{d.Markdown}" };
+    }).ToArray() });
+    var fallbackPreview = OfflineOraclePacket.FromPackage(fallbackPackage, "What is Orr?", []);
+    Check(fallbackPreview.AnchorSource == "fallback" && fallbackPreview.Anchors.SequenceEqual(["galaxy.orr"]) && fallbackPreview.Previews.Count == 1 &&
+        fallbackPreview.Previews[0].Source == "compiled article" && fallbackPreview.Previews[0].Text.Length <= 600 &&
+        !System.Text.Json.JsonSerializer.Serialize(fallbackPreview).Contains("AnchorPaths"),
+        "ORACLE-PREVIEW empty session reads bounded synthetic compiled Orr section");
+    var firstTurnHandler = new CompositionHandler();
+    var firstTurnOutput = new StringWriter();
+    var firstTurnShell = new Shell(firstTurnOutput, null, new StubLookup(),
+        oraclePreview: (query, paths) => OfflineOraclePacket.FromPackage(fallbackPackage, query, paths),
+        oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(firstTurnHandler)) });
+    firstTurnShell.Execute("preview-oracle");
+    Check(firstTurnOutput.ToString().Contains("galaxy.orr") && firstTurnOutput.ToString().Contains("compiled article"),
+        "ORACLE-PREVIEW first turn resolves real-format fallback from package");
+    firstTurnShell.Execute("oracle");
+    Check(firstTurnHandler.Body.Contains("What is Orr?") && firstTurnHandler.Body.Contains("galaxy.orr") &&
+        firstTurnHandler.Body.Contains("compiled article") && firstTurnOutput.ToString().Contains("A moth."),
+        "ORACLE-EXPLICIT first turn composes real-format package fallback");
+    using (var previewDb = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={fallbackPackage};Pooling=False"))
+    {
+        previewDb.Open();
+        using var previewCmd = previewDb.CreateCommand();
+        previewCmd.CommandText = """
+            UPDATE sections SET body='# Heading only' WHERE source_path=(SELECT source_path FROM documents WHERE record_id='galaxy.orr');
+            INSERT INTO sections (record_id,title,heading,body,source_path,aliases_json,links_json)
+            SELECT record_id,title,'Substantive','# Substantive' || char(10) || 'Actual content',source_path,aliases_json,links_json
+            FROM sections WHERE source_path=(SELECT source_path FROM documents WHERE record_id='galaxy.orr') ORDER BY id LIMIT 1;
+            """;
+        previewCmd.ExecuteNonQuery();
+    }
+    var unchangedProvider = OfflineOraclePacket.FromPackage(fallbackPackage, "q", []);
+    var beforePreviewInput = System.Text.Json.JsonSerializer.Serialize(OracleInput.Evidence(unchangedProvider));
+    var improved = OfflineOraclePacket.ImprovePreviewFallback(fallbackPackage, unchangedProvider);
+    Check(unchangedProvider.Previews.Single().Text.Contains("Actual content") &&
+        improved.Previews.Single().Text.Contains("Actual content") && improved.Previews.Single().Heading == "Substantive" &&
+        System.Text.Json.JsonSerializer.Serialize(OracleInput.Evidence(OfflineOraclePacket.FromPackage(fallbackPackage, "q", []))) == beforePreviewInput,
+        "ORACLE-REPORT fallback selects first substantive section for preview and provider");
+    var previewFailure = false;
+    try { OfflineOraclePacket.ImprovePreviewFallback(Path.Combine(navPackageDir, "missing.sqlite"), unchangedProvider); }
+    catch (ScryException) { previewFailure = true; }
+    Check(previewFailure, "TRAIL-REPORT preview fallback package failure is safe");
+    using (var fallbackDb = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={fallbackPackage};Pooling=False"))
+    {
+        fallbackDb.Open();
+        using var fallbackCmd = fallbackDb.CreateCommand();
+        fallbackCmd.CommandText = "DELETE FROM sections WHERE source_path=(SELECT source_path FROM documents WHERE record_id='galaxy.orr')";
+        fallbackCmd.ExecuteNonQuery();
+    }
+    Check(OfflineOraclePacket.FromPackage(fallbackPackage, "q", []) is { Previews.Count: 0, PreviewsOmitted: true },
+        "ORACLE-PREVIEW missing fallback section reports omission");
+    Check(OfflineOraclePacket.ImprovePreviewFallback(fallbackPackage, OfflineOraclePacket.FromPackage(fallbackPackage, "q", []))
+        is { Previews.Count: 0, PreviewsOmitted: true },
+        "TRAIL-REPORT preview fallback reports missing substantive section");
     var selectingComposer = new SelectingWalkComposer();
     var selectionSearch = new SqliteKnowledgeSearch(package);
+    var previewOutput = new StringWriter();
+    IReadOnlyList<string> previewPaths = [];
+    var previewShell = new Shell(previewOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()),
+        colorRoll: () => 99, oraclePreview: (query, paths) =>
+        {
+            previewPaths = paths.ToArray();
+            return OfflineOraclePacket.FromPackage(package, query, paths);
+        });
+    for (var i = 0; i < 9; i++) previewShell.Execute("scry Beacon");
+    previewShell.Execute("preview-oracle");
+    Check(previewPaths.Count == 8 && previewOutput.ToString().Contains("WARNING: OFFLINE") &&
+        previewOutput.ToString().Contains("\"AnchorSource\":\"session\""),
+        "ORACLE interactive preview uses retained eight evidence windows and compiled package");
     var retainedSpec = new RecordingSpeculation();
     var retainedApo = new RecordingApocrypha();
     var retainedComposer = new SelectingWalkComposer();
@@ -238,36 +603,54 @@ try
         retainedSpec.History.Count == 8,
         "SESSION validated evidence survives creative exchanges no-match and rejected entry");
     var colorSpeculation = new RecordingSpeculation();
+    var colorOracle = new TestOracle();
+    OfflineOraclePacket.Packet EarlyPacket(string query, IReadOnlyList<string> paths) =>
+        OfflineOraclePacket.FromGraph(query, paths, [new("o", "galaxy.orr")], []);
+    var beforeGateOracle = new TestOracle();
+    var beforeGateOutput = new StringWriter();
+    var beforeGateComposer = new SelectingWalkComposer { Empty = true };
+    var beforeGateShell = new Shell(beforeGateOutput, null, new ScryLookup(selectionSearch, beforeGateComposer),
+        colorRoll: () => throw new Exception("unexpected color roll"), oraclePreview: EarlyPacket, oracle: beforeGateOracle);
+    beforeGateShell.Execute("scry Beacon");
+    beforeGateComposer.Empty = false;
+    beforeGateComposer.Invalid = true;
+    beforeGateShell.Execute("scry Beacon");
+    beforeGateComposer.Invalid = false;
+    beforeGateComposer.Reply = "";
+    beforeGateShell.Execute("scry Beacon");
+    Check(beforeGateOracle.Calls == 1 && beforeGateOracle.Packet?.Query == "Beacon" &&
+        !beforeGateOutput.ToString().Contains("state=color") && beforeGateShell.Execute("help"),
+        "EARLY-ORACLE empty selection before gate but invalid and rejected do not call oracle");
     var colorRolls = 0;
     var colorOutput = new StringWriter();
     var colorComposer = new SelectingWalkComposer { Sufficient = false };
     var colorShell = new Shell(colorOutput, null, new ScryLookup(selectionSearch, colorComposer), colorSpeculation,
-        colorRoll: () => { colorRolls++; return 0; });
+        colorRoll: () => { colorRolls++; return 0; }, oraclePreview: EarlyPacket, oracle: colorOracle);
     colorShell.Execute("scry Beacon");
     colorShell.Execute("scry zzzxxyynonexistent");
-    Check(colorRolls == 0 && colorSpeculation.Calls == 1 && !colorOutput.ToString().Contains("state=color"),
-        "EARLY-SPEC no-match before unlock speculates without color");
+    Check(colorRolls == 0 && colorOracle.Calls == 1 && colorSpeculation.Calls == 0 && !colorOutput.ToString().Contains("state=color"),
+        "EARLY-ORACLE no-match before unlock without color");
     colorComposer.Sufficient = true;
     for (var i = 0; i < 3; i++) colorShell.Execute("scry Beacon");
     Check(!colorOutput.ToString().Contains("state=color") && colorRolls == 0,
         "COLOR-02 fourth validated scry including insufficient does not enter color");
     colorShell.Execute("scry Beacon");
-    Check(colorOutput.ToString().Contains("state=color") && colorRolls == 0 && colorSpeculation.Calls == 1,
+    Check(colorOutput.ToString().Contains("state=color") && colorRolls == 0 && colorSpeculation.Calls == 0,
         "COLOR-03 later sufficient scry enters color without rolling");
     colorShell.Execute("scry zzzxxyynonexistent");
-    Check(colorRolls == 0 && colorSpeculation.Calls == 2,
-        "EARLY-SPEC no-match after unlock speculates without color");
+    Check(colorRolls == 0 && colorOracle.Calls == 2 && colorSpeculation.Calls == 0,
+        "EARLY-ORACLE no-match after unlock without color");
     colorComposer.Sufficient = false;
     colorShell.Execute("scry Beacon");
-    Check(colorRolls == 1 && colorSpeculation.Calls == 3,
+    Check(colorRolls == 1 && colorSpeculation.Calls == 1,
         "COLOR-05 insufficient scry after unlock rolls and can speculate");
     colorComposer.Reply = "";
     var beforeRejected = colorOutput.ToString().Split("state=color").Length;
     colorShell.Execute("scry Beacon");
     colorComposer.Empty = true;
     colorShell.Execute("scry Beacon");
-    Check(colorRolls == 1 && colorSpeculation.Calls == 4 && colorOutput.ToString().Split("state=color").Length == beforeRejected + 1,
-        "EARLY-SPEC empty selection speculates while rejection enters color");
+    Check(colorRolls == 1 && colorOracle.Calls == 3 && colorSpeculation.Calls == 1 && colorOutput.ToString().Split("state=color").Length == beforeRejected + 1,
+        "EARLY-ORACLE empty selection after unlock while rejection enters color");
     colorComposer.Empty = false;
     colorComposer.Invalid = true;
     var beforeFailure = colorOutput.ToString().Split("state=color").Length;
@@ -292,8 +675,9 @@ try
     var earlyOutput = new StringWriter();
     var earlyComposer = new SelectingWalkComposer();
     var earlySpec = new RecordingSpeculation();
+    var earlyOracleTest = new TestOracle();
     var earlyRolls = new Queue<int>([5, 9]);
-    var earlyShell = new Shell(earlyOutput, null, new ScryLookup(selectionSearch, earlyComposer), earlySpec, colorRoll: () => earlyRolls.Dequeue());
+    var earlyShell = new Shell(earlyOutput, null, new ScryLookup(selectionSearch, earlyComposer), earlySpec, colorRoll: () => earlyRolls.Dequeue(), oraclePreview: EarlyPacket, oracle: earlyOracleTest);
     for (var i = 0; i < 4; i++) earlyShell.Execute("scry Beacon");
     earlyComposer.Sufficient = false;
     earlyShell.Execute("scry Beacon");
@@ -302,10 +686,10 @@ try
     earlyShell.Execute("scry Beacon");
     earlyComposer.Empty = false;
     earlyShell.Execute("scry Beacon");
-    Check(earlySpec.Calls == 3 && earlyRolls.Count == 0 &&
+    Check(earlySpec.Calls == 1 && earlyOracleTest.Calls == 2 && earlyRolls.Count == 0 &&
         earlyOutput.ToString().Contains("state=color speculation=10%") &&
         earlySpec.Query == "Beacon",
-        "EARLY-SPEC both early stops preserve rising chance and reuse inquiry");
+        "EARLY-ORACLE both early stops preserve rising chance and reuse inquiry");
     var failureRolls = new Queue<int>([5, 0, 9]);
     var failureOutput = new StringWriter();
     var failureComposer = new SelectingWalkComposer();
@@ -379,26 +763,24 @@ try
     Check(rejectedShell.Execute("scry Beacon") && rejectedSpeculation.Calls == 0 &&
         rejectedOutput.ToString().Contains("could not produce") && rejectedShell.Execute("help"),
         "AUTO-SPEC-03 rejected scry does not trigger speculation");
-    var noMatchSpeculation = new RecordingSpeculation();
-    var noMatchShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }), noMatchSpeculation, colorRoll: () => 99);
+    var noMatchOracle = new TestOracle();
+    var noMatchShell = new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Sufficient = false }), colorRoll: () => 99, oraclePreview: EarlyPacket, oracle: noMatchOracle);
     noMatchShell.Execute("scry zzzxxyynonexistent");
-    new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Empty = true, Sufficient = false }), noMatchSpeculation).Execute("scry Beacon");
-    Check(noMatchSpeculation.Calls == 2 && noMatchSpeculation.Query == "Beacon" &&
-        !noMatchSpeculation.NewSearch && noMatchSpeculation.PastEvidence.Count == 0 &&
-        noMatchSpeculation.History.Last().Kind == "scry",
-        "EARLY-SPEC both early stops dispatch without fresh search after recording scry");
-    var oneCallEarlySpec = new RecordingSpeculation();
+    new Shell(new StringWriter(), null, new ScryLookup(selectionSearch, new SelectingWalkComposer { Empty = true, Sufficient = false }), oraclePreview: EarlyPacket, oracle: noMatchOracle).Execute("scry Beacon");
+    Check(noMatchOracle.Calls == 2 && noMatchOracle.Packet?.Query == "Beacon",
+        "EARLY-ORACLE both early stops send exact query");
+    var oneCallEarlyOracle = new TestOracle();
     var oneCallEarlyOutput = new StringWriter();
-    var oneCallEarlyShell = new Shell(oneCallEarlyOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), oneCallEarlySpec);
+    var oneCallEarlyShell = new Shell(oneCallEarlyOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), oraclePreview: EarlyPacket, oracle: oneCallEarlyOracle);
     oneCallEarlyShell.Execute("scry --one-call zzzxxyynonexistent");
-    Check(oneCallEarlySpec.Calls == 1 && oneCallEarlySpec.Query == "zzzxxyynonexistent" &&
+    Check(oneCallEarlyOracle.Calls == 1 && oneCallEarlyOracle.Packet?.Query == "zzzxxyynonexistent" &&
         !oneCallEarlyOutput.ToString().Contains("state=color"),
-        "EARLY-SPEC one-call no-match speculates without color");
+        "EARLY-ORACLE one-call no-match without color");
     var earlyFailureOutput = new StringWriter();
-    var earlyFailureShell = new Shell(earlyFailureOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), new FailingSpeculation());
+    var earlyFailureShell = new Shell(earlyFailureOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), oraclePreview: EarlyPacket, oracle: new TestOracle { Fail = true });
     Check(earlyFailureShell.Execute("scry zzzxxyynonexistent") &&
-        earlyFailureOutput.ToString().Contains("Speculation unavailable.") && earlyFailureShell.Execute("help"),
-        "EARLY-SPEC provider failure preserves scry and returns control");
+        earlyFailureOutput.ToString().Contains("Oracle test failure.") && earlyFailureShell.Execute("help"),
+        "EARLY-ORACLE provider failure preserves scry and returns control");
     var autoSpecSearch = new RecordingKnowledgeSearch(navVault.Sections[0]);
     var autoSpecComposer = new RecordingSpeculationComposer();
     var integratedOutput = new StringWriter();
@@ -2532,6 +2914,20 @@ if (OperatingSystem.IsWindows())
 }
 Console.WriteLine($"{checks} checks passed.");
 
+sealed class TestOracle : IOracleComposer
+{
+    public int Calls;
+    public bool Fail;
+    public OfflineOraclePacket.Packet? Packet;
+    public string Oracle(OfflineOraclePacket.Packet packet)
+    {
+        Calls++;
+        Packet = packet;
+        if (Fail) throw new ScryException("Oracle test failure.");
+        return "Synthetic oracle answer.";
+    }
+}
+
 sealed class ExistingOpenRouterKeyStore : IOpenRouterKeyStore
 {
     public bool HasKey => true;
@@ -2906,6 +3302,20 @@ sealed class RejectedTypedEvidenceLookup : IScryOutcomeLookup
     public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
         new("entry", inquiry != "rejected", null, false,
             Enumerable.Range(0, 7).Select(i => new LocalEvidence(new("title", $"heading {i}", $"{inquiry} {i}"), null)).ToArray());
+}
+
+sealed class TrailOutcomeLookup : IScryOutcomeLookup
+{
+    public string Lookup(string inquiry) => "entry";
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) => inquiry switch
+    {
+        "fail" => throw new ScryException("failure"),
+        "none" => new("no match", false, null, true, []),
+        "reject" => new("rejected", false, null, false, [new(new("Rejected", "bad", "secret"), "private-b")]),
+        "empty" => new("empty", true, false, false, []),
+        "unselected" => new("empty selection", false, null, false, [], EmptySelection: true),
+        _ => new("entry", true, true, false, [new(new("Article", inquiry, "secret"), "private-a")])
+    };
 }
 
 sealed class CountingSqliteGraph(SqliteKnowledgeSearch inner) : IKnowledgeSearch, IEdgeWalkGraph
