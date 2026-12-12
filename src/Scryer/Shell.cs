@@ -45,8 +45,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     Func<string, string, bool, string>? providerConnection = null, Action<string>? researchTrace = null,
     IApocrypha? apocrypha = null, Func<int>? colorRoll = null)
 {
-    private readonly List<SessionExchange> history = [];
-    private readonly List<IReadOnlyList<LocalEvidence>> validatedEvidence = [];
+    private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
     private string[] relatedTopics = [];
 
@@ -190,8 +189,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 {
                     if (lookup is ISessionScryLookup sessionLookup)
                     {
-                        var recent = history.TakeLast(8).ToArray();
-                        var past = validatedEvidence.SelectMany(items => items).Select(item => item.Evidence).ToArray();
+                        var recent = context.RecentExchanges();
+                        var past = context.PastEvidence();
                         var outcome = sessionLookup.LookupOutcome(argument, scryOptions, recent, past, LookupTrace, researchTrace);
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
@@ -257,11 +256,10 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine(e.Message);
                     break;
                 }
-                history.Add(new("scry", argument, result));
+                context.RecordExchange("scry", argument, result);
                 if (accepted)
                 {
-                    validatedEvidence.Add(usedLocalEvidence.Count > 0 ? usedLocalEvidence : usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray());
-                    if (validatedEvidence.Count > 8) validatedEvidence.RemoveAt(0);
+                    context.RecordEvidence(usedLocalEvidence.Count > 0 ? usedLocalEvidence : usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray());
                 }
                 if (!scryHeading) output.WriteLine($"[SCRY] {Quote(argument)}");
                 output.WriteLine();
@@ -312,7 +310,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine("--new-search requires a speculation question.");
                     break;
                 }
-                if (history.Count == 0 && question.Length == 0)
+                if (!context.HasExchanges && question.Length == 0)
                 {
                     output.WriteLine("No active inquiry. Scry a subject or provide a question first.");
                     break;
@@ -324,13 +322,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 try
                 {
-                    var recent = history.TakeLast(8).ToArray();
-                    var past = validatedEvidence.SelectMany(items => items).Select(item => item.Evidence).ToArray();
+                    var recent = context.RecentExchanges();
+                    var past = context.PastEvidence();
                     if (request.Name == "apocrypha")
                     {
                         past = selectedApocrypha ?? SelectApocryphaEvidence();
                     }
-                    var query = question.Length == 0 ? history[^1].Query : question;
+                    var query = question.Length == 0 ? context.LatestQuery : question;
                     var hypothesis = request.Name == "speculate"
                         ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
                         : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
@@ -338,7 +336,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine();
                     output.WriteLine(presented);
                     output.WriteLine();
-                    history.Add(new(request.Name, query, presented));
+                    context.RecordExchange(request.Name, query, presented);
                     if (request.Name == "speculate")
                     {
                         if (!preserveSpeculationChance) color.SpeculationSucceeded();
@@ -386,6 +384,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
 
     private CompositionEvidence[] SelectApocryphaEvidence()
     {
+        var validatedEvidence = context.SelectedEvidence;
         if (validatedEvidence.Count == 0 || validatedEvidence[^1].Count == 0)
             throw new ScryException("Apocrypha requires evidence from the most recent scry.");
         var latest = validatedEvidence[^1];

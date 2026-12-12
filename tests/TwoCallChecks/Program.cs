@@ -1,6 +1,38 @@
 using Scryer;
 using System.Text.Json;
 
+// CTX-01: independently window prompts/responses and accepted local evidence.
+var sessionContext = new SessionContext();
+var exchanges = Enumerable.Range(0, 11).Select(i => new SessionExchange(
+    new[] { "scry", "speculate", "apocrypha" }[i % 3], $"query-{i}", $"response-{i}")).ToArray();
+var batches = Enumerable.Range(0, 10).Select(i => i == 7
+    ? Array.Empty<LocalEvidence>()
+    : new[] { new LocalEvidence(new CompositionEvidence($"title-{i}", "heading", $"text-{i}"),
+        i == 8 ? null : $"path-{i}.md") }).ToArray();
+foreach (var batch in batches) sessionContext.RecordEvidence(batch);
+foreach (var exchange in exchanges) sessionContext.RecordExchange(exchange.Kind, exchange.Query, exchange.Response);
+var expectedExchanges = exchanges.TakeLast(8).ToArray();
+var expectedBatches = batches.TakeLast(8).ToArray();
+Check(sessionContext.InvestigationPrompts.SequenceEqual(expectedExchanges.Select(e => (e.Kind, e.Query))) &&
+    sessionContext.ToldResponses.SequenceEqual(expectedExchanges.Select(e => e.Response)) &&
+    sessionContext.RecentExchanges().SequenceEqual(expectedExchanges) &&
+    sessionContext.LatestQuery == "query-10" && sessionContext.HasExchanges,
+    "CTX-01 mixed prompts and told responses retain pairing and order");
+Check(sessionContext.SelectedEvidence.Count == 8 &&
+    sessionContext.SelectedEvidence.Zip(expectedBatches).All(pair => pair.First.SequenceEqual(pair.Second)) &&
+    sessionContext.SelectedEvidence[5].Count == 0 &&
+    sessionContext.SelectedEvidence[6][0].Path is null &&
+    sessionContext.SelectedEvidence[7][0].Path == "path-9.md" &&
+    sessionContext.PastEvidence().SequenceEqual(expectedBatches.SelectMany(batch => batch).Select(item => item.Evidence)),
+    "CTX-01 evidence batches retain independent window and local provenance");
+// FLAT-01: absent history differs from an empty window; an empty scry response is retained.
+var absentHistory = TwoCall.Input(TwoCall.Project("q", [], null));
+var emptyHistory = TwoCall.Input(TwoCall.Project("q", [], []));
+var emptyResponse = TwoCall.Input(TwoCall.Project("q", [], [new("scry", "q", ""), new("speculate", "q2", "private")]));
+Check(!absentHistory.Contains("recent_queries") && emptyHistory.Contains("\"recent_queries\":[]") &&
+    emptyResponse.Contains("\"response\":\"\"") && !emptyResponse.Contains("private"),
+    "CTX-01 selector preserves absent empty and withheld context");
+
 // PREVIEW-01: contextual snippets are bounded, deterministic, and visibly omit source.
 var snippetText = "Opening unrelated. " + new string('x', 240) + ". The moon-lantern glows. " + new string('z', 240) + ".";
 var snippet = SnippetPreview.Excerpt(snippetText, "moon-lantern");

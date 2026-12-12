@@ -61,6 +61,11 @@ being reviewed:
    Further boot/intro framing is a product idea. Live provider evaluation
    requires explicit consent.
 
+   A behavior-preserving internal context owner now labels investigation prompts,
+   told responses and selected evidence separately; existing task-specific
+   projections and provider payloads remain the comparison baseline. Offline
+   checks do not replace the mixed-session review.
+
 The evaluation work below remains important but follows these priorities.
 
 **Evaluate two-stage scry.** Default scry now selects and composes separately,

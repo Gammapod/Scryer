@@ -148,6 +148,21 @@ offline scripted or mocked checks, not live narrative quality or grounding.
 
 ## Inquiry workflow and evidence
 
+### CTX-01 — Distinct session context views
+The session context owner exposes labeled views of recent investigation prompts,
+told responses and locally selected validated-scry evidence. Exchange projections
+retain their original ordering and kinds; the evidence window remains independent
+and retains local provenance until task-specific projection. These internal views
+do not themselves grant evidence status to responses or change provider payloads,
+budgets, deduplication or failure handling.
+
+**Tests:** `TwoCallChecks` checks `CTX-01 mixed prompts and told responses retain
+pairing and order`, `CTX-01 evidence batches retain independent window and local
+provenance`, and `CTX-01 selector preserves absent empty and withheld context`.
+The latter characterizes selector serialization; CMD-04, APO-01, SW-03 and FLAT-01 trace
+the existing mixed-session, provenance, budget and provider-boundary checks.
+These checks do not establish semantic grounding.
+
 ### SW-02 — Search-entry failure returns before the workflow
 A search adapter's entry-validation failure prevents search and composition.
 Vault metadata warnings do not currently block package creation.

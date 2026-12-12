@@ -12,6 +12,9 @@
     <EmbeddedResource Include="$(BundledKnowledgePath)" LogicalName="Scryer.BundledKnowledge.sqlite" Condition="'$(BundledKnowledgePath)' != ''" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="TwoCallChecks" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Markdig" Version="1.6.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
     <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
