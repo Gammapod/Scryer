@@ -5,6 +5,13 @@ the resulting SQLite package and prompts in a self-contained executable. The
 package contains complete notes, including frontmatter and author-facing content.
 Anyone receiving the executable can extract it; it is not encrypted.
 
+Self-contained builds also include a .NET runtime. For
+[CVE-2026-128145](https://github.com/advisories/GHSA-jhxf-6qff-p2jg),
+use a build environment with a patched .NET 10 runtime pack (10.0.16 or later),
+verify the runtime bundled in the published build, and rebuild and redistribute
+existing executables. Updating a machine-wide runtime alone does not patch an
+already published executable.
+
 Requires the SDK version in `global.json` and PowerShell (PowerShell 7 on macOS).
 From the repository root:
 

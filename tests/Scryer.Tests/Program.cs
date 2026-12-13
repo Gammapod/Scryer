@@ -13,7 +13,7 @@ void Check(bool condition, string name)
 var versionCli = CliProcess.Run("--version");
 var assemblyVersion = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().First().InformationalVersion;
-Check(assemblyVersion.Split('+')[0] == "0.4.0" && versionCli.ExitCode == 0 &&
+Check(assemblyVersion.Split('+')[0] == "0.5.0" && versionCli.ExitCode == 0 &&
     versionCli.Output.Trim() == $"Scryer {assemblyVersion}" &&
     !versionCli.Output.Contains("Compiled") && !versionCli.Output.Contains("Awaiting query"),
     "VERSION standalone command reports full application informational version");
@@ -1276,6 +1276,50 @@ try
         "NAV-06 package navigation rejects malformed schema before empty search");
 }
 finally { Directory.Delete(navPackageDir, true); }
+
+var linkSemanticDir = Path.Combine(Path.GetTempPath(), $"scryer-link-semantic-{Guid.NewGuid():N}");
+Directory.CreateDirectory(linkSemanticDir);
+try
+{
+    File.WriteAllText(Path.Combine(linkSemanticDir, "a.md"), "---\nid: a\n---\n# A\nQuasar [[b]] [[b#B]] [[c]] [[a]] [[missing]] [[noid]] [[dup1]] [[collision]]");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "b.md"), "---\nid: b\n---\n# B\n[[a]]");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "c.md"), "---\nid: c\n---\n# C\n[[a]]");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "noid.md"), "# No ID\n[[b]]");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "dup1.md"), "---\nid: duplicate\n---\n[[b]]");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "dup2.md"), "---\nid: DUPLICATE\n---\ntext");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "collision.md"), "---\nid: path:other.md\n---\ntext");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "other.md"), "text");
+    File.WriteAllText(Path.Combine(linkSemanticDir, "edges.relationships.yaml"),
+        "version: 1\nrelationships:\n  - subject: c\n    predicate: near\n    object: a\n    sources: []");
+    var corpus = VaultCompiler.Compile(linkSemanticDir);
+    var edges = corpus.Relationships!;
+    Check(edges.Count == 2 && edges.Count(e => e.Predicate == "linked_to") == 1 &&
+        edges.Any(e => e.SubjectId == "a" && e.ObjectId == "b" && e.Predicate == "linked_to" &&
+            e.File is null && e.Index is null && e.Sources.Count == 0) &&
+        edges.Any(e => e.SubjectId == "c" && e.ObjectId == "a" && e.Predicate == "near"),
+        "WIKI-SEM generic pairs deduplicate and reverse sidecar suppresses without guessing identities");
+    var package = Path.Combine(linkSemanticDir, "package.sqlite");
+    SqliteKnowledgePackage.Create(package, corpus);
+    var hits = SqliteKnowledgePackage.InspectRelationships(package, "Quasar");
+    Check(hits.SelectMany(h => h.Relationships).Any(e => e.Predicate == "linked_to" && e.Sidecar is null && e.Entry is null),
+        "WIKI-SEM package inspection preserves inferred provenance");
+    var inspection = CliProcess.Run("--inspect-relationships", package, "Quasar");
+    var navigation = SqliteKnowledgePackage.NavigateScripted(package, "Quasar");
+    Check(inspection.ExitCode == 0 && inspection.Output.Contains("provenance: compiled wiki link") &&
+        navigation.Result is not null && navigation.Result.Trace.Any(t => t.Contains("linked_to")),
+        "WIKI-SEM inspection and package navigation handle derived provenance");
+    var packet = OfflineOraclePacket.FromPackage(package, "q", ["a.md"]);
+    Check(packet.Relationships.Any(e => e.Subject == "a" && e.Predicate == "linked_to" && e.Object == "b") &&
+        packet.Relationships.All(e => !e.Subject.Contains("duplicate", StringComparison.OrdinalIgnoreCase) &&
+            !e.Object.Contains("duplicate", StringComparison.OrdinalIgnoreCase) &&
+            !e.Subject.StartsWith("path:") && !e.Object.StartsWith("path:")),
+        "WIKI-SEM oracle receives only uniquely identified generic endpoints");
+    var trail = OracleTrailPreview.FromPackage(package,
+        [OracleTrailPreview.Capture("q", "validated", true, [new(new("A", "A", "text"), "a.md")])], false);
+    Check(trail.Edges.Any(e => e.Subject == "a" && e.Predicate == "linked_to" && e.Object == "b"),
+        "WIKI-SEM trail exposes derived association");
+}
+finally { Directory.Delete(linkSemanticDir, true); }
 
 var relationshipDir = Path.Combine(Path.GetTempPath(), $"scryer-rel-{Guid.NewGuid():N}");
 Directory.CreateDirectory(Path.Combine(relationshipDir, "nested"));

@@ -12,9 +12,55 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `821a734` — made a new Oracle command, and used it to replace speculation on an early-stop trigger.
+**Latest commit:** `8ed6150` — prompt change.
 
 ## Now
+
+**Security follow-up:** `Microsoft.Bcl.Cryptography` is directly pinned to
+10.0.16 for CVE-2026-128145; the application package audit reports no vulnerable
+packages with the current sources. The local .NET 10 runtime observed during
+review was 10.0.11, within the advisory's affected range. Update and verify the
+runtime independently, and verify patched runtime packs in rebuilt self-contained
+feedback executables before distribution. Offline tests do not establish
+exploitability or patch deployed builds.
+
+**New authoring-aware directions for product review.** These are proposed
+features, not implemented behavior or an approved metadata schema. Their relative
+priority and interaction with the existing work below remain to be decided.
+Any vault metadata or article changes require separate author coordination and
+user authorization.
+
+1. **Secret articles:** explore a `secret` label for information known to few
+   in-universe or otherwise protected. The initial proposal permits selection
+   only when the secret article is the top search result, permits oracle graph
+   visibility from an adjacent explored node, and permits answers when the user
+   searches directly for its contents. Define what constitutes a direct search,
+   how section-level ranking maps to an article, and how the selection rule
+   applies to one-call scry, prior session evidence, oracle previews, menus and
+   creative modes. A top rank alone does not establish user intent or provide
+   access control; graph labels and excerpts can themselves disclose information.
+2. **Truth and familiarity:** explore separate authored scores for how true and
+   how widely known information is. The initial proposal boosts well-known
+   information in search and favors true information in factual synthesis.
+   Decide scale, defaults, granularity, conflict handling and how such metadata
+   may be disclosed or supplied to a provider. These are authored editorial
+   inputs, not facts that search scores or the application can independently
+   establish. Evaluate retrieval and synthesis separately.
+3. **AetherNet files:** explore a separate deterministic protocol for exact
+   retrieval and display of authored in-universe messages, broadcasts and other
+   files, using exact filenames, passwords or similar discovery mechanisms.
+   Define commands, file format, matching, credential handling, failure behavior
+   and whether or how retrieved text enters later scry context. Exact display
+   is intentionally distinct from mediated encyclopedia answers; local
+   packaging and passwords do not guarantee secrecy against a local user.
+
+The portability premise also needs validation: an experiment now derives generic
+semantic associations from resolved wiki links with unique authored endpoint IDs,
+while preserving the separate authored-link graph and sidecar provenance. Ordinary
+scry does not walk either graph, but oracle, menus and apocrypha can use these
+associations. Review synthetic results, identity exclusions, disclosure and
+graph-size limits before promising arbitrary-vault compatibility. Link parsing is
+not a complete Obsidian implementation.
 
 Review the static greeting as separately labeled interface context for selector,
 factual synthesis and oracle. Search still uses the literal inquiry; evaluate
@@ -49,7 +95,7 @@ ranking, duplicate titles and disclosure after scry and explicit or automatic or
 oracle uses a local search of its effective query and report anchors. Offline
 tests do not establish relevance or disclosure safety.
 
-Application version `0.4.0` is declared in the project; `--version` reports the
+Application version `0.5.0` is declared in the project; `--version` reports the
 informational version. Decide prerelease labels and release/tag policy before
 distribution; clean-tree verification, tag agreement and published-build version
 checks are not implemented. A source revision does not identify the bundled vault.
@@ -210,8 +256,9 @@ states are not a claim of implemented transitions.
   does not explicitly separate prior hypotheses from fact or prohibit invented
   premises and unsupported attribution; it also lacks explicit insufficient-context
   and custom-opening instructions. Evaluate and resolve these gaps with the user.
-  Automatic speculation follows no-match or empty selection immediately, and may
-  follow insufficient-evidence scrys after color unlocks; evaluate frequency and quality. Explore
+  No-match or empty selection immediately invokes oracle instead of speculation;
+  automatic speculation may follow insufficient-evidence scrys after color
+  unlocks. Evaluate frequency and quality. Explore
   random opening phrases later. Strengthen provenance-aware history and tests
   preventing hypotheses from becoming canon.
 - **Inquiry and navigation:** subject/aspect resolution, false premises,
@@ -219,8 +266,8 @@ states are not a claim of implemented transitions.
   model-requested operations such as following authored links; runtime
   validation and state remain application-owned.
 - **Typed relationships and edge walk:** retain for separate offline research experiments.
-  The v5 package compiles distributed relationship sidecars separately from
-  wiki links; offline reports and scripted navigation can inspect them. The
+  The v5 package compiles distributed relationship sidecars and experimental
+  wiki-link-derived associations; offline reports and scripted navigation can inspect them. The
   former standard `scry` permitted two model-requested hops. One user-reported ChatGPT session exercised
   that retired workflow; mocks and that session do not establish broad provider
   compatibility, retrieval quality, grounding or disclosure safety. Review

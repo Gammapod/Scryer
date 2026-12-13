@@ -6,11 +6,35 @@ namespace Scryer;
 
 public sealed record RelationshipSource(string ArticleId, string ArticlePath, string? Heading);
 public sealed record SemanticRelationship(string SubjectId, string SubjectPath, string Predicate,
-    string ObjectId, string ObjectPath, string? Time, string File, int Index, IReadOnlyList<RelationshipSource> Sources);
+    string ObjectId, string ObjectPath, string? Time, string? File, int? Index, IReadOnlyList<RelationshipSource> Sources);
 
 // Experimental sidecars are data only: no tags are instantiated and invalid entries never become edges.
 public static class RelationshipCompiler
 {
+    public static IReadOnlyList<SemanticRelationship> IncludeWikiLinks(
+        IReadOnlyList<SemanticRelationship> authored, IReadOnlyList<ResolvedLink> links,
+        IReadOnlyList<VaultDocument> documents, IReadOnlyList<KnowledgeSection> sections)
+    {
+        var result = authored.ToList();
+        var byPath = documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
+        var uniqueIds = documents.GroupBy(d => d.RecordId, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() == 1 && !g.First().ProvisionalId)
+            .Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static (string, string) Pair(string a, string b) =>
+            StringComparer.Ordinal.Compare(a, b) < 0 ? (a, b) : (b, a);
+        var pairs = authored.Select(e => Pair(e.SubjectPath, e.ObjectPath)).ToHashSet();
+        foreach (var link in links)
+        {
+            var source = byPath[sections[link.SourceSectionIndex].Path];
+            var target = byPath[link.TargetPath];
+            if (source.Path == target.Path || !uniqueIds.Contains(source.RecordId) ||
+                !uniqueIds.Contains(target.RecordId) || !pairs.Add(Pair(source.Path, target.Path))) continue;
+            result.Add(new(source.RecordId, source.Path, "linked_to", target.RecordId, target.Path,
+                null, null, null, []));
+        }
+        return result;
+    }
+
     public static IReadOnlyList<SemanticRelationship> Compile(string root, IEnumerable<string> files,
         IReadOnlyList<VaultDocument> documents, IReadOnlyList<KnowledgeSection> sections, List<string> warnings)
     {

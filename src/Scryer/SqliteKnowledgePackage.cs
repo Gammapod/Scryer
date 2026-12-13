@@ -8,7 +8,7 @@ public sealed record TopicEdge(string SourcePath, string SourceHeading, string A
 public sealed record TopicGraph(IReadOnlyList<string> Topics, IReadOnlyList<TopicEdge> Edges);
 public sealed record InquiryArticle(string Path, string Heading, double Score, int Incoming, int Outgoing, string? Salience, bool InvalidSalience);
 public sealed record InspectionSource(string Id, string Path, string? Heading);
-public sealed record InspectionRelationship(string SubjectId, string SubjectPath, string Predicate, string ObjectId, string ObjectPath, string? Time, string Sidecar, int Entry, IReadOnlyList<InspectionSource> Sources);
+public sealed record InspectionRelationship(string SubjectId, string SubjectPath, string Predicate, string ObjectId, string ObjectPath, string? Time, string? Sidecar, int? Entry, IReadOnlyList<InspectionSource> Sources);
 public sealed record RelationshipSearchResult(string RecordId, string Heading, string Path, double Rank, IReadOnlyList<InspectionRelationship> Relationships);
 
 // Experimental development package. It is not an access-control boundary.
@@ -68,7 +68,7 @@ public static class SqliteKnowledgePackage
                             sourceReader.IsDBNull(2) ? null : sourceReader.GetString(2)));
                     edges.Add(new(reader.GetString(1), reader.GetString(2), reader.GetString(3),
                         reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6),
-                        reader.GetString(7), reader.GetInt32(8), sources));
+                        reader.IsDBNull(7) ? null : reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetInt32(8), sources));
                 }
                 return edges;
             }
@@ -127,7 +127,7 @@ public static class SqliteKnowledgePackage
                             relationshipSources.Add(new(sourceReader.GetString(0), sourceReader.GetString(1), sourceReader.IsDBNull(2) ? null : sourceReader.GetString(2)));
                     relationships.Add(new(reader.GetString(1), reader.GetString(2), reader.GetString(3),
                         reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6),
-                        reader.GetString(7), reader.GetInt32(8), relationshipSources));
+                        reader.IsDBNull(7) ? null : reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetInt32(8), relationshipSources));
                 }
                 results.Add(new(hit.RecordId, hit.Heading, hit.Path, hit.Rank, relationships));
             }
@@ -172,7 +172,7 @@ public static class SqliteKnowledgePackage
                     id INTEGER PRIMARY KEY, subject_id TEXT NOT NULL, subject_path TEXT NOT NULL REFERENCES documents(source_path),
                     predicate TEXT NOT NULL,
                     object_id TEXT NOT NULL, object_path TEXT NOT NULL REFERENCES documents(source_path),
-                    time TEXT, sidecar_path TEXT NOT NULL, entry_index INTEGER NOT NULL
+                    time TEXT, sidecar_path TEXT, entry_index INTEGER
                 );
                 CREATE TABLE semantic_relationship_sources (
                     relationship_id INTEGER NOT NULL REFERENCES semantic_relationships(id),
@@ -241,8 +241,8 @@ public static class SqliteKnowledgePackage
                 insert.Parameters.AddWithValue("$object", edge.ObjectId);
                 insert.Parameters.AddWithValue("$objectPath", edge.ObjectPath);
                 insert.Parameters.AddWithValue("$time", (object?)edge.Time ?? DBNull.Value);
-                insert.Parameters.AddWithValue("$file", edge.File);
-                insert.Parameters.AddWithValue("$entry", edge.Index);
+                insert.Parameters.AddWithValue("$file", (object?)edge.File ?? DBNull.Value);
+                insert.Parameters.AddWithValue("$entry", (object?)edge.Index ?? DBNull.Value);
                 insert.ExecuteNonQuery();
                 for (var i = 0; i < edge.Sources.Count; i++)
                 {

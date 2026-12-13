@@ -4,11 +4,15 @@ An exploratory console shell for searching a Markdown vault and composing
 experimental responses. Scryer compiles the vault into a temporary SQLite
 package at startup.
 
-See the [provider setup guide](docs/provider-setup.md) for OpenRouter, ChatGPT
-and Ollama configuration, and the [command and workflow manual](docs/manual.md)
-for commands, options and current behavior. See also
-[contents and search](docs/contents.md), the [invariants and test trace](docs/invariants.md),
-the [backlog](docs/backlog.md), and the [feedback build guide](docs/feedback-build.md).
+## Documentation
+
+- [Manual](docs/manual.md): implemented commands, workflows and limitations.
+- [Provider setup](docs/provider-setup.md): configuration, sign-in and provider limitations.
+- [Contents and search](docs/contents.md): vault compilation and search overview.
+- [Feedback builds](docs/feedback-build.md): packaging, smoke tests and distribution limitations.
+- [Invariants and test trace](docs/invariants.md): behavior boundaries and their offline test coverage.
+- [Backlog](docs/backlog.md): current priorities, dependencies and deferred ideas.
+- [Draft specifications](docs/design_spec/01-product-architecture.md): original product intent and proposals, not a description of current behavior. The manual and backlog record subsequent changes in direction.
 
 ## Quick start
 

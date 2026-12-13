@@ -109,7 +109,8 @@ public static class VaultCompiler
             }
         }
         var links = LinkResolver.Resolve(documents, sections, warnings);
-        var relationships = RelationshipCompiler.Compile(root, files, documents, sections, warnings);
+        var authored = RelationshipCompiler.Compile(root, files, documents, sections, warnings);
+        var relationships = RelationshipCompiler.IncludeWikiLinks(authored, links, documents, sections);
         return new(documents, sections, warnings, links, relationships);
     }
 

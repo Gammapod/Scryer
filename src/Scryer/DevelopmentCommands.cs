@@ -170,7 +170,9 @@ public static class DevelopmentCommands
                                 edge.SubjectPath == hit.Path ? "OUTGOING" : "INCOMING";
                             output.WriteLine($"  {direction}: {edge.SubjectId} ({edge.SubjectPath}) --{edge.Predicate}--> {edge.ObjectId} ({edge.ObjectPath})");
                             if (edge.Time is not null) output.WriteLine($"    time: {System.Text.Json.JsonSerializer.Serialize(edge.Time)}");
-                            output.WriteLine($"    sidecar: {edge.Sidecar} | entry: {edge.Entry}");
+                            output.WriteLine(edge.Sidecar is null
+                                ? "    provenance: compiled wiki link"
+                                : $"    sidecar: {edge.Sidecar} | entry: {edge.Entry}");
                             if (edge.Sources.Count == 0) output.WriteLine("    sources: (none)");
                             foreach (var source in edge.Sources)
                                 output.WriteLine($"    source: {source.Id} ({source.Path})" + (source.Heading is null ? "" : $" | heading: {source.Heading}"));

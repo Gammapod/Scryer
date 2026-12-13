@@ -723,8 +723,16 @@ and source IDs uniquely against authored IDs. Predicates are lowercase
 snake_case type strings, not article IDs; their vocabulary is not checked.
 Optional source headings require
 an exact unique heading. Invalid files and entries warn and add no invalid edge.
-The v5 package retains ordered sources, time and sidecar provenance separately
-from wiki links; search ranking, inquiry link counts and scry evidence selection do not consume these edges.
+The v5 package retains ordered sources, time and sidecar provenance. Compilation
+also derives a `linked_to` relationship from the first resolved wiki link for
+each unordered pair of distinct document paths unless a valid sidecar relationship
+connects that pair in either direction. Both documents must have non-provisional
+IDs unique case-insensitively across all documents, including provisional IDs.
+The derived edge retains the first link's direction, has null sidecar and entry
+and no sources or time; the original directed links remain in `topic_links`.
+Unresolved links and unresolved headings do not contribute. This is an association,
+not an authored semantic assertion; Oracle projects the predicate and endpoints,
+not the local provenance fields. Search ranking, inquiry link counts and scry evidence selection do not consume these edges.
 Offline relationship inspection attaches incoming and outgoing edges to each
 existing ranked section hit, including time, ordered sources and sidecar
 provenance, without section bodies or provider calls. It requires v5 even for
@@ -734,6 +742,11 @@ semantic correctness, access eligibility or provenance truth.
 
 **Tests:** `relationships resolve IDs and sources and warn on invalid files and
 edges`; `relationships persist separately from authored graph and search`;
+`WIKI-SEM generic pairs deduplicate and reverse sidecar suppresses without guessing identities`;
+`WIKI-SEM package inspection preserves inferred provenance`;
+`WIKI-SEM oracle receives only uniquely identified generic endpoints`;
+`WIKI-SEM inspection and package navigation handle derived provenance`;
+`WIKI-SEM trail exposes derived association`;
 `relationship inspection reports search hits directions qualifiers and sources offline`;
 `relationship inspection reports no matches`; `relationship inspection rejects older packages even without search terms`;
 `relationship inspection rejects missing package`.
@@ -1065,7 +1078,7 @@ do not display AUGURY. A SCRY heading may introduce a no-match response.
 Provider-status variants have **no dedicated direct test**.
 
 ### VERSION-01 — Application version identification
-The project declares application version `0.4.0`; the standalone `--version`
+The project declares application version `0.5.0`; the standalone `--version`
 command prints the full assembly informational version and exits before vault
 compilation or shell startup, rejecting extra arguments. The banner uses the
 same metadata without its `+` suffix. The SDK may include source revision

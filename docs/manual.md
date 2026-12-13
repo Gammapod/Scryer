@@ -52,7 +52,7 @@ Selected vault excerpts or full article bodies are sent to the composition
 provider. Full-vault compilation is not an access-control mechanism.
 
 The application version is declared in `src/Scryer/Scryer.csproj`, currently
-`0.4.0`. The interactive banner shows the assembly informational version
+`0.5.0`. The interactive banner shows the assembly informational version
 without build metadata; `--version` prints it in full without starting the shell
 or compiling a vault. The SDK may append a source revision, but this does not
 indicate whether the working tree was clean or identify bundled vault content.
@@ -467,7 +467,7 @@ simulate a model. The trace shows starting section metadata, budgets, each
 offer's handle and relationship fields, scripted requests, successful reads by
 safe authored ID, and the stop reason. It reads full endpoint bodies but does not
 print them, generate an answer, or call a provider. It requires a v5 package,
-does not follow wiki links or automatically read relationship sources, and
+does not directly follow wiki links or automatically read relationship sources, and
 does not change interactive scry or show real provider decisions. Paths, titles,
 headings, predicates and time can expose setting information; this trace is not
 an access-control boundary.
@@ -559,8 +559,8 @@ the first offered edge in compiled relationship ID order. With no offer it
 finishes; selecting an already visited endpoint stops on a cycle. This is a
 deterministic script, not a relevance judgment or intelligent selection.
 The trace shows the starting rank, budgets, reads, offers, requests and stops;
-selected edge metadata includes its direction-preserving subject/object, sidecar,
-entry and ordered sources. Sources are metadata, not automatically read as
+    selected edge metadata includes its direction-preserving subject/object, sidecar
+    and entry where present, and ordered sources. Sources are metadata, not automatically read as
 evidence. Article bodies and frontmatter are not printed. No matches produce
 no navigation; missing, incompatible or malformed packages fail without starting
 the shell. It reads only the package, makes no provider calls and does not
@@ -575,7 +575,8 @@ requires a model connection.
 
 `--inspect-relationships` shows the existing ranked section search results (up
 to 50), with each result's incoming and outgoing compiled semantic relationships.
-Each edge shows subject, predicate, object, optional time, sidecar and entry,
+Each edge shows subject, predicate, object, optional time, sidecar and entry for
+authored relationships, or identifies compiled wiki-link provenance,
 and ordered sources with optional headings. Self-edges are labeled both incoming
 and outgoing; multiple matching sections of an article repeat its edges. Results
 without edges and queries without matches are identified explicitly. It requires
@@ -595,7 +596,10 @@ distribution or use with a provider. To use a package interactively:
 dotnet run --project src/Scryer -- --knowledge scryer-vault.sqlite
 ```
 
-Embedding the database inside a single executable is not implemented.
+The feedback-build prototype embeds the database in a self-contained executable
+and extracts it to a temporary file at runtime. This is not an access-control
+mechanism or a finished distribution solution; see the
+[feedback build guide](feedback-build.md).
 
 `--inspect-inquiry` reports the best matching section per article from the
 existing search's up to 50 section hits, with its score, authored scalar
@@ -643,7 +647,26 @@ case and punctuation preserved. Invalid entries are omitted with warnings;
 invalid files, unknown keys, aliases and excessive nesting are rejected.
 The v5 package stores these edges and their ordered sources separately in
 `semantic_relationships` and `semantic_relationship_sources`, with sidecar
-path and entry index for provenance. Duplicates remain distinct. Inspect these
+path and entry index for provenance. Authored duplicates remain distinct.
+
+As an experiment, compilation also converts resolved wiki links into generic
+`linked_to` relationships. At most one is added per unordered pair of different
+documents, directed as the first resolved link; any valid sidecar relationship
+between the pair, in either direction, suppresses it. Both endpoints must have
+authored IDs unique case-insensitively across all documents, including provisional
+path identities; otherwise the generic relationship is omitted. Unresolved links
+or headings cannot contribute. Derived relationships have null sidecar and entry,
+no time or sources, and indicate association rather than an authored claim.
+The original directed links remain available separately, including duplicates and
+self-links. Rebuild a package to obtain derived relationships; existing v5 packages
+remain readable but do not acquire them automatically. Oracle, related-topic menus,
+apocrypha and offline relationship navigation can consume the resulting graph, so
+its behavior and disclosures may change. Oracle projects the `linked_to` predicate
+and endpoints but not the local sidecar/null provenance fields to its provider;
+the predicate alone is not proof of an authored relationship. The existing parser's limitations apply;
+this is not an access filter or a guarantee of relevance.
+
+Inspect these
 tables with SQLite; `--inspect-links` and inquiry link counts still show only
 authored wiki links. Search ranking and scry evidence selection do not use semantic
 relationships; the related-topic menu and apocrypha filtering do.
