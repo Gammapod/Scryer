@@ -12,9 +12,16 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `567c25a` — automatic speculation when no relevant search results.
+**Latest commit:** `821a734` — made a new Oracle command, and used it to replace speculation on an early-stop trigger.
 
 ## Now
+
+Review the static greeting as separately labeled interface context for selector,
+factual synthesis and oracle. Search still uses the literal inquiry; evaluate
+first-turn references and grounding separately with consent.
+
+The default scry selector instructions now live in `src/Scryer/prompts/scry-selection.md`,
+with wording preserved; evaluate selection quality separately as below.
 
 Review the experimental `preview-oracle` structured scry provenance
 and one-hop supporting neighborhood report. Synthetic checks cover recording-time association,
@@ -52,7 +59,9 @@ an interactive transcript; neither value establishes narrative quality. The
 apocrypha roll threshold is now more than four items; review its frequency.
 
 Review the revised early-stop experiment: no search candidates or an empty selector
-result immediately invokes oracle without entering color or changing either chance.
+result immediately invokes oracle without entering color or rolling. After unlock,
+each invocation raises speculation chance by five percentage points, capped at 100%;
+apocrypha chance is unchanged.
 It sends graph metadata and excerpts and can incur provider costs. Evaluate output,
 disclosure and cost separately with consent.
 
@@ -133,7 +142,8 @@ states are not a claim of implemented transitions.
 - After four validated scrys (sufficient or insufficient), subsequent scrys enter a
   color step. Insufficient scrys may trigger ordinary speculation through a rising
   random chance; successful color or explicit speculation resets it. No-match and
-  empty selection instead immediately invoke oracle without changing either chance. The model's
+  empty selection instead immediately invoke oracle without rolling; after unlock
+  they increase speculation chance by five percentage points, capped at 100%. The model's
   judgment is shown in opt-in diagnostics, not verified grounding. Evaluate this
   transition and speculation quality separately with consent.
 - `apocrypha` is an explicit sibling of speculation using the user-provided

@@ -1,6 +1,18 @@
 using Scryer;
 using System.Text.Json;
 
+// FLAT-01: the editable selector resource supplies the provider instruction.
+Check(TwoCall.Instructions == PromptFiles.Read("scry-selection.md").TrimEnd('\r', '\n'),
+    "FLAT-01 selector instructions use prompt resource");
+using (var greetingInput = JsonDocument.Parse(TwoCall.Input(new("What does that mean?", []))))
+{
+    var greeting = greetingInput.RootElement.GetProperty("interface_context");
+    Check(greeting.GetProperty("text").GetString() == InterfaceContext.Greeting &&
+        greeting.GetProperty("description").GetString() == InterfaceContext.Description &&
+        !greetingInput.RootElement.TryGetProperty("evidence", out _),
+        "GREETING selector labels static greeting separately from evidence");
+}
+
 // CTX-01: independently window prompts/responses and accepted local evidence.
 var sessionContext = new SessionContext();
 var exchanges = Enumerable.Range(0, 11).Select(i => new SessionExchange(

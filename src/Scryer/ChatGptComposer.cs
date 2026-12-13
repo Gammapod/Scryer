@@ -41,7 +41,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         if (string.IsNullOrWhiteSpace(accessToken)) throw new ScryException("ChatGPT plan access is unavailable. Sign in before composing.");
         try
         {
-            var input = JsonSerializer.Serialize(new { inquiry, history, evidence = evidence.Select(SingleScryProtocol.Project) });
+            var input = JsonSerializer.Serialize(new { inquiry, interface_context = InterfaceContext.GreetingContext, history, evidence = evidence.Select(SingleScryProtocol.Project) });
             var body = new { model, instructions = SingleScryProtocol.Instructions(evidence),
                 input = new[] { new { role = "user", content = input } }, store = false, stream = true,
                 text = new { format = new { type = "json_schema", name = "single_scry", strict = true, schema = SingleScryProtocol.Schema } } };
@@ -172,7 +172,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             var instructions = PromptFiles.Instructions(task);
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, evidence, history, startLabel),
+            request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, evidence, history, startLabel, task == "oracle"),
                 Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);

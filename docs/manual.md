@@ -203,6 +203,14 @@ instructions, not by a model-enforced security boundary.
 
 ## Current scry workflow
 
+The static startup greeting is sent as labeled interface context to the selector,
+scry synthesis and oracle, including automatic oracle. It is not source evidence
+or a recorded exchange; dynamic boot/provider status is not included. The offline
+snippet preview also displays the selector input including this greeting. This
+context is additional to the stated context budgets. Search still uses the
+literal inquiry, so a reference to the greeting can miss relevant evidence; this
+does not guarantee a useful or grounded response.
+
 By default, scry performs selection and synthesis using the selected OpenRouter
 or ChatGPT composer. It does not walk relationships or read endpoint articles.
 From up to 50 ranked hits it retains the first 12, promotes up to four hits
@@ -223,7 +231,11 @@ The model may select zero to three distinct offered handles. No candidates skip
 selection and synthesis; empty selection skips synthesis. Both immediately invoke
 automatic oracle after recording the scry, using the exact triggering inquiry and
 the same graph report and selected provider as explicit oracle. This does not enter
-color or roll, change or reset either color chance. It adds a provider call and
+color or roll. After color unlocks, each automatic oracle invocation increases
+the speculation chance by five percentage points, capped at 100%, even if oracle
+is unavailable or fails. Before unlock it does not change that chance. Explicit
+oracle does not change either chance; automatic oracle does not change apocrypha
+chance. It adds a provider call when available and
 can incur cost, and discloses the graph and excerpts described above. Failure
 preserves the scry and returns control.
 Invalid selections and provider
@@ -279,7 +291,8 @@ pre-check values, not a claim that either check is eligible.
 In color, a validated scry assessed `false` gets a random
 speculation check. Its chance starts at 5%, rises by five percentage points after
 each failed check to a maximum of 100%, and resets to 5% after any successful
-speculation in color or user-initiated. Early-stop oracle does not reset it.
+speculation in color or user-initiated. After unlock, early-stop oracle increases
+it as described above, rather than resetting it.
 Failed speculation does not
 reset it. An automatic invocation uses the normal no-argument command after the
 scry is recorded, without a new search. It adds a selected-provider call and

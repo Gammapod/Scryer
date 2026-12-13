@@ -319,6 +319,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 output.WriteLine();
                 if (noMatch || emptySelection)
                 {
+                    color.AutomaticOracleInvoked();
                     Run(new("oracle", argument), depth + 1, literalInquiry: true, automatic: true);
                     break;
                 }

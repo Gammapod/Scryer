@@ -328,7 +328,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable scry composition.");
         try
         {
-            var input = JsonSerializer.Serialize(new { inquiry, history, evidence = evidence.Select(SingleScryProtocol.Project) });
+            var input = JsonSerializer.Serialize(new { inquiry, interface_context = InterfaceContext.GreetingContext, history, evidence = evidence.Select(SingleScryProtocol.Project) });
             var body = new { model, provider = model == "openrouter/free"
                     ? (object)new { require_parameters = true } : new { require_parameters = true, allow_fallbacks = false },
                 messages = new[] { new { role = "system", content = SingleScryProtocol.Instructions(evidence) }, new { role = "user", content = input } },
@@ -466,13 +466,10 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         }
         // Treat both inquiry and source text as data. This is not a semantic
         // grounding or prompt-injection guarantee.
-        var input = JsonSerializer.Serialize(new
-        {
-            inquiry,
-            history,
-            start_label = startLabel,
-            evidence = evidence.Select((item, index) => new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text })
-        });
+        var projected = evidence.Select((item, index) => new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text });
+        var input = JsonSerializer.Serialize(task == "oracle"
+            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history, start_label = startLabel, evidence = projected }
+            : new { inquiry, history, start_label = startLabel, evidence = projected });
         var body = new
         {
             model,

@@ -6,17 +6,15 @@ namespace Scryer;
 public static class ChatGptCompositionRequest
 {
     public static string Create(string model, string instructions, string inquiry,
-        IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history = null, string? startLabel = null)
+        IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history = null, string? startLabel = null,
+        bool includeGreeting = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
-        var input = JsonSerializer.Serialize(new
-        {
-            inquiry,
-            history,
-            start_label = startLabel,
-            evidence = evidence.Select((item, index) =>
-                new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text })
-        });
+        var projected = evidence.Select((item, index) =>
+            new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text });
+        var input = JsonSerializer.Serialize(includeGreeting
+            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history, start_label = startLabel, evidence = projected }
+            : new { inquiry, history, start_label = startLabel, evidence = projected });
         return JsonSerializer.Serialize(new
         {
             model,

@@ -148,6 +148,20 @@ offline scripted or mocked checks, not live narrative quality or grounding.
 
 ## Inquiry workflow and evidence
 
+### GREETING-01 — Static greeting as interface context
+The displayed static greeting is separately labeled as conversational interface
+context, not source evidence, in two-call selector, factual synthesis and oracle
+provider inputs. It is not a recorded exchange or validated evidence; dynamic
+boot status is excluded. Offline selector preview includes the same field. This
+fixed field is outside the existing context budgets. Search remains literal and
+model interpretation and grounding are not guaranteed.
+
+**Tests:** `GREETING selector labels static greeting separately from evidence`
+in `TwoCallChecks`; `GREETING selector providers receive labeled interface context`;
+`GREETING scry providers receive labeled interface context`;
+`GREETING oracle providers receive labeled interface context`. These are offline
+serialization and mocked provider checks, not live evaluation.
+
 ### CTX-01 — Distinct session context views
 The session context owner exposes labeled views of recent investigation prompts,
 told responses and locally selected validated-scry evidence. Exchange projections
@@ -308,6 +322,8 @@ No match makes no selection or synthesis call; empty selection makes no synthesi
 call. Either invokes automatic oracle when the graph and provider are available.
 
 **Tests:** `FLAT-01 default scry selects then synthesizes without an edge walk`;
+`TwoCallChecks` check `FLAT-01 selector instructions use prompt resource`
+verifies that `scry-selection.md` supplies the selector instructions;
 `FLAT-02 invalid selection fails before synthesis`;
 `FLAT-03 both provider mocks receive candidate context and aliases`;
 `FLAT-04 malformed provider selection fails closed`.
@@ -381,8 +397,11 @@ automatic or user-initiated. Failed speculation does not reset it. Automatic
 speculation uses normal no-argument dispatch after the scry is recorded, with no
 fresh search; failure returns control with the scry preserved. No-match and empty
 selection instead immediately dispatch oracle with the exact triggering query after
-recording the scry, without entering color, rolling or changing either stored chance,
-even on success. Rejected entries and provider failures do not trigger oracle. The following
+recording the scry, without entering color or rolling. After unlock, each automatic
+oracle invocation raises speculation chance by five percentage points up to 100%,
+even if oracle is unavailable or fails. Before unlock it does not change the chance.
+Explicit oracle does not change either chance; automatic oracle does not change
+apocrypha chance. Rejected entries and provider failures do not trigger oracle. The following
 apocrypha check is covered under COLOR-02.
 The production lookup reports validation explicitly. Legacy lookup adapters
 without a typed outcome infer acceptance from their available assessment or
@@ -402,7 +421,9 @@ change the decisions.
 `EARLY-ORACLE no-match after unlock without color`;
 `COLOR-05 insufficient scry after unlock rolls and can speculate`;
 `EARLY-ORACLE empty selection after unlock while rejection enters color`;
-`EARLY-ORACLE both early stops preserve rising chance and reuse inquiry`;
+`EARLY-ORACLE both early stops increase rising chance and reuse inquiry`;
+`EARLY-ORACLE failed automatic invocation after unlock increments without rolls`;
+`EARLY-ORACLE increment caps at 100 percent`;
 `EARLY-ORACLE both early stops send exact query`;
 `EARLY-ORACLE one-call no-match without color`;
 `EARLY-ORACLE provider failure preserves scry and returns control`;

@@ -25,6 +25,10 @@ internal sealed class ColorPolicy(Func<int>? roll)
 
     public void SpeculationSucceeded() => speculationChance = 5;
     public void ApocryphaSucceeded() => apocryphaChance = 5;
+    public void AutomaticOracleInvoked()
+    {
+        if (validatedScrys >= 4) speculationChance = Math.Min(100, speculationChance + 5);
+    }
 
     private bool Check(ref int chance)
     {

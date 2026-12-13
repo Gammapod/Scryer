@@ -263,7 +263,7 @@ try
     output.WriteLine("╰──────────────────────────────╯");
     output.WriteLine();
     output.WriteLine("Awaiting query");
-    output.WriteLine("What would you like to know from the collective unconscious?");
+    output.WriteLine(InterfaceContext.Greeting);
     var search = new SqliteKnowledgeSearch(package.Path);
     string ManageProvider(string action, string provider, bool forget)
     {

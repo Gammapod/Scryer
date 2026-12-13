@@ -118,6 +118,9 @@ Check(oracleHandler.Body.Contains("Untrusted source previews") && oracleHandler.
     oracleChatHandler.Body.Contains("Untrusted source previews") && oracleChatHandler.Body.Contains(new string('z', 100)) &&
     !oracleHandler.Body.Contains("wrong text") && !oracleChatHandler.Body.Contains("wrong text"),
     "ORACLE-PREVIEW both mocked providers receive separated bounded source previews");
+Check(oracleHandler.Body.Contains(InterfaceContext.Greeting) && oracleChatHandler.Body.Contains(InterfaceContext.Greeting) &&
+    oracleHandler.Body.Contains(InterfaceContext.Description) && oracleChatHandler.Body.Contains(InterfaceContext.Description),
+    "GREETING oracle providers receive labeled interface context");
 var priorChatBody = oracleChatHandler.Body;
 oracleGraphMode = "missing";
 oracleShell.Execute("oracle missing");
@@ -193,6 +196,9 @@ Check(twoCallRouterHandler.Body.Contains("earlier creative query") && twoCallCha
     twoCallRouterHandler.Body.Contains("untrusted") && twoCallChatHandler.Body.Contains("untrusted") &&
     twoCallRouterHandler.Body.Contains("not evidence") && twoCallChatHandler.Body.Contains("not evidence"),
     "selector scry response context reaches both providers as untrusted data");
+Check(twoCallRouterHandler.Body.Contains(InterfaceContext.Greeting) && twoCallChatHandler.Body.Contains(InterfaceContext.Greeting) &&
+    twoCallRouterHandler.Body.Contains(InterfaceContext.Description) && twoCallChatHandler.Body.Contains(InterfaceContext.Description),
+    "GREETING selector providers receive labeled interface context");
 twoCallChatHandler.Entry = """{"handles":["c1"],"extra":true}""";
 var invalidTwoCallResponse = false;
 try { twoCallChat.SelectTwoCall(twoCallRequest); }
@@ -288,6 +294,9 @@ factualRouter.ComposeScry("question", factualEvidence, factualHistory);
 Check(singleRouterHandler.Body.Contains("invented tale") && singleRouterHandler.Body.Contains("prior text") &&
     singleRouterHandler.Body.Contains("not source evidence") && singleRouterHandler.Body.Contains("chosen-model") &&
     singleRouterHandler.Body.Contains("allow_fallbacks"), "SESSION OpenRouter factual request retains explicit model and separate history");
+Check(singleRouterHandler.Body.Contains(InterfaceContext.Greeting) && singleChatHandler.Body.Contains(InterfaceContext.Greeting) &&
+    singleRouterHandler.Body.Contains(InterfaceContext.Description) && singleChatHandler.Body.Contains(InterfaceContext.Description),
+    "GREETING scry providers receive labeled interface context");
 
 var navVault = OfflineNavigation.SyntheticVault();
 var nav = OfflineNavigation.Run(navVault, "Beacon.md", r =>
@@ -687,9 +696,29 @@ try
     earlyComposer.Empty = false;
     earlyShell.Execute("scry Beacon");
     Check(earlySpec.Calls == 1 && earlyOracleTest.Calls == 2 && earlyRolls.Count == 0 &&
-        earlyOutput.ToString().Contains("state=color speculation=10%") &&
+        earlyOutput.ToString().Contains("state=color speculation=20% apocrypha=5%") &&
         earlySpec.Query == "Beacon",
-        "EARLY-ORACLE both early stops preserve rising chance and reuse inquiry");
+        "EARLY-ORACLE both early stops increase rising chance and reuse inquiry");
+    var oracleChanceOutput = new StringWriter();
+    var oracleChanceComposer = new SelectingWalkComposer();
+    var oracleChanceRolls = 0;
+    var oracleChanceShell = new Shell(oracleChanceOutput, null, new ScryLookup(selectionSearch, oracleChanceComposer),
+        colorRoll: () => { oracleChanceRolls++; return 99; }, oraclePreview: EarlyPacket, oracle: new TestOracle { Fail = true });
+    oracleChanceShell.Execute("scry zzzxxyynonexistent"); // Before unlock: unchanged.
+    for (var i = 0; i < 4; i++) oracleChanceShell.Execute("scry Beacon");
+    oracleChanceShell.Execute("oracle explicit"); // Explicit oracle: unchanged.
+    oracleChanceShell.Execute("scry Beacon"); // Show starting state.
+    oracleChanceShell.Execute("scry zzzxxyynonexistent"); // Failed automatic oracle still counts.
+    oracleChanceShell.Execute("scry Beacon"); // Show increased state.
+    var oracleChanceTrace = oracleChanceOutput.ToString();
+    Check(oracleChanceRolls == 0 && oracleChanceTrace.Contains("state=color speculation=5% apocrypha=5%") &&
+        oracleChanceTrace.Contains("state=color speculation=10% apocrypha=5%") &&
+        oracleChanceTrace.Split("state=color").Length == 3,
+        "EARLY-ORACLE failed automatic invocation after unlock increments without rolls");
+    for (var i = 0; i < 22; i++) oracleChanceShell.Execute("scry zzzxxyynonexistent");
+    oracleChanceShell.Execute("scry Beacon");
+    Check(oracleChanceOutput.ToString().Contains("state=color speculation=100% apocrypha=5%") && oracleChanceRolls == 0,
+        "EARLY-ORACLE increment caps at 100 percent");
     var failureRolls = new Queue<int>([5, 0, 9]);
     var failureOutput = new StringWriter();
     var failureComposer = new SelectingWalkComposer();
