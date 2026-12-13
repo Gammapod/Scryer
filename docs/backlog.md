@@ -19,8 +19,11 @@ broader product-intent reference. Ideas below are not all approved designs.
 **Security follow-up:** `Microsoft.Bcl.Cryptography` is directly pinned to
 10.0.16 for CVE-2026-128145; the application package audit reports no vulnerable
 packages with the current sources. The local .NET 10 runtime observed during
-review was 10.0.11, within the advisory's affected range. Update and verify the
-runtime independently, and verify patched runtime packs in rebuilt self-contained
+review was 10.0.11, within the advisory's affected range. An upgrade to SDK
+10.0.405 was started but was not confirmed; it may require a Windows UAC
+approval. When the user is back at the computer, complete the upgrade and verify
+the installed SDK and runtime (10.0.16 or later), then update the `global.json`
+SDK pin and rerun checks. Verify patched runtime packs in rebuilt self-contained
 feedback executables before distribution. Offline tests do not establish
 exploitability or patch deployed builds.
 
