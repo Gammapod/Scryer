@@ -236,6 +236,59 @@ var invalidTwoCallResponse = false;
 try { twoCallChat.SelectTwoCall(twoCallRequest); }
 catch (ScryException) { invalidTwoCallResponse = true; }
 Check(invalidTwoCallResponse, "FLAT-04 malformed provider selection fails closed");
+// EFFORT-01 extends FLAT-01 and GPT-02: only ChatGPT two-call selection changes.
+using (var defaultSelectionJson = System.Text.Json.JsonDocument.Parse(twoCallChatHandler.Body))
+    Check(defaultSelectionJson.RootElement.TryGetProperty("reasoning", out var defaultReasoning) &&
+        defaultReasoning.GetProperty("effort").GetString() == "low", "EFFORT-01 default selector requests low reasoning");
+using (var routerSelectionJson = System.Text.Json.JsonDocument.Parse(twoCallRouterHandler.Body))
+    Check(!routerSelectionJson.RootElement.TryGetProperty("reasoning", out _), "EFFORT-01 OpenRouter selector unchanged");
+var providerDefaultHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
+new ChatGptComposer("token", "model", new HttpClient(providerDefaultHandler), selectionLowReasoning: false)
+    .SelectTwoCall(twoCallRequest);
+using (var providerDefaultJson = System.Text.Json.JsonDocument.Parse(providerDefaultHandler.Body))
+    Check(!providerDefaultJson.RootElement.TryGetProperty("reasoning", out _), "EFFORT-01 provider default selector omits reasoning");
+var effortHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
+var effortChat = new ChatGptComposer("token", "gpt-5.6-luna", new HttpClient(effortHandler), selectionLowReasoning: true);
+effortChat.SelectTwoCall(twoCallRequest);
+using (var effortJson = System.Text.Json.JsonDocument.Parse(effortHandler.Body))
+    Check(effortJson.RootElement.GetProperty("model").GetString() == "gpt-5.6-luna" &&
+        effortJson.RootElement.GetProperty("reasoning").GetProperty("effort").GetString() == "low",
+        "EFFORT-01 opted-in selector requests low reasoning");
+effortHandler.Entry = """{"entry":"Answer.","evidence_ids":[1],"sufficient_evidence":true}""";
+effortChat.ComposeScry("question", [new("Title", "Heading", "Source.")]);
+var effortComposition = effortHandler.Body;
+var baselineHandler = new ChatGptHandler { Entry = effortHandler.Entry };
+new ChatGptComposer("token", "gpt-5.6-luna", new HttpClient(baselineHandler))
+    .ComposeScry("question", [new("Title", "Heading", "Source.")]);
+using (var compositionJson = System.Text.Json.JsonDocument.Parse(effortHandler.Body))
+    Check(!compositionJson.RootElement.TryGetProperty("reasoning", out _) && effortComposition == baselineHandler.Body,
+        "EFFORT-01 composition omits reasoning");
+effortHandler.Entry = """{"entry":"Creative answer.","evidence_ids":[1]}""";
+effortChat.Speculate("question", [], [new("Title", "Heading", "Source.")]);
+using (var creativeJson = System.Text.Json.JsonDocument.Parse(effortHandler.Body))
+    Check(!creativeJson.RootElement.TryGetProperty("reasoning", out _), "EFFORT-01 creative composition omits reasoning");
+effortHandler.StatusCode = System.Net.HttpStatusCode.BadRequest;
+var beforeEffortFailure = effortHandler.Calls;
+var effortFailed = false;
+try { effortChat.SelectTwoCall(twoCallRequest); } catch (ScryException) { effortFailed = true; }
+Check(effortFailed && effortHandler.Calls == beforeEffortFailure + 1, "EFFORT-01 rejection fails without fallback");
+effortHandler.StatusCode = System.Net.HttpStatusCode.OK;
+effortHandler.Entry = """{"handles":["c1"]}""";
+Check(effortChat.SelectTwoCall(twoCallRequest).SequenceEqual(["c1"]), "EFFORT-01 selection recovers after rejection");
+var noEffortHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
+var noEffortChat = new ChatGptComposer("token", "gpt-5.6-luna", new HttpClient(noEffortHandler), selectionNoReasoning: true);
+noEffortChat.SelectTwoCall(twoCallRequest);
+using (var noEffortJson = System.Text.Json.JsonDocument.Parse(noEffortHandler.Body))
+    Check(noEffortJson.RootElement.GetProperty("reasoning").GetProperty("effort").GetString() == "none",
+        "EFFORT-01 opted-in selector requests none reasoning");
+noEffortHandler.Entry = """{"entry":"Answer.","evidence_ids":[1],"sufficient_evidence":true}""";
+noEffortChat.ComposeScry("question", [new("Title", "Heading", "Source.")]);
+Check(noEffortHandler.Body == baselineHandler.Body, "EFFORT-01 none leaves composition unchanged");
+noEffortHandler.StatusCode = System.Net.HttpStatusCode.BadRequest;
+var beforeNoEffortFailure = noEffortHandler.Calls;
+var noEffortFailed = false;
+try { noEffortChat.SelectTwoCall(twoCallRequest); } catch (ScryException) { noEffortFailed = true; }
+Check(noEffortFailed && noEffortHandler.Calls == beforeNoEffortFailure + 1, "EFFORT-01 none rejection fails without fallback");
 var selector = new ScriptedStartSelector(r => ["s20", "s1"]);
 var selectedStartHits = StartSelection.Choose("original inquiry", startHits, selector);
 Check(selector.Request is { Inquiry: "original inquiry", Candidates.Count: 20 } &&
@@ -1096,6 +1149,19 @@ try
     var traceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace");
     var duplicateTraceStartup = CliProcess.Run("--knowledge", package, "--dev-research-trace", "--dev-research-trace");
     var noTraceStartup = CliProcess.Run("--knowledge", package);
+    var noneEffortStartup = CliProcess.Run("--knowledge", package, "--dev-chatgpt-selection-none-reasoning");
+    var providerDefaultStartup = CliProcess.Run("--knowledge", package, "--dev-chatgpt-selection-provider-default-reasoning");
+    var defaultConflictStartup = CliProcess.Run("--knowledge", package, "--dev-chatgpt-selection-provider-default-reasoning", "--dev-chatgpt-selection-low-reasoning");
+    var duplicateDefaultStartup = CliProcess.Run("--knowledge", package, "--dev-chatgpt-selection-provider-default-reasoning", "--dev-chatgpt-selection-provider-default-reasoning");
+    var bothEffortStartup = CliProcess.Run("--knowledge", package, "--dev-chatgpt-selection-low-reasoning", "--dev-chatgpt-selection-none-reasoning");
+    var reversedEffortStartup = CliProcess.Run("--knowledge", package, "--dev-chatgpt-selection-none-reasoning", "--dev-chatgpt-selection-low-reasoning");
+    var duplicateNoneStartup = CliProcess.Run("--knowledge", package, "--dev-chatgpt-selection-none-reasoning", "--dev-chatgpt-selection-none-reasoning");
+    Check(noneEffortStartup.ExitCode == 0 && bothEffortStartup.ExitCode != 0 &&
+        reversedEffortStartup.ExitCode != 0 && duplicateNoneStartup.ExitCode != 0 &&
+        bothEffortStartup.Error.Contains("Usage:") && reversedEffortStartup.Error.Contains("Usage:"),
+        "EFFORT-01 none startup accepts opt-in and rejects conflicting or duplicate flags");
+    Check(providerDefaultStartup.ExitCode == 0 && defaultConflictStartup.ExitCode != 0 && duplicateDefaultStartup.ExitCode != 0,
+        "EFFORT-01 provider default startup accepts override and rejects conflicts");
     Check(noTraceStartup.ExitCode == 0 &&
         noTraceStartup.Output.Contains($"Scryer v{assemblyVersion.Split('+')[0]} online"),
         "VERSION startup banner displays application version without build metadata");
@@ -3636,6 +3702,7 @@ sealed class UnavailableHandler : HttpMessageHandler
 
 sealed class ChatGptHandler : HttpMessageHandler
 {
+    public int Calls { get; private set; }
     public string? Uri { get; private set; }
     public string? Authorization { get; private set; }
     public string Body { get; private set; } = "";
@@ -3645,6 +3712,7 @@ sealed class ChatGptHandler : HttpMessageHandler
     public System.Net.HttpStatusCode StatusCode { get; set; } = System.Net.HttpStatusCode.OK;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
+        Calls++;
         Uri = request.RequestUri?.ToString();
         Authorization = request.Headers.Authorization?.ToString();
         Body = await request.Content!.ReadAsStringAsync(token);

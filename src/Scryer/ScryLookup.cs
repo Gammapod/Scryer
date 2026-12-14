@@ -71,13 +71,15 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     private readonly IEntryComposer composer;
     private readonly IEdgeWalkGraph? graph;
     private readonly Action<IReadOnlyList<LocalEvidence>>? captureSupplied;
+    private readonly Action<string>? timingTrace;
 
     public ScryLookup(IKnowledgeSearch search, IEntryComposer composer, IEdgeWalkGraph? graph = null,
-        Action<IReadOnlyList<LocalEvidence>>? captureSupplied = null)
+        Action<IReadOnlyList<LocalEvidence>>? captureSupplied = null, Action<string>? timingTrace = null)
     {
         this.search = search;
         this.composer = composer;
         this.captureSupplied = captureSupplied;
+        this.timingTrace = timingTrace;
         this.graph = graph ?? search as IEdgeWalkGraph ??
             (search is SqliteKnowledgeSearch sqlite ? new SqliteEdgeWalkGraph(sqlite) : null);
     }
@@ -109,6 +111,23 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     private ValidatedScryOutcome LookupOutcomeCore(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, Action<string> trace, Action<object>? researchTrace)
     {
+        T Timed<T>(string stage, Func<T> action)
+        {
+            if (timingTrace is null) return action();
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            var status = "failure";
+            try
+            {
+                var value = action();
+                status = "success";
+                return value;
+            }
+            finally
+            {
+                var milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                try { timingTrace(JsonSerializer.Serialize(new { stage, milliseconds, status })); } catch { }
+            }
+        }
         static string Limit(string value, int max)
         {
             const string marker = "[truncated]";
@@ -172,35 +191,45 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         trace("state=search");
         var ranked = search.Search(inquiry);
         TraceRankings(ranked);
-        var candidates = TwoCall.Candidates(inquiry, ranked, researchTrace is null ? null : (rank, hit, kind, matched) =>
-            researchTrace(new { @event = "promotion", rank, path = hit.Section.Path, kind, matched })).ToArray();
-        trace($"state=assess candidates={candidates.Length}");
+        var preparation = Timed<(SearchHit[] candidates, CompositionEvidence?[] contexts, TwoCallCandidate[] originalOffers,
+            TwoCallRequest? request, TwoCallCandidate[] offers)>("preparation", () => {
+            var candidates = TwoCall.Candidates(inquiry, ranked, researchTrace is null ? null : (rank, hit, kind, matched) =>
+                researchTrace(new { @event = "promotion", rank, path = hit.Section.Path, kind, matched })).ToArray();
+            trace($"state=assess candidates={candidates.Length}");
+            if (candidates.Length == 0) return (candidates, [], [], null, []);
+            var contexts = candidates.Select(h => search.GetArticleContext(h.Section)).ToArray();
+            var offers = candidates.Select((h, i) => {
+                var introduction = contexts[i];
+                return new TwoCallCandidate($"c{i + 1}", h.Section.Title,
+                    h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
+            }).ToArray();
+            var originalOffers = offers;
+            if (options.Snippets)
+            {
+                var prepared = SnippetPreview.Prepare(inquiry, candidates);
+                originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
+            }
+            var request = TwoCall.Project(inquiry, originalOffers, history.Count == 0 ? null : history);
+            offers = request.Candidates.ToArray();
+            return (candidates, contexts, originalOffers, request, offers);
+        });
+        var (candidates, contexts, originalOffers, preparedRequest, offers) = preparation;
         if (candidates.Length == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "no_match" }); return new("No matching material was found in the experimental corpus.", false, null, true, []); }
-        var contexts = candidates.Select(h => search.GetArticleContext(h.Section)).ToArray();
-        var offers = candidates.Select((h, i) => {
-            var introduction = contexts[i];
-            return new TwoCallCandidate($"c{i + 1}", h.Section.Title,
-                h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
-        }).ToArray();
-        var originalOffers = offers;
-        if (options.Snippets)
-        {
-            var prepared = SnippetPreview.Prepare(inquiry, candidates);
-            originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
-        }
-        var request = TwoCall.Project(inquiry, originalOffers, history.Count == 0 ? null : history);
-        offers = request.Candidates.ToArray();
+        var request = preparedRequest!;
         var selectorHistoryChanged = history.Count > 8 || (history.Count > 0 && !history.TakeLast(8)
             .Select(e => new SelectorQuery(e.Kind, e.Query, e.Kind == "scry" ? e.Response : null)).SequenceEqual(request.RecentQueries!));
         if (selectorHistoryChanged || ScryContext.Changed(originalOffers, offers)) trace("context=truncated stage=selection");
         trace($"state=select-starts candidates={offers.Length}");
         var selector = composer as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider.");
         researchTrace?.Invoke(new { @event = "selector_request", mode = options.Snippets ? "snippets" : "prefix", instructions = TwoCall.Instructions, input = TwoCall.Input(request), schema = TwoCall.Schema });
-        var selected = selector.SelectTwoCall(request);
-        if (selected is null || selected.Count > ScryWorkflow.EvidenceLimit ||
-            selected.Any(choice => choice is null || !offers.Any(o => o.Handle == choice)) ||
-            selected.Distinct(StringComparer.Ordinal).Count() != selected.Count)
-            throw new ScryException("Two-call selection returned unavailable or duplicate handles.");
+        var selected = Timed("selection", () => selector.SelectTwoCall(request));
+        Timed("validation", () => {
+            if (selected is null || selected.Count > ScryWorkflow.EvidenceLimit ||
+                selected.Any(choice => choice is null || !offers.Any(o => o.Handle == choice)) ||
+                selected.Distinct(StringComparer.Ordinal).Count() != selected.Count)
+                throw new ScryException("Two-call selection returned unavailable or duplicate handles.");
+            return true;
+        });
         researchTrace?.Invoke(new { @event = "selected", handles = selected });
         if (selected.Count == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "empty_selection" }); return new("No suitable starting material was selected for this inquiry.", false, null, false, [], EmptySelection: true); }
         var selectedIndexes = selected.Select(choice => Array.FindIndex(offers, o => o.Handle == choice)).ToArray();

@@ -91,6 +91,10 @@ var vaultPath = "Contents";
 var vaultSelected = false;
 var logEnabled = false;
 var researchTraceEnabled = false;
+var timingTraceEnabled = false;
+var selectionLowReasoning = false;
+var selectionNoReasoning = false;
+var selectionProviderDefaultReasoning = false;
 string? ollamaDecisionModel = null;
 string? chatGptModel = null;
 string? openRouterModel = null;
@@ -108,6 +112,14 @@ for (var i = 0; i < args.Length; i++)
         logEnabled = true;
     else if (args[i] == "--dev-research-trace" && !researchTraceEnabled)
         researchTraceEnabled = true;
+    else if (args[i] == "--dev-selection-timing" && !timingTraceEnabled)
+        timingTraceEnabled = true;
+    else if (args[i] == "--dev-chatgpt-selection-low-reasoning" && !selectionLowReasoning && !selectionNoReasoning && !selectionProviderDefaultReasoning)
+        selectionLowReasoning = true;
+    else if (args[i] == "--dev-chatgpt-selection-none-reasoning" && !selectionLowReasoning && !selectionNoReasoning && !selectionProviderDefaultReasoning)
+        selectionNoReasoning = true;
+    else if (args[i] == "--dev-chatgpt-selection-provider-default-reasoning" && !selectionLowReasoning && !selectionNoReasoning && !selectionProviderDefaultReasoning)
+        selectionProviderDefaultReasoning = true;
     else if (args[i] == "--ollama-decision" && i + 1 < args.Length && ollamaDecisionModel is null &&
              !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-') &&
              !args[i + 1].EndsWith(":cloud", StringComparison.OrdinalIgnoreCase))
@@ -122,7 +134,7 @@ for (var i = 0; i < args.Length; i++)
         allowPaid = true;
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--dev-chatgpt-selection-low-reasoning | --dev-chatgpt-selection-none-reasoning | --dev-chatgpt-selection-provider-default-reasoning] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
@@ -245,7 +257,7 @@ try
         if (chatStore is not null)
         {
             output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (uses your ChatGPT plan; selected excerpts or article bodies are sent to OpenAI).");
-            selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, selection.ChatGptModel);
+            selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, selection.ChatGptModel, !selectionProviderDefaultReasoning, selectionNoReasoning);
         }
         else output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (currently unavailable on this platform).");
     }
@@ -344,7 +356,7 @@ try
                         return "ChatGPT selection canceled; the current provider was unchanged.";
                     model = models[number - 1].Slug;
                 }
-                nextComposer = new ChatGptSavedComposer(chatStore, chatGptClient, model);
+                nextComposer = new ChatGptSavedComposer(chatStore, chatGptClient, model, !selectionProviderDefaultReasoning, selectionNoReasoning);
                 nextSelection = new("chatgpt", model);
             }
             selectionStore.Save(nextSelection);
@@ -361,7 +373,8 @@ try
         }
     }
     var shell = new Shell(output, intentParser,
-        new ScryLookup(search, selectedComposer, captureSupplied: CaptureScry), new Speculation(search, selectedComposer, CaptureCreative), ManageProvider,
+        new ScryLookup(search, selectedComposer, captureSupplied: CaptureScry,
+            timingTrace: timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null), new Speculation(search, selectedComposer, CaptureCreative), ManageProvider,
         researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
         new Apocrypha(search, selectedComposer, CaptureCreative), oraclePreview:
             (query, paths) => OfflineOraclePacket.FromPackage(package.Path, query, paths), oracle: selectedComposer,

@@ -547,6 +547,26 @@ handles, sufficiency, no-match, invalid selection and throwing sink; EW-20–22
 check shell routing and opt-in. These are offline and do not establish provider
 relevance, grounding, or disclosure eligibility.
 
+### TIMING-01 — Content-free opt-in selection timing
+The separate startup option `--dev-selection-timing` emits only stage, elapsed
+milliseconds and success/failure to standard error. It measures candidate
+preparation after search, the complete selector call, and handle validation for
+the shared two-call workflow. No inquiry, source, path, handle, provider error,
+model or credential is emitted. No match stops before context retrieval and
+selector projection, and skips call and validation; one-call
+skips all selection timing. A failing timing sink does not change the outcome.
+The selector duration includes provider adapter work and network waiting, not
+just model inference; it does not break out ChatGPT streaming or HTTP phases.
+Elapsed time may reveal operational patterns and is not a quality measurement.
+
+**Tests:** `TwoCallChecks`: `TIMING-01 selection stages are content-free and successful`;
+`TIMING-01 invalid selection reports content-free failure`;
+`TIMING-01 throwing timing sink does not change outcome`;
+`TIMING-01 selector failure excludes exception content`;
+`TIMING-01 no match skips selection timing`;
+`TIMING-01 no match returns before selector projection`;
+`TIMING-01 one-call skips selection timing`. These are offline scripted checks.
+
 ### TRUNCATE-01 — Bounded scry context
 Both modes mark truncated fields and evidence, preserve selected handles and
 local provenance, validate against and retain the exact evidence sent, and
@@ -963,6 +983,31 @@ exercised live composition, but broad compatibility remains unverified.
 
 **Tests:** `GPT-04 request uses preview fields and projected evidence`;
 `GPT-04 request requires an explicit model`.
+
+### EFFORT-01 — ChatGPT two-call selection effort
+ChatGPT two-call selection requests `reasoning: {"effort":"low"}` by default.
+The launch-only `--dev-chatgpt-selection-low-reasoning` explicitly selects low,
+`--dev-chatgpt-selection-none-reasoning` selects none, and
+`--dev-chatgpt-selection-provider-default-reasoning` omits the parameter.
+These also apply when connecting ChatGPT later; duplicate or combined flags are
+rejected. Only ChatGPT two-call selection changes; synthesis,
+one-call, other composition and OpenRouter requests are unchanged. There is no
+retry without the parameter or provider fallback on rejection. The provider may
+reject the model or parameter. Limited user-reported live observations for
+`gpt-5.6-luna` were 1,600–3,500 ms for low, similar for none with one missed
+article, versus an unspecified-effort baseline of 3,800–4,000 ms. These do not
+prove selection quality or general speed improvement.
+
+**Tests:** `EFFORT-01 default selector requests low reasoning`; `EFFORT-01
+provider default selector omits reasoning`; `EFFORT-01 OpenRouter selector unchanged`; `EFFORT-01 opted-in
+selector requests low reasoning`; `EFFORT-01 composition omits reasoning`;
+`EFFORT-01 creative composition omits reasoning`;
+`EFFORT-01 rejection fails without fallback`; `EFFORT-01 selection recovers
+after rejection`; `EFFORT-01 opted-in selector requests none reasoning`;
+`EFFORT-01 none leaves composition unchanged`; `EFFORT-01 none rejection fails
+without fallback`; `EFFORT-01 none startup accepts opt-in and rejects conflicting
+or duplicate flags`; `EFFORT-01 provider default startup accepts override and
+rejects conflicts`. These use mocked HTTP and an offline synthetic package, not a live provider.
 
 ### GPT-03 — ChatGPT composer validates provider output
 The experimental composer uses the Responses endpoint with bounded streaming,

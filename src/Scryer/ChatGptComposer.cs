@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Scryer;
 
 // Used by the explicitly selected saved-login composer.
-public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+public sealed class ChatGptComposer(string accessToken, string model, HttpClient client, bool selectionLowReasoning = true, bool selectionNoReasoning = false) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => SelectTwoCallAsync(request).GetAwaiter().GetResult();
     private async Task<IReadOnlyList<string>> SelectTwoCallAsync(TwoCallRequest request)
@@ -15,10 +15,12 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         {
             var body = new { model, instructions = TwoCall.Instructions,
                 input = new[] { new { role = "user", content = TwoCall.Input(request) } }, store = false, stream = true,
-                text = new { format = new { type = "json_schema", name = "two_call_selection", strict = true, schema = TwoCall.Schema } } };
+                text = new { format = new { type = "json_schema", name = "two_call_selection", strict = true, schema = TwoCall.Schema } },
+                reasoning = selectionNoReasoning ? new { effort = "none" } : selectionLowReasoning ? new { effort = "low" } : null };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(JsonSerializer.Serialize(body, new JsonSerializerOptions {
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }), Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));

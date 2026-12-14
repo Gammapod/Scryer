@@ -361,6 +361,39 @@ Check(outcomeHistory.RecentQueries!.Count == 6 &&
 var composer = new FakeComposer();
 var traces = new List<string>();
 var result = new ScryLookup(search, composer).LookupOutcome("Tell me about Silver Fox", traces.Add);
+var timings = new List<string>();
+var timedResult = new ScryLookup(search, new FakeComposer(), timingTrace: timings.Add).LookupOutcome("private inquiry", _ => { });
+var timingEvents = timings.Select(s => JsonDocument.Parse(s).RootElement.Clone()).ToArray();
+Check(timedResult.Accepted && timingEvents.Select(e => e.GetProperty("stage").GetString()).SequenceEqual(
+    new[] { "preparation", "selection", "validation" }) &&
+    timingEvents.All(e => e.GetProperty("milliseconds").GetDouble() >= 0 && e.GetProperty("status").GetString() == "success" &&
+        e.EnumerateObject().Count() == 3) && !string.Join("", timings).Contains("private"),
+    "TIMING-01 selection stages are content-free and successful");
+var invalidTimings = new List<string>();
+try { new ScryLookup(search, new MultiComposer(["private bad handle"]), timingTrace: invalidTimings.Add).LookupOutcome("private inquiry", _ => { }); }
+catch (ScryException) { }
+Check(invalidTimings.Select(s => JsonDocument.Parse(s).RootElement.Clone()).Any(e =>
+    e.GetProperty("stage").GetString() == "validation" && e.GetProperty("status").GetString() == "failure") &&
+    !string.Join("", invalidTimings).Contains("private"), "TIMING-01 invalid selection reports content-free failure");
+Check(new ScryLookup(search, new FakeComposer(), timingTrace: _ => throw new Exception()).LookupOutcome("inquiry", _ => { }).Accepted,
+    "TIMING-01 throwing timing sink does not change outcome");
+var callFailureTimings = new List<string>();
+try { new ScryLookup(search, new FailingSelector(), timingTrace: callFailureTimings.Add).LookupOutcome("private inquiry", _ => { }); }
+catch (ScryException) { }
+Check(callFailureTimings.Select(s => JsonDocument.Parse(s).RootElement.Clone()).Any(e =>
+    e.GetProperty("stage").GetString() == "selection" && e.GetProperty("status").GetString() == "failure") &&
+    !string.Join("", callFailureTimings).Contains("private"), "TIMING-01 selector failure excludes exception content");
+var noMatchTimings = new List<string>();
+new ScryLookup(new EmptySearch(), new FakeComposer(), timingTrace: noMatchTimings.Add).LookupOutcome("none", _ => { });
+Check(noMatchTimings.Count == 1 && noMatchTimings[0].Contains("preparation"), "TIMING-01 no match skips selection timing");
+var noMatchHistory = new NoProjectionHistory();
+var noMatchWithHistory = new ScryLookup(new EmptySearch(), new FakeComposer(), timingTrace: _ => { })
+    .LookupOutcome("none", new ScryOptions(Snippets: true), noMatchHistory, [], _ => { });
+Check(noMatchWithHistory.NoMatch && noMatchHistory.Enumerations == 2,
+    "TIMING-01 no match returns before selector projection");
+var oneCallTimings = new List<string>();
+new ScryLookup(search, new FakeComposer(), timingTrace: oneCallTimings.Add).LookupOutcome("inquiry", new ScryOptions(OneCall: true), _ => { });
+Check(oneCallTimings.Count == 0, "TIMING-01 one-call skips selection timing");
 var diagnostic = new List<string>();
 var diagnosticComposer = new FakeComposer();
 var diagnosticResult = new ScryLookup(search, diagnosticComposer).LookupOutcome("Tell me about Silver Fox", _ => { }, diagnostic.Add);
@@ -1027,6 +1060,24 @@ sealed class TopicComposer : IEntryComposer, ITwoCallSelector, ISingleScryCompos
 sealed class EmptySearch : IKnowledgeSearch
 {
     public IReadOnlyList<SearchHit> Search(string inquiry) => [];
+}
+sealed class NoProjectionHistory : IReadOnlyList<SessionExchange>
+{
+    public int Enumerations { get; private set; }
+    public int Count => 1;
+    public SessionExchange this[int index] => index == 0 ? new("scry", "query", "response") : throw new ArgumentOutOfRangeException(nameof(index));
+    public IEnumerator<SessionExchange> GetEnumerator()
+    {
+        if (++Enumerations > 2) throw new Exception("No-match must not project selector history.");
+        yield return this[0];
+    }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+sealed class FailingSelector : IEntryComposer, ITwoCallSelector
+{
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => throw new ScryException("private failure");
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => throw new Exception();
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new Exception();
 }
 sealed class EscapedSearch : IKnowledgeSearch
 {

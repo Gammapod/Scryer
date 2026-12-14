@@ -37,6 +37,10 @@ Options:
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
 | `--dev-research-trace` | Emit sensitive development diagnostics to standard error; see the warning below. |
+| `--dev-selection-timing` | Emit content-free selection-stage timings to standard error. |
+| `--dev-chatgpt-selection-low-reasoning` | Explicitly request the default low effort for ChatGPT two-call selection. |
+| `--dev-chatgpt-selection-none-reasoning` | Request none effort for ChatGPT two-call selection. |
+| `--dev-chatgpt-selection-provider-default-reasoning` | Omit the reasoning parameter for ChatGPT two-call selection. |
 | `--openrouter-login` | Start the experimental Windows or macOS browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
 | `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
@@ -46,6 +50,17 @@ Options:
 Logging is off by default. To record a session, launch with
 `dotnet run --project src/Scryer -- --session-log`. Each logged launch replaces
 the previous log; review it before sharing.
+
+ChatGPT two-call selection defaults to low effort. For comparison, combine
+`--chatgpt-model gpt-5.6-luna` with the none or provider-default flag above,
+and optionally `--dev-selection-timing`. Only one effort flag may be supplied,
+and it also applies if ChatGPT is connected later in the session. These settings
+have no effect on OpenRouter, one-call scry or composition.
+Compatibility with the model and parameter is unknown: the provider may reject
+either, and there is no retry without the parameter or fallback provider.
+Limited user-reported live observations were 1,600–3,500 ms for low and similar
+for none (with one missed article), versus 3,800–4,000 ms with unspecified
+effort. They do not establish a general speed or selection-quality improvement.
 
 Composition displays the provider's decoded entry progressively when streaming
 is available. This text is **provisional**: a later interruption, malformed
@@ -388,6 +403,17 @@ setting data; redirect or share it only with care. Untrusted data is JSON-escape
 It excludes credentials and raw provider responses, and is not the session log.
 The separate offline
 `--trace-research` experiment remains available below.
+
+`--dev-selection-timing` independently emits `[timing]` JSON lines on standard
+error for local candidate preparation after search, the complete selector call,
+and handle validation. Each contains only `stage`, `milliseconds`, and `status`
+(`success` or `failure`); no content, paths, credentials or exception messages
+are included. No match emits preparation only and stops before context retrieval
+or selector projection; one-call emits no selection timing.
+The call includes adapter work, network waiting and provider response processing,
+not just model inference; it does not distinguish HTTP or streaming phases.
+Timing may itself reveal activity patterns. It does not enable the sensitive
+research trace or enter the session log. Offline checks do not establish a speedup.
 
 ### Experimental scry options
 

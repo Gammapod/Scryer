@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `8ed6150` — prompt change.
+**Latest commit:** `2cfb62a` — llm streaming.
 
 ## Now
 
@@ -181,8 +181,16 @@ quality, grounding or provider compatibility. Compare query-relevant selection
   runs at preview or selection time; section search indexing remains unchanged.
   The explicit `scry --snippets` option now applies the same presentation during
   interactive selection, while ordinary scry remains the comparison baseline.
-  Measure performance separately; a speedup is not yet established. Review
-  selection before deciding whether to promote it.
+  Opt-in `--dev-selection-timing` now measures preparation, the whole selector
+  call and handle validation without content; compare performance separately,
+  with consent for live calls. It does not isolate HTTP or inference, and a
+  general speedup is not established. ChatGPT two-call selection now defaults to
+  low; launch flags also allow explicit low, none, or provider-default (omitted)
+  effort. Limited user-reported `gpt-5.6-luna` observations: low 1.6–3.5s,
+  none similar with one missed article, versus a 3.8–4.0s unspecified-effort
+  baseline. This is not proof of quality or general speedup. Model and parameter
+  compatibility remain uncertain; rejection has no fallback. Compare further
+  only with explicit live-call consent.
   Compare selection and preservation of qualifications on independently reviewed
   questions. Replacement of introductory context
   remains deferred. Conduct live evaluation only with
