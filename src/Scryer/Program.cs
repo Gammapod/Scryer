@@ -264,7 +264,18 @@ try
     output.WriteLine();
     output.WriteLine("Awaiting query");
     output.WriteLine(InterfaceContext.Greeting);
-    var search = new SqliteKnowledgeSearch(package.Path);
+    var unlocked = new HashSet<string>(StringComparer.Ordinal);
+    var selectedArticles = new Dictionary<string, string>(StringComparer.Ordinal);
+    var search = new SqliteKnowledgeSearch(package.Path, unlocked);
+    void CaptureCreative(IReadOnlyList<SearchHit> hits)
+    {
+        foreach (var hit in hits) selectedArticles.TryAdd(hit.Section.Path, hit.Section.Title);
+    }
+    void CaptureScry(IReadOnlyList<LocalEvidence> items)
+    {
+        foreach (var item in items)
+            if (!string.IsNullOrEmpty(item.Path)) selectedArticles.TryAdd(item.Path, item.Evidence.Title);
+    }
     string ManageProvider(string action, string provider, bool forget)
     {
         if (selectionStore is null) return "Could not locate the local application-data directory.";
@@ -350,12 +361,14 @@ try
         }
     }
     var shell = new Shell(output, intentParser,
-        new ScryLookup(search, selectedComposer), new Speculation(search, selectedComposer), ManageProvider,
+        new ScryLookup(search, selectedComposer, captureSupplied: CaptureScry), new Speculation(search, selectedComposer, CaptureCreative), ManageProvider,
         researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
-        new Apocrypha(search, selectedComposer), oraclePreview:
+        new Apocrypha(search, selectedComposer, CaptureCreative), oraclePreview:
             (query, paths) => OfflineOraclePacket.FromPackage(package.Path, query, paths), oracle: selectedComposer,
         trailPreview: (trail, omitted) => OracleTrailPreview.FromPackage(package.Path, trail, omitted),
-        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet));
+        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet),
+        discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package.Path),
+        sessionUnlocked: unlocked, sessionSelectedArticles: selectedArticles);
     Action<string?>? recordInput = sessionOutput is null ? null : sessionOutput.RecordInput;
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }

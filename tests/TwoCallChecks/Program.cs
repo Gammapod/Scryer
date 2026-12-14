@@ -1,5 +1,222 @@
 using Scryer;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+var requiresDir = Path.Combine(Path.GetTempPath(), "scryer-requires-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(requiresDir);
+try
+{
+    void Article(string name, string yaml) => File.WriteAllText(Path.Combine(requiresDir, name + ".md"), $"---\n{yaml}\n---\n# {name}\ntext");
+    Article("A", "id: a");
+    Article("B", "id: b");
+    Article("Valid", "id: valid\nunlisted: true\nrequires: [A, b, a]");
+    File.AppendAllText(Path.Combine(requiresDir, "Valid.md"), " concealed");
+    Article("MissingList", "id: missinglist\nunlisted: true");
+    Article("Empty", "id: empty\nunlisted: true\nrequires: []");
+    Article("Malformed", "id: malformed\nunlisted: true\nrequires: [a, {bad: value}]");
+    Article("Missing", "id: missing\nunlisted: true\nrequires: [absent]");
+    Article("Duplicate1", "id: duplicate");
+    Article("Duplicate2", "id: DUPLICATE");
+    Article("Ambiguous", "id: ambiguous\nunlisted: true\nrequires: [duplicate]");
+    Article("Self", "id: self\nunlisted: true\nrequires: [SELF]");
+    Article("Cycle1", "id: cycle1\nunlisted: true\nrequires: [cycle2]");
+    Article("Cycle2", "id: cycle2\nunlisted: true\nrequires: [cycle1]");
+    var corpus = VaultCompiler.Compile(requiresDir);
+    var package = Path.Combine(requiresDir, "test.sqlite");
+    SqliteKnowledgePackage.Create(package, corpus);
+    using var db = new SqliteConnection($"Data Source={package};Mode=ReadOnly;Pooling=False");
+    db.Open();
+    using var command = db.CreateCommand();
+    command.CommandText = "SELECT source_path, valid FROM unlisted_requirements ORDER BY source_path";
+    var states = new Dictionary<string, long>();
+    using (var reader = command.ExecuteReader())
+        while (reader.Read()) states.Add(reader.GetString(0), reader.GetInt64(1));
+    Check(states["Valid.md"] == 1 && states.Count == 9 &&
+        states.Where(x => x.Key != "Valid.md").All(x => x.Value == 0),
+        "REQUIRES invalid missing ambiguous self and cycles fail closed");
+    command.CommandText = "SELECT prerequisite_path FROM unlisted_prerequisites WHERE source_path='Valid.md' ORDER BY prerequisite_path";
+    var paths = new List<string>();
+    using (var reader = command.ExecuteReader()) while (reader.Read()) paths.Add(reader.GetString(0));
+    Check(paths.SequenceEqual(["A.md", "B.md"]), "REQUIRES persists distinct resolved authored paths");
+    command.CommandText = "SELECT count(*) FROM unlisted_prerequisites WHERE source_path <> 'Valid.md'";
+    Check(Convert.ToInt64(command.ExecuteScalar()) == 0 && corpus.Warnings.Count(w => w.Contains("requires")) >= 8,
+        "REQUIRES invalid declarations warn and persist no partial graph");
+    var output = new StringWriter();
+    var lookup = new DiscoveryLookup();
+    var shell = new Shell(output, null, lookup, discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package));
+    shell.Execute("rejected");
+    shell.Execute("missing");
+    shell.Execute("failure");
+    shell.Execute("discover");
+    Check(output.ToString().Contains("\"valid\": locked (0/2)"), "DISCOVER rejected and no-match do not advance");
+    shell.Execute("a");
+    for (var i = 0; i < 9; i++) shell.Execute("other");
+    shell.Execute("b");
+    for (var i = 0; i < 9; i++) shell.Execute("other");
+    shell.Execute("discover");
+    Check(output.ToString().Contains("\"valid\": unlocked") &&
+        output.ToString().Contains("newly-unlocked=1"), "DISCOVER insufficient evidence accumulates beyond eight and unlocks");
+    Check(lookup.Past.All(batch => batch.All(e => !e.Text.Contains("concealed"))) &&
+        !output.ToString().Contains("concealed"), "DISCOVER does not inject unlocked bodies");
+    var freshOutput = new StringWriter();
+    new Shell(freshOutput, null, new DiscoveryLookup(), discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package)).Execute("discover");
+    Check(freshOutput.ToString().Contains("\"valid\": locked (0/2)"), "DISCOVER new session starts locked");
+    var legacyOutput = new StringWriter();
+    var legacyShell = new Shell(legacyOutput, null, new LegacyDiscoveryLookup(), discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package));
+    legacyShell.Execute("a");
+    legacyShell.Execute("b");
+    legacyShell.Execute("discover");
+    Check(legacyOutput.ToString().Contains("\"valid\": locked (0/2)"), "DISCOVER legacy inferred acceptance does not advance");
+}
+finally { Directory.Delete(requiresDir, true); }
+
+var researchDir = Path.Combine(Path.GetTempPath(), "scryer-research-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(researchDir);
+try
+{
+    File.WriteAllText(Path.Combine(researchDir, "A.md"), "---\nid: a\n---\n# A\nordinary");
+    File.WriteAllText(Path.Combine(researchDir, "Hidden.md"), "---\nid: hidden\nunlisted: true\nrequires: [a]\n---\n# Hidden\nsecretmarker " + new string('z', 26000));
+    File.WriteAllText(Path.Combine(researchDir, "Next.md"), "---\nid: next\nunlisted: true\nrequires: [hidden]\n---\n# Next\nanother secret");
+    var package = Path.Combine(researchDir, "test.sqlite");
+    SqliteKnowledgePackage.Create(package, VaultCompiler.Compile(researchDir));
+    var unlocked = new HashSet<string>(StringComparer.Ordinal);
+    var sessionSearch = new SqliteKnowledgeSearch(package, unlocked);
+    var output = new StringWriter();
+    var shell = new Shell(output, null, new DiscoveryLookup(),
+        discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package), sessionUnlocked: unlocked);
+    Check(sessionSearch.Search("secretmarker").Count == 0, "SESSION-SEARCH locked excluded");
+    shell.Execute("research hidden question");
+    shell.Execute("a");
+    Check(sessionSearch.Search("secretmarker").Any(h => h.Section.Path == "Hidden.md") &&
+        SqliteKnowledgePackage.SearchEvidence(package, "secretmarker").Count == 0 &&
+        sessionSearch.Search("another").Count == 0, "SESSION-SEARCH unlocked eligible offline and locked excluded");
+    for (var i = 0; i < 9; i++) shell.Execute("other");
+    shell.Execute("research");
+    Check(output.ToString().Contains("Usage: research") && output.ToString().Contains("Selected evidence articles:") &&
+        output.ToString().Contains("Unlisted articles unlocked (not necessarily selected):") &&
+        output.ToString().Contains("\"hidden\"") && output.ToString().Contains("A.md"),
+        "RESEARCH inventory cumulative and distinguishes unlocked");
+    var modesComposer = new SessionComposer();
+    var realShell = new Shell(new StringWriter(), null, new ScryLookup(sessionSearch, modesComposer),
+        discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package), sessionUnlocked: unlocked);
+    realShell.Execute("scry secretmarker");
+    realShell.Execute("scry --one-call secretmarker");
+    realShell.Execute("scry --snippets secretmarker");
+    Check(modesComposer.Calls.Count == 3 && modesComposer.Calls.All(call => call.Evidence.Any(e => e.Text.Contains("secretmarker"))) &&
+        modesComposer.Selections.Count == 2, "SESSION-SEARCH scry modes use unlocked evidence");
+}
+finally { Directory.Delete(researchDir, true); }
+
+{
+    var selected = new Dictionary<string, string>(StringComparer.Ordinal);
+    void Capture(IReadOnlyList<LocalEvidence> items)
+    {
+        foreach (var item in items) if (item.Path is not null) selected.TryAdd(item.Path, item.Evidence.Title);
+    }
+    var inventoryComposer = new InventoryComposer();
+    var output = new StringWriter();
+    var unlocked = new HashSet<string>(StringComparer.Ordinal);
+    var shell = new Shell(output, null, new ScryLookup(new InventorySearch(), inventoryComposer, captureSupplied: Capture),
+        discoveryRequirements: () => [new("hidden", "hidden", true, ["chosen"])],
+        sessionUnlocked: unlocked, sessionSelectedArticles: selected);
+    inventoryComposer.Mode = "reject";
+    shell.Execute("scry query");
+    shell.Execute("research");
+    Check(output.ToString().Contains("\"chosen\"") && !output.ToString().Contains("\"unselected\"") &&
+        !unlocked.Contains("hidden"), "INVENTORY rejected scry records supplied selection without discovery or ranked hits");
+    selected.Clear();
+    inventoryComposer.Mode = "fail";
+    shell.Execute("scry --one-call query");
+    Check(selected.ContainsKey("chosen") && selected.ContainsKey("unselected") && !unlocked.Contains("hidden"),
+        "INVENTORY failed one-call records supplied evidence without discovery");
+    selected.Clear();
+    shell.Execute("scry query");
+    Check(selected.ContainsKey("chosen") && !selected.ContainsKey("unselected") && !unlocked.Contains("hidden"),
+        "INVENTORY failed selected scry excludes unselected candidates");
+    selected.Clear();
+    void CaptureCreative(IReadOnlyList<SearchHit> hits)
+    {
+        foreach (var hit in hits) selected.TryAdd(hit.Section.Path, hit.Section.Title);
+    }
+    var creative = new InventoryCreativeComposer();
+    var speculation = new Speculation(new InventorySearch(), creative, CaptureCreative);
+    var apocrypha = new Apocrypha(new InventorySearch(), creative, CaptureCreative);
+    foreach (var mode in new[] { "reject", "fail" })
+    {
+        creative.Mode = mode;
+        selected.Clear();
+        try { speculation.Speculate("query", [], [], true); } catch (ScryException) { }
+        Check(selected.Count == 2, "INVENTORY creative speculation " + mode + " records supplied evidence");
+        selected.Clear();
+        try { apocrypha.Generate("query", [], [new("prior", "prior", "prior")], true); } catch (ScryException) { }
+        Check(selected.Count == 2, "INVENTORY creative apocrypha " + mode + " records supplied evidence");
+    }
+    selected.Clear();
+    try { speculation.Speculate("query", [], [new("Chosen", "Section", "chosen source")], true); } catch (ScryException) { }
+    Check(!selected.ContainsKey("chosen") && selected.ContainsKey("unselected"),
+        "INVENTORY creative deduplicated search hit is not newly supplied");
+    selected.Clear();
+    inventoryComposer.InvalidSelection = true;
+    shell.Execute("scry query");
+    Check(selected.Count == 0 && !unlocked.Contains("hidden"),
+        "INVENTORY invalid selection records no candidates and does not discover");
+}
+
+var unlistedDir = Path.Combine(Path.GetTempPath(), "scryer-unlisted-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(unlistedDir);
+try
+{
+    File.WriteAllText(Path.Combine(unlistedDir, "A.md"), "---\nid: a\n---\n# A\ncommon [[Hidden]]");
+    File.WriteAllText(Path.Combine(unlistedDir, "B.md"), "---\nid: b\n---\n# B\ncommon");
+    File.WriteAllText(Path.Combine(unlistedDir, "Hidden.md"), "---\nid: hidden\nunlisted: true\nrequires: [a, b]\n---\n# Hidden\ncommon concealed");
+    File.WriteAllText(Path.Combine(unlistedDir, "Other.md"), "---\nid: other\n---\n# Other\n[[Hidden]]");
+    File.WriteAllText(Path.Combine(unlistedDir, "Isolated.md"), "---\nid: isolated\nunlisted: true\n---\n# Isolated\nconcealed");
+    File.WriteAllText(Path.Combine(unlistedDir, "Invalid.md"), "---\nid: invalid\nunlisted: 'false'\n---\n# Invalid\nconcealed");
+    for (var i = 0; i < 60; i++)
+        File.WriteAllText(Path.Combine(unlistedDir, $"Crowd{i}.md"), $"---\nid: crowd{i}\nunlisted: true\n---\n# Crowd\nneedle");
+    File.WriteAllText(Path.Combine(unlistedDir, "Visible.md"), "---\nid: visible\n---\n# Visible\nneedle");
+    File.WriteAllText(Path.Combine(unlistedDir, "Orr.md"), "---\nid: galaxy.orr\nunlisted: true\n---\n# Orr\nfallback concealed body");
+    File.WriteAllText(Path.Combine(unlistedDir, "links.relationships.yaml"),
+        "version: 1\nrelationships:\n  - subject: hidden\n    predicate: relates_to\n    object: b\n    sources: []\n");
+    var corpus = VaultCompiler.Compile(unlistedDir);
+    var package = Path.Combine(unlistedDir, "test.sqlite");
+    SqliteKnowledgePackage.Create(package, corpus);
+    Check(corpus.Warnings.Any(w => w.Contains("invalid unlisted")) &&
+        SqliteKnowledgePackage.SearchEvidence(package, "concealed").Count == 0,
+        "UNLISTED hides true and invalid metadata from search");
+    Check(SqliteKnowledgePackage.SearchEvidence(package, "common").All(h => h.Section.Path != "Hidden.md") &&
+        SqliteKnowledgePackage.SearchEvidence(package, "common").Count == 2,
+        "UNLISTED excludes hidden hits before search limit");
+    Check(SqliteKnowledgePackage.SearchEvidence(package, "needle").Single().Section.Path == "Visible.md",
+        "UNLISTED hidden matches cannot crowd visible matches out of limit");
+    var requirement = SqliteKnowledgePackage.DiscoveryRequirements(package).Single(r => r.Id == "hidden");
+    Check(requirement.Valid && requirement.Prerequisites.SequenceEqual(["A.md", "B.md"]) &&
+        corpus.Relationships!.Any(r => r.SubjectPath == "Other.md" && r.ObjectPath == "Hidden.md"),
+        "REQUIRES explicit prerequisites exclude extra semantic neighbors");
+    var discoveryOutput = new StringWriter();
+    var discoveryShell = new Shell(discoveryOutput, null, new DiscoveryLookup(),
+        discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package));
+    discoveryShell.Execute("a");
+    discoveryShell.Execute("other");
+    discoveryShell.Execute("discover");
+    Check(discoveryOutput.ToString().Contains("\"hidden\": locked (1/2)"),
+        "REQUIRES extra neighbor cannot substitute for required article");
+    var withoutNeighborOutput = new StringWriter();
+    var withoutNeighborShell = new Shell(withoutNeighborOutput, null, new DiscoveryLookup(),
+        discoveryRequirements: () => SqliteKnowledgePackage.DiscoveryRequirements(package));
+    withoutNeighborShell.Execute("a");
+    withoutNeighborShell.Execute("b");
+    withoutNeighborShell.Execute("discover");
+    Check(withoutNeighborOutput.ToString().Contains("\"hidden\": unlocked"),
+        "REQUIRES all authored prerequisites unlock regardless of extra neighbors");
+    Check(corpus.Relationships!.Any(r => r.SubjectPath == "A.md" && r.ObjectPath == "Hidden.md"),
+        "UNLISTED remains in the compiled oracle graph");
+    var hiddenFallback = OfflineOraclePacket.FromPackage(package, "test", []);
+    Check(hiddenFallback.Previews.Count == 0 &&
+        OfflineOraclePacket.ImprovePreviewFallback(package, hiddenFallback).Previews.Count == 0,
+        "UNLISTED oracle fallback does not expose hidden body");
+}
+finally { Directory.Delete(unlistedDir, true); }
 
 // FLAT-01: the editable selector resource supplies the provider instruction.
 Check(TwoCall.Instructions == PromptFiles.Read("scry-selection.md").TrimEnd('\r', '\n'),
@@ -617,6 +834,70 @@ static bool HasUnpairedSurrogate(string text)
     return false;
 }
 
+sealed class InventorySearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) =>
+        [new(new("chosen", "Chosen", "Section", "chosen source", "chosen", [], []), 2, []),
+         new(new("unselected", "Unselected", "Section", "unselected source", "unselected", [], []), 1, [])];
+}
+
+sealed class InventoryComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
+{
+    public string Mode = "";
+    public bool InvalidSelection;
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => InvalidSelection ? ["invalid"] : ["c1"];
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) => ComposeScry(inquiry, evidence, []);
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history)
+    {
+        if (Mode == "fail") throw new ScryException("scripted failure");
+        return new(evidence[0].Text, [1], true);
+    }
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => [];
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new NotImplementedException();
+}
+
+sealed class InventoryCreativeComposer : ISpeculationComposer, IApocryphaComposer
+{
+    public string Mode = "";
+    private string Respond(IReadOnlyList<CompositionEvidence> evidence)
+    {
+        if (Mode == "fail") throw new ScryException("scripted failure");
+        return evidence[^1].Text;
+    }
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) => Respond(evidence);
+    public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) => Respond(evidence);
+}
+
+sealed class DiscoveryLookup : ILookup, ISessionScryLookup
+{
+    public List<IReadOnlyList<CompositionEvidence>> Past { get; } = [];
+    public string Lookup(string inquiry) => throw new NotSupportedException();
+    public ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, Action<string> trace, Action<string>? researchTrace = null)
+    {
+        if (inquiry == "failure") throw new ScryException("scripted failure");
+        Past.Add(pastEvidence.ToArray());
+        var path = inquiry switch { "a" => "A.md", "b" => "B.md", "rejected" => "A.md", _ => "Other.md" };
+        var evidence = new LocalEvidence(new("title", "heading", "ordinary evidence"), path);
+        return new("answer", inquiry != "rejected" && inquiry != "missing", false,
+            inquiry == "missing", [evidence]);
+    }
+}
+
+sealed class LegacyDiscoveryLookup : ILocalEvidenceLookup
+{
+    public string Lookup(string inquiry) => "answer";
+    public string Lookup(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence,
+        Action<string>? researchTrace = null) => "answer";
+    public string LookupLocal(string inquiry, Action<string> trace, Action<IReadOnlyList<LocalEvidence>> captureEvidence,
+        Action<string>? researchTrace = null)
+    {
+        captureEvidence([new(new("title", "heading", "evidence"), inquiry.ToUpperInvariant() + ".md")]);
+        return "answer";
+    }
+    public bool DirectlyRelated(string left, string right) => false;
+}
+
 sealed class FakeSearch : IKnowledgeSearch
 {
     public IReadOnlyList<SearchHit> Search(string inquiry) => Enumerable.Range(0, 30).Select(i =>
@@ -633,6 +914,7 @@ sealed class SessionSearch : IKnowledgeSearch
 
 sealed class SessionComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
 {
+    public string? RejectInquiry { get; set; }
     public List<(IReadOnlyList<CompositionEvidence> Evidence, IReadOnlyList<SessionExchange> History)> Calls { get; } = [];
     public List<TwoCallRequest> Selections { get; } = [];
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) { Selections.Add(request); return ["c1"]; }
@@ -640,7 +922,7 @@ sealed class SessionComposer : IEntryComposer, ITwoCallSelector, ISingleScryComp
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history)
     {
         Calls.Add((evidence.ToArray(), history.ToArray()));
-        return new("A synthesized answer.", [evidence.Count], true);
+        return new(inquiry == RejectInquiry ? evidence[0].Text : "A synthesized answer.", [evidence.Count], true);
     }
     public IReadOnlyList<string> Select(StartSelectionRequest request) => [];
     public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new NotImplementedException();

@@ -16,6 +16,22 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+**Review the unlisted experiment:** newly compiled packages exclude unlisted
+articles from search until session unlock while retaining oracle graph visibility. Explicit authored
+prerequisites unlock for the session after validated scry evidence encounters;
+unlocked bodies are not automatically supplied as evidence. Review metadata
+warnings, existing package rebuilds, discovery diagnostics and usability separately.
+Offline checks do not establish live grounding or secrecy; live evaluation
+requires consent. This is distinct from the unapproved secret-article proposal.
+`research` now lists cumulative selected evidence articles and separately unlocked
+unlisted articles locally. Review normal search relevance and subsequent evidence
+reuse after unlock separately; synthetic checks include `SESSION-SEARCH locked
+excluded`, `SESSION-SEARCH unlocked eligible offline and locked excluded`, and
+`RESEARCH inventory cumulative and distinguishes unlocked` in `TwoCallChecks`.
+Inventory records supplied evidence even on failed or rejected compositions;
+the `INVENTORY` synthetic checks exercise those cases and discovery isolation.
+Both oracle fallback preview paths now omit unlisted bodies conservatively.
+
 **Security follow-up:** `Microsoft.Bcl.Cryptography` is directly pinned to
 10.0.16 for CVE-2026-128145; the application package audit reports no vulnerable
 packages with the current sources. The local .NET 10 runtime observed during

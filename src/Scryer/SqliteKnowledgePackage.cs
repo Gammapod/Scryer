@@ -14,6 +14,35 @@ public sealed record RelationshipSearchResult(string RecordId, string Heading, s
 // Experimental development package. It is not an access-control boundary.
 public static class SqliteKnowledgePackage
 {
+    public sealed record DiscoveryRequirement(string Path, string Id, bool Valid, IReadOnlyList<string> Prerequisites);
+
+    public static IReadOnlyList<DiscoveryRequirement> DiscoveryRequirements(string path)
+    {
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = """
+                SELECT r.source_path, d.record_id, r.valid, p.prerequisite_path
+                FROM unlisted_requirements r JOIN documents d ON d.source_path = r.source_path
+                LEFT JOIN unlisted_prerequisites p ON p.source_path = r.source_path
+                ORDER BY r.source_path, p.prerequisite_path
+                """;
+            using var reader = command.ExecuteReader();
+            var rows = new List<(string Path, string Id, bool Valid, string? Prerequisite)>();
+            while (reader.Read()) rows.Add((reader.GetString(0), reader.GetString(1), reader.GetInt64(2) == 1,
+                reader.IsDBNull(3) ? null : reader.GetString(3)));
+            return rows.GroupBy(r => (r.Path, r.Id, r.Valid))
+                .Select(g => new DiscoveryRequirement(g.Key.Path, g.Key.Id, g.Key.Valid,
+                    g.Select(r => r.Prerequisite).OfType<string>().ToArray())).ToArray();
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            throw new ScryException("Discovery unavailable. Rebuild or check the knowledge package.");
+        }
+    }
     public static (IReadOnlyList<RelationshipSearchResult> Hits, NavigationResult? Result) NavigateScripted(string path, string query)
     {
         try
@@ -155,6 +184,13 @@ public static class SqliteKnowledgePackage
                     source_path TEXT PRIMARY KEY, record_id TEXT NOT NULL, markdown TEXT NOT NULL,
                     salience TEXT, invalid_salience INTEGER NOT NULL
                 );
+                CREATE TABLE unlisted_documents (source_path TEXT PRIMARY KEY REFERENCES documents(source_path), unlockable INTEGER NOT NULL);
+                CREATE TABLE unlisted_requirements (source_path TEXT PRIMARY KEY REFERENCES unlisted_documents(source_path), valid INTEGER NOT NULL);
+                CREATE TABLE unlisted_prerequisites (
+                    source_path TEXT NOT NULL REFERENCES unlisted_requirements(source_path),
+                    prerequisite_path TEXT NOT NULL REFERENCES documents(source_path),
+                    PRIMARY KEY (source_path, prerequisite_path)
+                );
                 CREATE TABLE sections (
                     id INTEGER PRIMARY KEY, record_id TEXT NOT NULL, title TEXT NOT NULL,
                     heading TEXT NOT NULL, body TEXT NOT NULL, source_path TEXT NOT NULL,
@@ -192,6 +228,31 @@ public static class SqliteKnowledgePackage
                 insertDocument.Parameters.AddWithValue("$salience", (object?)document.Salience ?? DBNull.Value);
                 insertDocument.Parameters.AddWithValue("$invalid", document.InvalidSalience ? 1 : 0);
                 insertDocument.ExecuteNonQuery();
+                if (document.Unlisted)
+                {
+                    using var hidden = db.CreateCommand();
+                    hidden.CommandText = "INSERT INTO unlisted_documents VALUES ($path, $unlockable)";
+                    hidden.Parameters.AddWithValue("$path", document.Path);
+                    hidden.Parameters.AddWithValue("$unlockable", document.InvalidUnlisted ? 0 : 1);
+                    hidden.ExecuteNonQuery();
+                }
+            }
+            foreach (var document in corpus.Documents.Where(d => d.Unlisted))
+            {
+                using var status = db.CreateCommand();
+                status.CommandText = "INSERT INTO unlisted_requirements VALUES ($path, $valid)";
+                status.Parameters.AddWithValue("$path", document.Path);
+                status.Parameters.AddWithValue("$valid", document.ValidRequires ? 1 : 0);
+                status.ExecuteNonQuery();
+                if (!document.ValidRequires) continue;
+                foreach (var prerequisite in document.PrerequisitePaths ?? [])
+                {
+                    using var insert = db.CreateCommand();
+                    insert.CommandText = "INSERT INTO unlisted_prerequisites VALUES ($path, $prerequisite)";
+                    insert.Parameters.AddWithValue("$path", document.Path);
+                    insert.Parameters.AddWithValue("$prerequisite", prerequisite);
+                    insert.ExecuteNonQuery();
+                }
             }
             for (var index = 0; index < corpus.Sections.Count; index++)
             {
@@ -358,9 +419,9 @@ public static class SqliteKnowledgePackage
         }
     }
 
-    public static IReadOnlyList<SearchHit> SearchEvidence(string path, string query)
+    public static IReadOnlyList<SearchHit> SearchEvidence(string path, string query, IReadOnlySet<string>? unlocked = null)
     {
-        try { return SearchEvidenceCore(path, query); }
+        try { return SearchEvidenceCore(path, query, unlocked); }
         catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
         {
             throw new ScryException("Knowledge package is missing, incompatible, or unreadable. Rebuild or check the package.");
@@ -435,7 +496,7 @@ public static class SqliteKnowledgePackage
         }
     }
 
-    private static IReadOnlyList<SearchHit> SearchEvidenceCore(string path, string query)
+    private static IReadOnlyList<SearchHit> SearchEvidenceCore(string path, string query, IReadOnlySet<string>? unlocked)
     {
         // FTS syntax is not accepted from user input. Each word is a literal term.
         var terms = Regex.Matches(query, @"[\p{L}\p{N}]+").Select(m => m.Value)
@@ -457,12 +518,15 @@ public static class SqliteKnowledgePackage
         using (validate.ExecuteReader()) { }
         if (terms.Length == 0) return [];
         var expression = string.Join(" OR ", terms.Select(term => $"\"{term}\""));
-        var hits = RunSearch(db, $"{{title heading aliases body}} : ({expression})", schemaVersion, limit: false);
+        using var checkUnlisted = db.CreateCommand();
+        checkUnlisted.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='unlisted_documents'";
+        var hasUnlisted = Convert.ToInt32(checkUnlisted.ExecuteScalar()) != 0;
+        var hits = RunSearch(db, $"{{title heading aliases body}} : ({expression})", schemaVersion, hasUnlisted, unlocked);
         if (hits.Count != 0)
         {
             // Titles and aliases are repeated for every section. If this note
             // has section-level matches, suppress its title/alias-only sections.
-            var direct = RunSearch(db, $"{{heading body}} : ({expression})", schemaVersion, limit: false);
+            var direct = RunSearch(db, $"{{heading body}} : ({expression})", schemaVersion, hasUnlisted, unlocked);
             var directPaths = direct.Select(hit => hit.Section.Path).ToHashSet(StringComparer.Ordinal);
             var directSections = direct.Select(hit => (hit.Section.Path, hit.Section.Heading, hit.Section.Text)).ToHashSet();
             return hits.Where(hit => !directPaths.Contains(hit.Section.Path) ||
@@ -470,26 +534,29 @@ public static class SqliteKnowledgePackage
         }
         // Metadata-only matches are useful for discovery, but should not crowd
         // out sections whose actual content matches the inquiry.
-        return schemaVersion == 1 ? hits : RunSearch(db, expression, schemaVersion);
+        return schemaVersion == 1 ? hits : RunSearch(db, expression, schemaVersion, hasUnlisted, unlocked).Take(50).ToArray();
     }
 
-    private static IReadOnlyList<SearchHit> RunSearch(SqliteConnection db, string expression, int schemaVersion, bool limit = true)
+    private static IReadOnlyList<SearchHit> RunSearch(SqliteConnection db, string expression, int schemaVersion, bool hasUnlisted, IReadOnlySet<string>? unlocked)
     {
         using var command = db.CreateCommand();
         command.CommandText = """
             SELECT s.record_id, s.title, s.heading, s.body, s.source_path, s.aliases_json, s.links_json,
                    bm25(section_search, 0.5, 8.0, 0.5, 3.0, 0.1) AS rank,
-            """ + (schemaVersion >= 4 ? "d.salience, COALESCE(d.invalid_salience, 0)" : "NULL, 0") + """
+            """ + (schemaVersion >= 4 ? "d.salience, COALESCE(d.invalid_salience, 0)" : "NULL, 0") +
+            (hasUnlisted ? ", EXISTS (SELECT 1 FROM unlisted_documents u WHERE u.source_path = s.source_path)" : ", 0") + """
 
             FROM section_search JOIN sections s ON s.id = section_search.rowid
             LEFT JOIN documents d ON d.source_path = s.source_path
-            WHERE section_search MATCH $query ORDER BY rank, s.record_id, s.heading
-            """ + (limit ? " LIMIT 50" : "");
+            WHERE section_search MATCH $query
+             ORDER BY rank, s.record_id, s.heading
+            """;
         command.Parameters.AddWithValue("$query", expression);
         using var reader = command.ExecuteReader();
         var hits = new List<SearchHit>();
         while (reader.Read())
         {
+            if (reader.GetInt32(10) != 0 && !(unlocked?.Contains(reader.GetString(4)) ?? false)) continue;
             var section = new KnowledgeSection(reader.GetString(0), reader.GetString(1), reader.GetString(2),
                 reader.GetString(3), reader.GetString(4),
                 JsonSerializer.Deserialize<string[]>(reader.GetString(5)) ?? throw new JsonException(),

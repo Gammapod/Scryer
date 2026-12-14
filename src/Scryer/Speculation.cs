@@ -39,44 +39,56 @@ public interface IApocrypha
         IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null);
 }
 
-public sealed class Speculation(IKnowledgeSearch search, ISpeculationComposer composer) : ISpeculation
+public sealed class Speculation(IKnowledgeSearch search, ISpeculationComposer composer, Action<IReadOnlyList<SearchHit>>? capture = null) : ISpeculation
 {
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
     {
-        var selected = CreativeEvidence.Select(search, query, pastEvidence, newSearch);
+        var selected = CreativeEvidence.Select(search, query, pastEvidence, newSearch, out var hits);
+        capture?.Invoke(hits);
         var result = composer.Speculate(query, history, selected, startLabel).Trim();
-        return CreativeEvidence.Validate(result, selected, startLabel, "speculation");
+        var validated = CreativeEvidence.Validate(result, selected, startLabel, "speculation");
+        return validated;
     }
 }
 
-public sealed class Apocrypha(IKnowledgeSearch search, IApocryphaComposer composer) : IApocrypha
+public sealed class Apocrypha(IKnowledgeSearch search, IApocryphaComposer composer, Action<IReadOnlyList<SearchHit>>? capture = null) : IApocrypha
 {
     public string Generate(string? query, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
     {
         if (pastEvidence.Count == 0)
             throw new ScryException("Apocrypha requires evidence from the most recent scry.");
-        var selected = CreativeEvidence.Select(search, query, pastEvidence, newSearch);
+        var selected = CreativeEvidence.Select(search, query, pastEvidence, newSearch, out var hits);
+        capture?.Invoke(hits);
         var result = composer.Apocrypha(query, history, selected, startLabel).Trim();
-        return CreativeEvidence.Validate(result, selected, startLabel, "apocrypha");
+        var validated = CreativeEvidence.Validate(result, selected, startLabel, "apocrypha");
+        return validated;
     }
 }
 
 internal static class CreativeEvidence
 {
     public static CompositionEvidence[] Select(IKnowledgeSearch search, string? query,
-        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch)
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, out IReadOnlyList<SearchHit> hits)
     {
         var evidence = pastEvidence.ToList();
+        hits = [];
         if (newSearch)
         {
             if (string.IsNullOrWhiteSpace(query))
                 throw new ScryException("--new-search requires a question.");
             search.Validate();
-            evidence.AddRange(search.Search(query).Take(ScryWorkflow.EvidenceLimit)
-                .Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text))
-                .ToArray());
+            var supplied = new List<SearchHit>();
+            var seen = evidence.ToHashSet();
+            foreach (var hit in search.Search(query).Take(ScryWorkflow.EvidenceLimit))
+            {
+                var item = new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text);
+                if (!seen.Add(item)) continue;
+                evidence.Add(item);
+                supplied.Add(hit);
+            }
+            hits = supplied;
         }
         return evidence.Distinct().ToArray();
     }

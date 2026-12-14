@@ -6,7 +6,7 @@ using YamlDotNet.RepresentationModel;
 
 namespace Scryer;
 
-public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false, bool ProvisionalId = false);
+public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false, bool ProvisionalId = false, bool Unlisted = false, bool InvalidUnlisted = false, IReadOnlyList<string>? Requires = null, bool ValidRequires = false, IReadOnlyList<string>? PrerequisitePaths = null);
 public sealed record VaultCompilation(IReadOnlyList<VaultDocument> Documents,
     IReadOnlyList<KnowledgeSection> Sections, IReadOnlyList<string> Warnings,
     IReadOnlyList<ResolvedLink>? Links = null, IReadOnlyList<SemanticRelationship>? Relationships = null);
@@ -43,6 +43,9 @@ public static class VaultCompiler
             string? id = null;
             string? salience = null;
             var invalidSalience = false;
+            var unlisted = false;
+            var invalidUnlisted = false;
+            string[]? requires = null;
             string[] aliases = [];
             var front = Regex.Match(markdown, FrontmatterPattern);
             if (front.Success)
@@ -78,14 +81,38 @@ public static class VaultCompiler
                                 warnings.Add($"{relative}: empty or non-scalar salience; raw metadata retained");
                             }
                         }
+                        if (map.Children.TryGetValue(new YamlScalarNode("unlisted"), out var unlistedNode))
+                        {
+                            if (unlistedNode is YamlScalarNode flag && flag.Style == ScalarStyle.Plain &&
+                                (flag.Value == "true" || flag.Value == "false"))
+                                unlisted = flag.Value == "true";
+                            else
+                            {
+                                unlisted = true;
+                                invalidUnlisted = true;
+                                warnings.Add($"{relative}: invalid unlisted boolean; treated as unlisted");
+                            }
+                        }
+                        if (map.Children.TryGetValue(new YamlScalarNode("requires"), out var requiresNode) &&
+                            requiresNode is YamlSequenceNode required && required.Children.Count > 0 &&
+                            required.Children.All(n => n is YamlScalarNode s && !string.IsNullOrWhiteSpace(s.Value)))
+                            requires = required.Children.Cast<YamlScalarNode>().Select(n => n.Value!.Trim()).ToArray();
                     }
                     else if (yaml.Documents.Count > 0)
+                    {
+                        unlisted = true;
+                        invalidUnlisted = true;
                         warnings.Add($"{relative}: frontmatter is not a mapping");
+                    }
                 }
-                catch (YamlException e) { warnings.Add($"{relative}: invalid YAML ({e.Message}); raw metadata retained"); }
+                catch (YamlException e) { unlisted = true; invalidUnlisted = true; warnings.Add($"{relative}: invalid YAML ({e.Message}); raw metadata retained; treated as unlisted"); }
             }
             else if (Regex.IsMatch(markdown, @"\A\uFEFF?---[ \t]*\r?\n"))
+            {
+                unlisted = true;
+                invalidUnlisted = true;
                 warnings.Add($"{relative}: unterminated frontmatter; indexed as Markdown");
+            }
             var provisional = string.IsNullOrWhiteSpace(id);
             if (provisional)
             {
@@ -94,7 +121,7 @@ public static class VaultCompiler
             }
             else if (!ids.TryAdd(id!, relative))
                 warnings.Add($"{relative}: duplicate id '{id}' also used by {ids[id!]}; identities are ambiguous");
-            documents.Add(new(relative, id!, markdown, salience, invalidSalience, provisional));
+            documents.Add(new(relative, id!, markdown, salience, invalidSalience, provisional, unlisted, invalidUnlisted, requires));
             var title = Path.GetFileNameWithoutExtension(path);
             var headings = Markdown.Parse(body).OfType<HeadingBlock>().ToArray();
             var starts = headings.Select(h => h.Span.Start).ToArray();
@@ -108,10 +135,61 @@ public static class VaultCompiler
                 AddSection(sections, id!, title, heading, body[starts[i]..end], relative, aliases, frontmatter);
             }
         }
+        ValidateRequirements(documents, warnings);
         var links = LinkResolver.Resolve(documents, sections, warnings);
         var authored = RelationshipCompiler.Compile(root, files, documents, sections, warnings);
         var relationships = RelationshipCompiler.IncludeWikiLinks(authored, links, documents, sections);
         return new(documents, sections, warnings, links, relationships);
+    }
+
+    private static void ValidateRequirements(List<VaultDocument> documents, List<string> warnings)
+    {
+        var ids = documents.GroupBy(d => d.RecordId, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
+        var graph = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        foreach (var document in documents.Where(d => d.Unlisted))
+        {
+            var paths = new HashSet<string>(StringComparer.Ordinal);
+            var valid = !document.InvalidUnlisted && !document.ProvisionalId &&
+                ids[document.RecordId].Length == 1 && document.Requires is { Count: > 0 };
+            if (valid)
+                foreach (var id in document.Requires!)
+                {
+                    if (!ids.TryGetValue(id, out var matches) || matches.Length != 1 ||
+                        matches[0].ProvisionalId || matches[0].Path == document.Path)
+                    {
+                        valid = false;
+                        break;
+                    }
+                    paths.Add(matches[0].Path);
+                }
+            if (valid) graph.Add(document.Path, paths.OrderBy(p => p, StringComparer.Ordinal).ToArray());
+            else warnings.Add($"{document.Path}: invalid requires (missing, malformed, ambiguous, or self reference); cannot unlock");
+        }
+        // Only nodes actually participating in a cycle are invalidated; a dependency
+        // on one cannot be encountered through discovery until it is itself usable.
+        bool InCycle(string start)
+        {
+            var pending = new Stack<string>(graph[start]);
+            var visited = new HashSet<string>(StringComparer.Ordinal);
+            while (pending.TryPop(out var current))
+            {
+                if (current == start) return true;
+                if (visited.Add(current) && graph.TryGetValue(current, out var next))
+                    foreach (var path in next) pending.Push(path);
+            }
+            return false;
+        }
+        var cyclic = graph.Keys.Where(InCycle).ToHashSet(StringComparer.Ordinal);
+        for (var i = 0; i < documents.Count; i++)
+        {
+            var document = documents[i];
+            if (!document.Unlisted || !graph.TryGetValue(document.Path, out var paths)) continue;
+            if (cyclic.Contains(document.Path))
+                warnings.Add($"{document.Path}: cyclic requires; cannot unlock");
+            else
+                documents[i] = document with { ValidRequires = true, PrerequisitePaths = paths };
+        }
     }
 
     private static void AddSection(List<KnowledgeSection> sections, string id, string title, string heading,

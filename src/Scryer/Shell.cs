@@ -47,10 +47,15 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     Func<string, IReadOnlyList<string>, OfflineOraclePacket.Packet>? oraclePreview = null,
     IOracleComposer? oracle = null,
     Func<IReadOnlyList<OracleTrailPreview.ScryRecord>, bool, OracleTrailPreview.Result>? trailPreview = null,
-    Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null)
+    Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
+    Func<IReadOnlyList<SqliteKnowledgePackage.DiscoveryRequirement>>? discoveryRequirements = null,
+    HashSet<string>? sessionUnlocked = null, Dictionary<string, string>? sessionSelectedArticles = null)
 {
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
+    private readonly HashSet<string> encountered = new(StringComparer.Ordinal);
+    private readonly HashSet<string> unlocked = sessionUnlocked ?? new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> selectedArticles = sessionSelectedArticles ?? new(StringComparer.Ordinal);
     private string[] relatedTopics = [];
 
     public bool Execute(string input)
@@ -71,7 +76,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         var split = input.IndexOf(' ');
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
-        if (name is "help" or "scry" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle")
+        if (name is "help" or "scry" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle" or "discover" or "research")
             return Run(new(name, args), 0);
 
         if (parser is null)
@@ -117,7 +122,36 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         {
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--one-call|--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], oracle [query], preview-oracle, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scry [--one-call|--snippets] [--alias] <inquiry>, research, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], oracle [query], preview-oracle, discover, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                break;
+            case "research":
+                if (argument.Length != 0) { output.WriteLine("Usage: research"); break; }
+                output.WriteLine("[RESEARCH] Selected evidence articles:");
+                foreach (var item in selectedArticles)
+                    output.WriteLine($"  · {System.Text.Json.JsonSerializer.Serialize(item.Value)} ({System.Text.Json.JsonSerializer.Serialize(item.Key)})");
+                if (selectedArticles.Count == 0) output.WriteLine("  (none)");
+                output.WriteLine("Unlisted articles unlocked (not necessarily selected):");
+                try
+                {
+                    if (discoveryRequirements is null) { output.WriteLine("  (unavailable)"); break; }
+                    var items = discoveryRequirements().Where(r => unlocked.Contains(r.Path)).ToArray();
+                    foreach (var item in items) output.WriteLine($"  · {System.Text.Json.JsonSerializer.Serialize(item.Id)}");
+                    if (items.Length == 0) output.WriteLine("  (none)");
+                }
+                catch (ScryException e) { output.WriteLine(e.Message); }
+                break;
+            case "discover":
+                if (argument.Length != 0) { output.WriteLine("Usage: discover"); break; }
+                output.WriteLine("[DISCOVER] local session status; article IDs may reveal setting information");
+                try
+                {
+                    if (discoveryRequirements is null) { output.WriteLine("Discovery is unavailable."); break; }
+                    foreach (var item in discoveryRequirements())
+                        output.WriteLine($"  · {System.Text.Json.JsonSerializer.Serialize(item.Id)}: " +
+                            (unlocked.Contains(item.Path) ? "unlocked" : !item.Valid || item.Prerequisites.Count == 0 ? "invalid" :
+                            $"locked ({item.Prerequisites.Count(encountered.Contains)}/{item.Prerequisites.Count})"));
+                }
+                catch (ScryException e) { output.WriteLine(e.Message); }
                 break;
             case "oracle":
                 if (automatic) output.WriteLine("[ORACLE] (automatic)");
@@ -231,19 +265,21 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 var noMatch = false;
                 var emptySelection = false;
                 var accepted = false;
+                var explicitlyValidated = false;
                 IReadOnlyList<SearchHit>? rankedHits = null;
                 try
                 {
                     if (lookup is ISessionScryLookup sessionLookup)
                     {
                         var recent = context.RecentExchanges();
-                        var past = context.PastEvidence();
+                        var past = PastEvidence();
                         var outcome = sessionLookup.LookupOutcome(argument, scryOptions, recent, past, LookupTrace, researchTrace);
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
                         noMatch = outcome.NoMatch;
                         emptySelection = outcome.EmptySelection;
                         accepted = outcome.Accepted;
+                        explicitlyValidated = outcome.Accepted;
                         rankedHits = outcome.RankedHits;
                         usedLocalEvidence = outcome.Evidence.ToArray();
                         usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
@@ -257,6 +293,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         noMatch = outcome.NoMatch;
                         emptySelection = outcome.EmptySelection;
                         accepted = outcome.Accepted;
+                        explicitlyValidated = outcome.Accepted;
                         rankedHits = outcome.RankedHits;
                         usedLocalEvidence = outcome.Evidence.ToArray();
                         usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
@@ -269,6 +306,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         noMatch = outcome.NoMatch;
                         emptySelection = outcome.EmptySelection;
                         accepted = outcome.Accepted;
+                        explicitlyValidated = outcome.Accepted;
                         rankedHits = outcome.RankedHits;
                         usedLocalEvidence = outcome.Evidence.ToArray();
                         usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
@@ -312,7 +350,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 if (accepted)
                 {
                     context.RecordEvidence(usedLocalEvidence.Count > 0 ? usedLocalEvidence : usedEvidence.Select(e => new LocalEvidence(e, null)).ToArray());
+                    foreach (var item in usedLocalEvidence)
+                        if (!string.IsNullOrEmpty(item.Path)) selectedArticles.TryAdd(item.Path, item.Evidence.Title);
                 }
+                if (explicitlyValidated && !noMatch && !emptySelection)
+                    Discover(usedLocalEvidence);
                 if (!scryHeading) output.WriteLine($"[SCRY] {Quote(argument)}");
                 output.WriteLine();
                 output.WriteLine(result);
@@ -376,7 +418,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 try
                 {
                     var recent = context.RecentExchanges();
-                    var past = context.PastEvidence();
+                    var past = PastEvidence();
                     if (request.Name == "apocrypha")
                     {
                         past = selectedApocrypha ?? SelectApocryphaEvidence();
@@ -425,6 +467,22 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             // An optional local search must not invalidate a completed oracle.
             relatedTopics = [];
         }
+    }
+
+    private CompositionEvidence[] PastEvidence() => context.PastEvidence();
+
+    private void Discover(IReadOnlyList<LocalEvidence> evidence)
+    {
+        foreach (var path in evidence.Select(e => e.Path).OfType<string>())
+            if (path.Length > 0) encountered.Add(path);
+        if (discoveryRequirements is null) return;
+        try
+        {
+            var newlyUnlocked = discoveryRequirements().Where(item => item.Valid && item.Prerequisites.Count > 0 &&
+                item.Prerequisites.All(encountered.Contains) && unlocked.Add(item.Path)).ToArray();
+            output.WriteLine($"  · state=discover encountered={encountered.Count} newly-unlocked={newlyUnlocked.Length} total-unlocked={unlocked.Count}");
+        }
+        catch (ScryException e) { output.WriteLine($"  · state=discover unavailable: {e.Message}"); }
     }
 
     private void ShowRelatedTopics(IReadOnlyList<SearchHit> ranked, IEnumerable<string> anchorPaths)

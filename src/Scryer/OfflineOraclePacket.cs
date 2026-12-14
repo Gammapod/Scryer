@@ -84,6 +84,7 @@ public static class OfflineOraclePacket
             if (packet.Status == "ok" && packet.AnchorSource == "fallback")
             {
                 var path = packet.AnchorPaths.Single().Key;
+                if (IsUnlisted(db, path)) return packet with { Previews = [], PreviewsOmitted = true };
                 using var command = db.CreateCommand();
                 command.CommandText = "SELECT heading, body FROM sections WHERE source_path=$path ORDER BY id";
                 command.Parameters.AddWithValue("$path", path);
@@ -129,6 +130,17 @@ public static class OfflineOraclePacket
         return trimmed.Length > 0 && !trimmed.StartsWith('#');
     });
 
+    private static bool IsUnlisted(Microsoft.Data.Sqlite.SqliteConnection db, string path)
+    {
+        using var exists = db.CreateCommand();
+        exists.CommandText = "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='unlisted_documents'";
+        if (Convert.ToInt32(exists.ExecuteScalar()) == 0) return false;
+        using var query = db.CreateCommand();
+        query.CommandText = "SELECT count(*) FROM unlisted_documents WHERE source_path=$path";
+        query.Parameters.AddWithValue("$path", path);
+        return Convert.ToInt32(query.ExecuteScalar()) != 0;
+    }
+
     // Deliberately separate from FromPackage: changing the provider's input is not
     // part of the interactive preview experiment.
     public static Packet ImprovePreviewFallback(string packagePath, Packet packet)
@@ -140,6 +152,7 @@ public static class OfflineOraclePacket
             using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
                 { DataSource = packagePath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
             db.Open();
+            if (IsUnlisted(db, path)) return packet with { Previews = [], PreviewsOmitted = true };
             using var command = db.CreateCommand();
             command.CommandText = "SELECT heading, body FROM sections WHERE source_path=$path ORDER BY id";
             command.Parameters.AddWithValue("$path", path);

@@ -10,9 +10,9 @@ public interface IKnowledgeSearch
         throw new ScryException("Full article retrieval is unavailable for this knowledge source.");
 }
 
-public sealed class SqliteKnowledgeSearch(string packagePath) : IKnowledgeSearch
+public sealed class SqliteKnowledgeSearch(string packagePath, IReadOnlySet<string>? unlocked = null) : IKnowledgeSearch
 {
-    public IReadOnlyList<SearchHit> Search(string inquiry) => SqliteKnowledgePackage.SearchEvidence(packagePath, inquiry);
+    public IReadOnlyList<SearchHit> Search(string inquiry) => SqliteKnowledgePackage.SearchEvidence(packagePath, inquiry, unlocked);
     public CompositionEvidence GetArticle(string path) => SqliteKnowledgePackage.ReadArticleBody(packagePath, path);
     public CompositionEvidence? GetArticleContext(KnowledgeSection section) => SqliteKnowledgePackage.ReadArticleContext(packagePath, section);
     public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => EdgeWalk.ReadEdges(packagePath, path);

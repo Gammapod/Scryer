@@ -48,8 +48,51 @@ Logging is off by default. To record a session, launch with
 the previous log; review it before sharing.
 
 Startup fails if compilation fails rather than falling back to another corpus.
-Selected vault excerpts or full article bodies are sent to the composition
-provider. Full-vault compilation is not an access-control mechanism.
+Selected vault excerpts are sent to the composition provider. Full-vault compilation is not
+an access-control mechanism.
+
+### Experimental unlisted articles
+
+Newly compiled packages interpret the exact plain YAML boolean `unlisted: true`
+as exclusion from search results, including metadata-only search and search-backed
+menus. `unlisted: false` and an absent field remain searchable. Invalid values,
+malformed or unterminated frontmatter are excluded from search and cannot unlock;
+compilation warns. Rebuild existing packages: older packages remain readable but
+do not enforce this label. The label is not secrecy or access control.
+
+Unlisted articles and their relationships remain visible in oracle graphs,
+including before unlock; oracle omits unlisted fallback source previews even
+when otherwise eligible. Offline inspection, package contents, graph metadata,
+and other navigation tools may disclose them too.
+
+An unlisted article needs a nonempty YAML `requires` list of authored article
+IDs, for example `requires: [article.one, article.two]`. Missing, malformed,
+ambiguous, self-referential or cyclic requirements warn and cannot unlock.
+After an explicitly validated scry, including an insufficient answer, the
+selected evidence paths accumulate for this session. When all required paths
+have been encountered, the article unlocks until the session ends. Unlocking
+alone does not encounter an article or cascade, change the answer, or send its
+body to a provider. Rejected and no-match scrys do not advance discovery.
+`discover` shows local unlock status and prerequisite counts; its article IDs may
+reveal setting information. Unlocked articles become eligible for normal session
+search, including scry modes, creative new searches and related topics; ranking
+and selection still apply. Locked articles remain excluded before search limits.
+Standalone offline search excludes unlisted articles unless session state is
+explicitly supplied. Selected content can be sent to the provider under the
+usual rules; validated scry evidence may satisfy later prerequisites. `research`
+locally lists cumulative selected evidence articles separately from unlocked
+unlisted articles; unlocking does not imply selection. It makes no provider call.
+The inventory includes evidence supplied to factual or creative composition even
+when composition fails or its answer is rejected; it excludes unselected search
+candidates. Such failures never advance discovery.
+Rebuild packages for the prerequisite graph; older packages report discovery
+unavailable. This experiment does not guarantee grounding or model compliance.
+Offline synthetic coverage includes `SESSION-SEARCH locked excluded`,
+`SESSION-SEARCH unlocked eligible offline and locked excluded`,
+`SESSION-SEARCH scry modes use unlocked evidence`, and `RESEARCH inventory
+cumulative and distinguishes unlocked` in `TwoCallChecks`. The `INVENTORY`
+synthetic checks cover rejected and failed factual and creative composition,
+deduplication, invalid selection, and discovery isolation.
 
 The application version is declared in `src/Scryer/Scryer.csproj`, currently
 `0.5.0`. The interactive banner shows the assembly informational version
@@ -77,6 +120,8 @@ support may render the box and bullet poorly.
 | `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
 | `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
 | `oracle [query]` | Explicitly ask the selected provider where the bounded graph suggests an answer might be found. |
+| `discover` | Show local session unlock status without a provider call. |
+| `research` | List selected evidence articles and unlocked unlisted articles locally. No model call. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
 | `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
 | `exit` | End the session. No model call. |
@@ -102,7 +147,8 @@ without a provider fallback. The selected provider receives the query and graph
 identities and predicates plus bounded source excerpts, which may disclose setting
 information. Up to one retained validated-scry excerpt per resolved session anchor
 is sent, preferring substantive selected text over heading-only text; absent session
-anchors, the first substantive compiled Orr section is used if available.
+anchors, the first substantive compiled Orr section is used if available and
+not marked unlisted.
 Excerpts are limited to 600 UTF-16 units each and 1,800 total; missing or truncated
 previews are indicated. Generated history is not source evidence and local paths
 are not sent. Earlier scry queries and selected metadata, graph identities, predicates
@@ -393,8 +439,9 @@ flowchart TD
 ```
 
 Selected sections and introductions are used without match-count-driven
-full-article substitution. They may include author-facing material; there is no
-publication or access filter. Retrieval-only metadata is
+full-article substitution. Unlocking does not add unlisted bodies as evidence.
+Sources may include author-facing material; the unlisted search filter is not a
+general publication or access filter. Retrieval-only metadata is
 not passed to the composer. Assessment does not resolve subject/aspect
 independently or use a confidence threshold. Validation checks
 nonempty output, a 3,000 UTF-16-character maximum and complete verbatim
@@ -514,7 +561,8 @@ reported; short IDs and suffix matches are not guessed. ID uniqueness is
 case-insensitive; relationship endpoint paths and IDs must match exactly. Invalid
 or oversized ID/predicate fields are omitted. The preview includes bounded source
 excerpts shared with the explicit oracle. For fallback, both select
-the first compiled section with a nonblank, non-heading line in section ID order;
+the first compiled section with a nonblank, non-heading line in section ID order,
+unless the fallback is marked unlisted;
 if none exists they report omission. Connection labels distinguish shared anchors,
 direct semantic edges and two-edge paths through a neighbor, with directed path edges;
 not-found applies only to the displayed bounded graph.

@@ -70,11 +70,14 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
     private readonly IEdgeWalkGraph? graph;
+    private readonly Action<IReadOnlyList<LocalEvidence>>? captureSupplied;
 
-    public ScryLookup(IKnowledgeSearch search, IEntryComposer composer, IEdgeWalkGraph? graph = null)
+    public ScryLookup(IKnowledgeSearch search, IEntryComposer composer, IEdgeWalkGraph? graph = null,
+        Action<IReadOnlyList<LocalEvidence>>? captureSupplied = null)
     {
         this.search = search;
         this.composer = composer;
+        this.captureSupplied = captureSupplied;
         this.graph = graph ?? search as IEdgeWalkGraph ??
             (search is SqliteKnowledgeSearch sqlite ? new SqliteEdgeWalkGraph(sqlite) : null);
     }
@@ -150,6 +153,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             trace($"state=compose prompt=scry-one-call evidence={evidence.Length}");
             var oneCallComposer = composer as ISingleScryComposer ?? throw new ScryException("One-call scry is unavailable for the selected provider.");
             researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = combined.Select(SingleScryProtocol.Project).ToArray() });
+            captureSupplied?.Invoke(hits.Zip(evidence, (h, e) => new LocalEvidence(e, h.Section.Path)).ToArray());
             var response = oneCallComposer.ComposeScry(inquiry, combined, recent);
             researchTrace?.Invoke(new { @event = "assessment", sufficient_evidence = response.SufficientEvidence });
             if (response.EvidenceIds is null || response.EvidenceIds.Any(id => id < 1 || id > combined.Length))
@@ -219,6 +223,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         trace($"state=compose prompt=scry-one-call evidence={selectedEvidence.Length}");
         var synthesizer = composer as ISingleScryComposer ?? throw new ScryException("Two-call synthesis is unavailable for the selected provider.");
         researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = combinedEvidence.Select(SingleScryProtocol.Project).ToArray() });
+        captureSupplied?.Invoke(localEvidence);
         var composed = synthesizer.ComposeScry(inquiry, combinedEvidence, recent);
         researchTrace?.Invoke(new { @event = "assessment", sufficient_evidence = composed.SufficientEvidence });
         if (composed.EvidenceIds is null || composed.EvidenceIds.Any(id => id < 1 || id > combinedEvidence.Length))

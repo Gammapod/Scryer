@@ -289,6 +289,59 @@ access policy is implemented.
 
 ## Knowledge compilation and search
 
+### UNLISTED-01 — Experimental search exclusion and session discovery
+Newly compiled packages exclude `unlisted: true` documents from search before
+limiting results, retaining them in the semantic graph. Invalid values and
+malformed frontmatter are excluded and cannot unlock. Existing packages without
+the new table remain readable but do not enforce the label and must be rebuilt.
+An explicit nonempty `requires` list of uniquely resolved authored IDs determines
+prerequisites, independently of semantic relationships. Invalid declarations,
+self references and cycles are warned and cannot unlock through this graph.
+After an explicitly validated typed scry outcome, including insufficient answers,
+newly selected evidence paths accumulate for the session; rejected and early-stop
+outcomes and legacy inferred acceptance do not count. All prerequisites must have
+been encountered. Unlocks persist until the session ends and do not themselves
+count as encounters. Discovery does not add evidence or alter the current answer.
+Unlocked paths become eligible in shared interactive search before limits;
+locked paths stay excluded. Standalone search excludes unlisted paths by default.
+Normal selection, validation and provider-call policies remain in force. Local
+`research` lists cumulative evidence articles by path separately from unlocked
+unlisted IDs, without a provider call. It records evidence supplied to factual
+or creative composition even when that composition fails or is rejected, not
+unselected candidates; this inventory never advances discovery. `discover` reports
+local status and IDs. Oracle graph visibility is unchanged; both fallback preview
+paths omit unlisted bodies regardless of eligibility. Other tools and package
+contents can disclose unlisted material. This is not an
+access-control boundary.
+
+**Tests:** `TwoCallChecks` checks `REQUIRES invalid missing ambiguous self and cycles fail closed`,
+`REQUIRES persists distinct resolved authored paths`, `REQUIRES invalid declarations warn and persist no partial graph`,
+`REQUIRES explicit prerequisites exclude extra semantic neighbors`,
+`REQUIRES extra neighbor cannot substitute for required article`,
+`REQUIRES all authored prerequisites unlock regardless of extra neighbors`,
+`DISCOVER rejected and no-match do not advance`,
+`DISCOVER insufficient evidence accumulates beyond eight and unlocks`,
+`DISCOVER does not inject unlocked bodies`, `DISCOVER new session starts locked`,
+`DISCOVER legacy inferred acceptance does not advance`,
+`SESSION-SEARCH locked excluded`,
+`SESSION-SEARCH unlocked eligible offline and locked excluded`,
+`SESSION-SEARCH scry modes use unlocked evidence`,
+`RESEARCH inventory cumulative and distinguishes unlocked`,
+`INVENTORY rejected scry records supplied selection without discovery or ranked hits`,
+`INVENTORY failed one-call records supplied evidence without discovery`,
+`INVENTORY failed selected scry excludes unselected candidates`,
+`INVENTORY creative speculation reject records supplied evidence`,
+`INVENTORY creative speculation fail records supplied evidence`,
+`INVENTORY creative apocrypha reject records supplied evidence`,
+`INVENTORY creative apocrypha fail records supplied evidence`,
+`INVENTORY creative deduplicated search hit is not newly supplied`,
+`INVENTORY invalid selection records no candidates and does not discover`,
+and `UNLISTED hides true and invalid metadata from
+search`, `UNLISTED excludes hidden hits before search limit`, `UNLISTED hidden
+matches cannot crowd visible matches out of limit`, and `UNLISTED remains in the compiled oracle
+graph`, `UNLISTED oracle fallback does not expose hidden body`. All malformed
+metadata cases and live model behavior are **untested**.
+
 ### FLAT-01 — Two-call scry; interactive edge walk retired
 The default does not offer or follow relationships. It preserves the top 12 of
 up to 50 ranked hits, promotes up to four hits from additional distinct article
@@ -630,7 +683,8 @@ metadata and query, plus separately labelled untrusted source previews. Each res
 session anchor receives at most one matching retained validated-scry excerpt; no
 generated history or local paths are projected. Fallback uses the first compiled
 substantive Orr section if present. Selected excerpts prefer substantive text over
-heading-only text without altering the source. Excerpts are bounded to 600 UTF-16 units each and 1,800
+heading-only text without altering the source. Unlisted fallback previews are omitted.
+Excerpts are bounded to 600 UTF-16 units each and 1,800
 total; missing and truncated excerpts are indicated. Both providers receive
 `contract.md`, `entry-output.md` and `oracle.md` in that order as instructions.
 The current oracle resource describes graph identities and predicates as navigation
