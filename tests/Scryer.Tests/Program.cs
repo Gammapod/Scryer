@@ -10,6 +10,38 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS: {name}");
 }
 
+var streamed = new System.Text.StringBuilder();
+CompositionStreaming.Sink = text => streamed.Append(text);
+var entryStream = new StreamingEntry();
+entryStream.Append("{\"evidence_ids\":[1],\"entry\":\"Hello ");
+Check(streamed.ToString() == "Hello ", "STREAM entry is displayed before the structured response completes");
+entryStream.Append("world\\nnext\",\"sufficient_evidence\":true}");
+Check(streamed.ToString() == "Hello world\nnext", "STREAM decodes entry without exposing structured metadata");
+streamed.Clear();
+var openRouterEvents = "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"entry\\\":\\\"Hi\"},\"finish_reason\":null}]}\n\n" +
+    "data: {\"choices\":[{\"delta\":{\"content\":\" there\\\",\\\"evidence_ids\\\":[]}\"},\"finish_reason\":\"stop\"}]}\n\n" +
+    "data: [DONE]\n\n";
+var streamedJson = OpenRouterResponseStream.ReadAsync(new StringReader(openRouterEvents)).GetAwaiter().GetResult();
+Check(streamed.ToString() == "Hi there" && streamedJson.Contains("evidence_ids"), "STREAM OpenRouter SSE accumulates structured response and emits entry");
+streamed.Clear();
+var interrupted = false;
+try { OpenRouterResponseStream.ReadAsync(new StringReader(openRouterEvents[..openRouterEvents.IndexOf("data: [DONE]", StringComparison.Ordinal)])).GetAwaiter().GetResult(); }
+catch (ScryException) { interrupted = true; }
+Check(interrupted && streamed.ToString() == "Hi there", "STREAM interruption rejects completed-looking partial output");
+streamed.Clear();
+var chatEvents = "data: {\"type\":\"response.output_text.delta\",\"delta\":\"{\\\"entry\\\":\\\"Chat\"}\n\n" +
+    "data: {\"type\":\"response.output_text.delta\",\"delta\":\" reply\\\",\\\"evidence_ids\\\":[]}\"}\n\n" +
+    "data: {\"type\":\"response.completed\"}\n\n";
+var chatJson = ChatGptResponseStream.ReadAsync(new StringReader(chatEvents), CancellationToken.None, streamEntry: true).GetAwaiter().GetResult();
+Check(streamed.ToString() == "Chat reply" && chatJson.Contains("evidence_ids"), "STREAM ChatGPT emits only entry and retains complete structured response");
+streamed.Clear();
+var escapeStream = new StreamingEntry();
+escapeStream.Append("{\"entry\":\"A\\u00");
+escapeStream.Append("e9 \\\"");
+escapeStream.Append("quoted\\\"\"}");
+Check(streamed.ToString() == "Aé \"quoted\"", "STREAM split JSON escapes are decoded");
+CompositionStreaming.Sink = null;
+
 var versionCli = CliProcess.Run("--version");
 var assemblyVersion = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().First().InformationalVersion;

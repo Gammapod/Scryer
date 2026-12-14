@@ -170,11 +170,19 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     { output.WriteLine($"Oracle graph unavailable ({packet.Status})."); break; }
                     if (packet.TrailReport is { Status: not "ok" } report)
                     { output.WriteLine($"Oracle graph unavailable ({report.Status})."); break; }
-                    var answer = oracle.Oracle(packet).Trim();
+                    var streamedOracle = false;
+                    var oracleText = new System.Text.StringBuilder();
+                    if (!automatic) output.WriteLine("[ORACLE]");
+                    CompositionStreaming.Sink = text => {
+                        if (!streamedOracle) { output.WriteLine(); streamedOracle = true; }
+                        oracleText.Append(text); output.Write(text); output.Flush();
+                    };
+                    string answer;
+                    try { answer = oracle.Oracle(packet).Trim(); }
+                    finally { CompositionStreaming.Sink = null; if (streamedOracle) output.WriteLine(); }
                     if (answer.Length == 0 || answer.Length > 3000)
                         throw new ScryException("The oracle could not produce an acceptable response. Please try again.");
-                    if (!automatic) output.WriteLine("[ORACLE]");
-                    output.WriteLine(answer);
+                    if (!streamedOracle || oracleText.ToString().Trim() != answer) output.WriteLine(answer);
                     context.RecordExchange("oracle", query, answer);
                     ShowOracleRelatedTopics(query, packet);
                 }
@@ -248,8 +256,12 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 string result;
                 var scryHeading = false;
+                var streamedScry = false;
+                var scryText = new System.Text.StringBuilder();
+                var streamingLine = false;
                 void LookupTrace(string detail)
                 {
+                    if (streamingLine) { output.WriteLine(); streamingLine = false; }
                     if (detail == "state=search") output.WriteLine("[DOWSING]");
                     else if (detail.StartsWith("state=select-starts", StringComparison.Ordinal)) output.WriteLine("[AUGURY]");
                     else if (detail.StartsWith("state=compose", StringComparison.Ordinal))
@@ -269,6 +281,10 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 IReadOnlyList<SearchHit>? rankedHits = null;
                 try
                 {
+                    CompositionStreaming.Sink = text => {
+                        if (!streamedScry) { output.WriteLine(); streamedScry = true; }
+                        streamingLine = true; scryText.Append(text); output.Write(text); output.Flush();
+                    };
                     if (lookup is ISessionScryLookup sessionLookup)
                     {
                         var recent = context.RecentExchanges();
@@ -338,10 +354,12 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 catch (ScryException e)
                 {
+                    if (streamingLine) { output.WriteLine(); streamingLine = false; }
                     context.RecordTrail(argument, "failure", null, []);
                     output.WriteLine(e.Message);
                     break;
                 }
+                finally { CompositionStreaming.Sink = null; }
                 context.RecordExchange("scry", argument, result);
                 context.RecordTrail(argument, noMatch ? "no_match" : emptySelection ? "empty_selection" :
                     accepted ? "validated" : "rejected", accepted ? sufficientEvidence : null,
@@ -356,8 +374,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 if (explicitlyValidated && !noMatch && !emptySelection)
                     Discover(usedLocalEvidence);
                 if (!scryHeading) output.WriteLine($"[SCRY] {Quote(argument)}");
-                output.WriteLine();
-                output.WriteLine(result);
+                if (!streamedScry || !accepted || scryText.ToString().Trim() != result)
+                {
+                    output.WriteLine();
+                    output.WriteLine(result);
+                }
                 output.WriteLine();
                 if (noMatch || emptySelection)
                 {
@@ -424,12 +445,24 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         past = selectedApocrypha ?? SelectApocryphaEvidence();
                     }
                     var query = question.Length == 0 ? context.LatestQuery : question;
-                    var hypothesis = request.Name == "speculate"
-                        ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
-                        : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
+                    var streamedCreative = false;
+                    var creativeText = new System.Text.StringBuilder();
+                    CompositionStreaming.Sink = startLabel is not null ? null : text => {
+                        if (!streamedCreative) {
+                            output.WriteLine();
+                            streamedCreative = true;
+                        }
+                        creativeText.Append(text); output.Write(text); output.Flush();
+                    };
+                    string hypothesis;
+                    try {
+                        hypothesis = request.Name == "speculate"
+                            ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
+                            : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
+                    }
+                    finally { CompositionStreaming.Sink = null; if (streamedCreative) output.WriteLine(); }
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
-                    output.WriteLine();
-                    output.WriteLine(presented);
+                    if (!streamedCreative || creativeText.ToString().Trim() != presented) { output.WriteLine(); output.WriteLine(presented); }
                     output.WriteLine();
                     context.RecordExchange(request.Name, query, presented);
                     if (request.Name == "speculate")

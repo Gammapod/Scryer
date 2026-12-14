@@ -53,7 +53,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));
             using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            return SingleScryProtocol.Parse(await ChatGptResponseStream.ReadAsync(reader, deadline.Token), evidence.Count);
+            return SingleScryProtocol.Parse(await ChatGptResponseStream.ReadAsync(reader, deadline.Token, streamEntry: true), evidence.Count);
         }
         catch (ScryException) { throw; }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException or KeyNotFoundException or FormatException)
@@ -198,7 +198,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             using var reader = new StreamReader(stream, Encoding.UTF8);
             var streamRequestId = response.Headers.TryGetValues("openai-request-id", out var streamValues) ? streamValues.FirstOrDefault() :
                 response.Headers.TryGetValues("x-request-id", out streamValues) ? streamValues.FirstOrDefault() : null;
-            var content = await ChatGptResponseStream.ReadAsync(reader, deadline.Token, streamRequestId);
+            var content = await ChatGptResponseStream.ReadAsync(reader, deadline.Token, streamRequestId, streamEntry: true);
             using var result = JsonDocument.Parse(content);
             var ids = result.RootElement.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray();
             if (ids.Any(id => id < 1 || id > evidence.Count)) throw new JsonException();

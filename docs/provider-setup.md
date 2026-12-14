@@ -15,6 +15,12 @@ Selected vault excerpts or full article bodies are sent to the composition
 provider. Speculation can also send recent exchanges. Full-vault compilation is
 not an access-control mechanism; review sensitive material before use.
 
+Composition requests use streaming with OpenRouter and ChatGPT. The displayed
+entry can precede validation and may subsequently be rejected or interrupted;
+it can also be saved in the optional session log. Selection remains buffered.
+Support and latency depend on the provider and model; live streaming
+compatibility is not guaranteed. See the [manual](manual.md#launch).
+
 ## OpenRouter
 
 On Windows and macOS, if no key is configured, an interactive launch offers to open
@@ -54,8 +60,9 @@ pricing and spending limits first. Explicit models other than `openrouter/free`
 disable provider fallback. This option cannot be combined with `--chatgpt-model`.
 
 For composition troubleshooting, set `$env:SCRYER_DIAGNOSTICS = "1"` before
-launching. Scryer prints the HTTP status, up to 32 KiB of the raw provider
-response, and the failure type to standard error. Diagnostics may expose setting
+launching. For buffered composition responses Scryer prints the HTTP status and
+up to 32 KiB of the raw response; failure types may also be printed. Streaming
+responses are not captured as raw diagnostics. Diagnostics may expose setting
 details or other sensitive response data; review before sharing and do not
 enable them for ordinary users. Scryer does not intentionally log the API key
 or request body. Disable with `Remove-Item Env:SCRYER_DIAGNOSTICS`.

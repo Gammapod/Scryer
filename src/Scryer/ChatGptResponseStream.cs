@@ -13,11 +13,12 @@ public static class ChatGptResponseStream
 
     public static string Read(TextReader reader) => ReadAsync(reader, CancellationToken.None).GetAwaiter().GetResult();
 
-    public static async Task<string> ReadAsync(TextReader reader, CancellationToken cancellationToken, string? requestId = null)
+    public static async Task<string> ReadAsync(TextReader reader, CancellationToken cancellationToken, string? requestId = null, bool streamEntry = false)
     {
         var line = new StringBuilder();
         var data = new StringBuilder();
         var output = new StringBuilder();
+        var extractor = streamEntry ? new StreamingEntry() : null;
         var total = 0;
         var character = new char[1];
         try
@@ -60,6 +61,7 @@ public static class ChatGptResponseStream
                         if (output.Length + delta.Length > MaxOutput)
                             throw new ScryException("ChatGPT response exceeded the output limit.");
                         output.Append(delta);
+                        extractor?.Append(delta);
                     }
                 }
                 else if (text.StartsWith("data:", StringComparison.Ordinal))

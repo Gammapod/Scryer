@@ -338,17 +338,13 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
                     ? (object)new { require_parameters = true } : new { require_parameters = true, allow_fallbacks = false },
                 messages = new[] { new { role = "system", content = SingleScryProtocol.Instructions(evidence) }, new { role = "user", content = input } },
                 response_format = new { type = "json_schema", json_schema = new { name = "single_scry", strict = true, schema = SingleScryProtocol.Schema } },
-                max_tokens = 3072 };
+                max_tokens = 3072, stream = true };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
             message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
-            using var response = client.SendAsync(message).GetAwaiter().GetResult();
+            using var response = client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
             if (!response.IsSuccessStatusCode) throw new ScryException($"One-call scry unavailable (HTTP {(int)response.StatusCode}).");
-            response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
-            using var envelope = JsonDocument.Parse(response.Content.ReadAsStringAsync().GetAwaiter().GetResult());
-            var choice = envelope.RootElement.GetProperty("choices")[0];
-            if (choice.TryGetProperty("finish_reason", out var finish) && finish.GetString() == "length") throw new JsonException();
-            return SingleScryProtocol.Parse(choice.GetProperty("message").GetProperty("content").GetString() ?? "", evidence.Count);
+            return SingleScryProtocol.Parse(ReadComposition(response), evidence.Count);
         }
         catch (ScryException) { throw; }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
@@ -503,38 +499,50 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
                 }
             },
             // Reasoning tokens share this budget with the final structured output.
-            max_tokens = 2048
+            max_tokens = 2048, stream = true
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
         try
         {
-            using var response = client.SendAsync(request).GetAwaiter().GetResult();
-            var responseBody = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-            if (diagnostics is not null && task != "oracle")
-            {
-                diagnostics.WriteLine($"[composition diagnostics] HTTP {(int)response.StatusCode}; response body follows (may contain sensitive setting data):");
-                diagnostics.WriteLine(responseBody.Length <= 32768 ? responseBody : responseBody[..32768] + "\n[truncated]");
-            }
+            using var response = client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).GetAwaiter().GetResult();
             if (!response.IsSuccessStatusCode)
                 throw new ScryException($"Scry composition unavailable (HTTP {(int)response.StatusCode}).");
-            using var envelope = JsonDocument.Parse(responseBody);
-            var choice = envelope.RootElement.GetProperty("choices")[0];
-            if (choice.TryGetProperty("finish_reason", out var finish) &&
-                finish.ValueKind == JsonValueKind.String && finish.GetString() == "length")
-                throw new ScryException("The model reached its token limit before completing the entry. Please try again.");
-            var content = choice.GetProperty("message").GetProperty("content").GetString();
-            using var result = JsonDocument.Parse(content ?? "");
+            var content = ReadComposition(response, task == "oracle" ? null : diagnostics);
+            using var result = JsonDocument.Parse(content);
             var ids = result.RootElement.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray();
             if (ids.Any(id => id < 1 || id > evidence.Count)) throw new JsonException();
             return result.RootElement.GetProperty("entry").GetString() ?? throw new JsonException();
         }
         catch (ScryException) { throw; }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or IOException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException or FormatException)
         {
             diagnostics?.WriteLine($"[composition diagnostics] Failure type: {e.GetType().Name}");
             throw new ScryException("Scry composition unavailable or returned an invalid response.");
         }
+    }
+
+    private static string ReadComposition(HttpResponseMessage response, TextWriter? diagnostics = null)
+    {
+        if (response.Content.Headers.ContentType?.MediaType != "text/event-stream")
+        {
+            response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
+            var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (diagnostics is not null)
+            {
+                diagnostics.WriteLine($"[composition diagnostics] HTTP {(int)response.StatusCode}; response body follows (may contain sensitive setting data):");
+                diagnostics.WriteLine(body.Length <= 32768 ? body : body[..32768] + "\n[truncated]");
+            }
+            using var envelope = JsonDocument.Parse(body);
+            var choice = envelope.RootElement.GetProperty("choices")[0];
+            if (choice.TryGetProperty("finish_reason", out var finish) &&
+                finish.ValueKind == JsonValueKind.String && finish.GetString() == "length")
+                throw new ScryException("The model reached its token limit before completing the entry. Please try again.");
+            if (finish.ValueKind == JsonValueKind.String && finish.GetString() != "stop") throw new JsonException();
+            return choice.GetProperty("message").GetProperty("content").GetString() ?? throw new JsonException();
+        }
+        using var reader = new StreamReader(response.Content.ReadAsStream());
+        return OpenRouterResponseStream.ReadAsync(reader).GetAwaiter().GetResult();
     }
 }

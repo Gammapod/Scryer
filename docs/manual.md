@@ -47,6 +47,16 @@ Logging is off by default. To record a session, launch with
 `dotnet run --project src/Scryer -- --session-log`. Each logged launch replaces
 the previous log; review it before sharing.
 
+Composition displays the provider's decoded entry progressively when streaming
+is available. This text is **provisional**: a later interruption, malformed
+response, invalid evidence ID, or validation failure can reject it after it has
+appeared. A failure message follows; displayed text cannot be recalled and is
+also recorded by `--session-log`. Only completed, validated results affect
+session evidence and discovery under the usual rules. Selection is buffered;
+speculation and apocrypha with `--start-label` are buffered to preserve opening
+handling. A provider returning a non-streaming response is displayed after
+completion.
+
 Startup fails if compilation fails rather than falling back to another corpus.
 Selected vault excerpts are sent to the composition provider. Full-vault compilation is not
 an access-control mechanism.
