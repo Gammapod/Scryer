@@ -37,6 +37,7 @@ Options:
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
 | `--dev-research-trace` | Emit sensitive development diagnostics to standard error; see the warning below. |
+| `--dev-selection-timing` | Emit content-free selection-stage timings to standard error. |
 | `--openrouter-login` | Start the experimental Windows or macOS browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
 | `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
@@ -333,6 +334,16 @@ It excludes credentials and raw provider responses, and is not the session log.
 The separate offline
 `--trace-research` experiment remains available below.
 
+`--dev-selection-timing` independently emits `[timing]` JSON lines on standard
+error for candidate preparation after search, the complete selector call and
+handle validation. Each contains only `stage`, `milliseconds` and `status`
+(`success` or `failure`), not content, paths, credentials or exception messages.
+No match emits preparation only; one-call emits no selection timing. The selector
+time includes adapter work and network waiting, not just inference, and does not
+separate HTTP phases. Timing can itself reveal activity patterns; it does not
+enable the research trace or enter the session log. Offline checks do not establish
+a speedup.
+
 ### Experimental scry options
 
 `scry --snippets <inquiry>` opts into the same candidate projection as the
@@ -457,6 +468,30 @@ does not print section bodies, change interactive scry, explain match reasons,
 or perform research. Scores are ranking signals, not probabilities; the
 comparison does not assess relevance. This development output includes queries,
 paths and headings, which may expose setting information.
+
+`--compare-discoverability <package-path> <article-path> <quoted-query>` runs
+one query offline against four fixed weight profiles, without changing normal
+search. The article path is the exact, case-sensitive vault-relative path stored
+in the package, including `.md`. For example:
+
+```powershell
+dotnet run --project src/Scryer -- --compare-discoverability sample.sqlite "notes/example.md" "example phrase"
+```
+
+It prints each profile's five multipliers, the first ten section hits, total
+matching sections and the target article's best section rank, score and whether
+it is in the top 50. Ranks are calculated before that cutoff, after the usual
+matching, sibling suppression and metadata fallback. Profiles are `neutral`
+(all 1), `current` (the implemented multipliers), `strong` (0.2, 0.5, 1,
+1.25, 1.5), and `very-strong` (0.05, 0.25, 1, 1.25, 1.5). These are
+comparison candidates, not proposed final values. A target with no matching
+section is reported as such, including when the path is wrong. A single matching
+article will rank first regardless of its weight.
+
+The report exposes the query, paths and headings, but not section bodies. It
+does not simulate the later candidate promotion, provider selection or answer;
+top-50 presence is not a discovery guarantee. It reads the package locally and
+makes no provider call. Scores and rankings do not establish relevance.
 
 `--trace-research` is an offline development experiment using the retained
 edge-walk loop with the top three ranked sections as scripted starts. Unlike
@@ -679,6 +714,29 @@ fallback when no title, alias, heading or body matches exist. Common question
 words are ignored, as is `like` in multiword searches. These heuristics can miss
 relevant sections or metadata. The glossary's relationships are not
 automatically applied as search hints.
+
+An experimental article-level frontmatter field adjusts search ranking:
+
+```yaml
+discoverability: 2
+```
+
+Values `1` through `5` apply provisional multipliers of approximately 0.67,
+0.83, 1.00, 1.17 and 1.33 respectively to the positive full-text relevance
+score for every matching section. Higher values favor a result; `3` is neutral.
+Missing, malformed or out-of-range values use `3`; compilation warns for an
+invalid field but retains the article. Quoted digits are also accepted. A
+stronger lexical match can still outrank a higher value, and a matching section
+can fall outside bounded results. This does not create matches or restrict
+access. Normal candidate promotion and provider selection can further change
+what is presented. Metadata-only search remains a global fallback.
+
+The experiment reads retained Markdown metadata from matching documents at
+search time, including in existing compatible packages; changes to vault files
+require recompilation. This adds YAML parsing work per matched article and its
+performance has not been measured. Frontmatter is already indexed and can
+itself match fallback searches. The field and multipliers are ranking inputs,
+not claims about truth or secrecy.
 
 ## Diagnostics and testing
 

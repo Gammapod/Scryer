@@ -216,6 +216,39 @@ public static class DevelopmentCommands
                 catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
                 return true;
 
+            case "--compare-discoverability":
+                if (args.Length != 4 || string.IsNullOrWhiteSpace(args[2]) || string.IsNullOrWhiteSpace(args[3]))
+                {
+                    error.WriteLine("Usage: --compare-discoverability <package-path> <article-path> <quoted-query>");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    output.WriteLine("OFFLINE DISCOVERABILITY COMPARISON: paths, headings and query may disclose vault content; no provider or answer.");
+                    output.WriteLine("Full matching section ranks before the 50-hit cutoff; candidate promotion and provider selection are not simulated.");
+                    output.WriteLine($"QUERY {System.Text.Json.JsonSerializer.Serialize(args[3])} TARGET {System.Text.Json.JsonSerializer.Serialize(args[2])}");
+                    var profiles = new (string Name, double[] Weights)[]
+                    {
+                        ("neutral", [1, 1, 1, 1, 1]),
+                        ("current", Enumerable.Range(1, 5).Select(level => 0.5 + level / 6.0).ToArray()),
+                        ("strong", [0.2, 0.5, 1, 1.25, 1.5]),
+                        ("very-strong", [0.05, 0.25, 1, 1.25, 1.5])
+                    };
+                    foreach (var (name, weights) in profiles)
+                    {
+                        var hits = SqliteKnowledgePackage.CompareDiscoverability(args[1], args[3], weights);
+                        output.WriteLine($"PROFILE {name} weights={string.Join(",", weights.Select(w => w.ToString("G4", System.Globalization.CultureInfo.InvariantCulture)))} matches={hits.Count}");
+                        var target = hits.Select((hit, index) => (hit, index)).FirstOrDefault(x => x.hit.Section.Path == args[2]);
+                        output.WriteLine(target.hit is null ? "  target: no matching section" :
+                            $"  target: section-rank={target.index + 1} within-top-50={target.index < 50} heading={System.Text.Json.JsonSerializer.Serialize(target.hit.Section.Heading)} score={target.hit.Score.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)}");
+                        foreach (var (hit, index) in hits.Take(10).Select((hit, index) => (hit, index)))
+                            output.WriteLine($"  {index + 1}. {System.Text.Json.JsonSerializer.Serialize(hit.Section.Path)} | {System.Text.Json.JsonSerializer.Serialize(hit.Section.Heading)} | score={hit.Score.ToString("G6", System.Globalization.CultureInfo.InvariantCulture)}");
+                    }
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                return true;
+
             case "--compare-search":
                 if (args.Length < 4 || args.Length > 10 || args[2..].Any(string.IsNullOrWhiteSpace))
                 {

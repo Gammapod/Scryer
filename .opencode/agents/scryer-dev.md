@@ -1,6 +1,6 @@
 ---
 description: Develops and evaluates the Scryer application and coordinates vault requirements with the author
-mode: primary
+mode: all
 permissions:
   - { action: shell, resource: "*", effect: allow }
   - { action: read, resource: "*", effect: allow }

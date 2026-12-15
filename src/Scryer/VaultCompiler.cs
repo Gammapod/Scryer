@@ -78,6 +78,9 @@ public static class VaultCompiler
                                 warnings.Add($"{relative}: empty or non-scalar salience; raw metadata retained");
                             }
                         }
+                        if (map.Children.TryGetValue(new YamlScalarNode("discoverability"), out var discoverabilityNode) &&
+                            !ValidDiscoverability(discoverabilityNode, out _))
+                            warnings.Add($"{relative}: discoverability must be an integer from 1 to 5; using 3");
                     }
                     else if (yaml.Documents.Count > 0)
                         warnings.Add($"{relative}: frontmatter is not a mapping");
@@ -112,6 +115,32 @@ public static class VaultCompiler
         var authored = RelationshipCompiler.Compile(root, files, documents, sections, warnings);
         var relationships = RelationshipCompiler.IncludeWikiLinks(authored, links, documents, sections);
         return new(documents, sections, warnings, links, relationships);
+    }
+
+    private static bool ValidDiscoverability(YamlNode node, out int value)
+    {
+        value = 3;
+        return node is YamlScalarNode scalar && scalar.Value is "1" or "2" or "3" or "4" or "5" &&
+            int.TryParse(scalar.Value, out value);
+    }
+
+    // Existing packages retain original Markdown, so the experiment can also
+    // interpret their metadata without changing the package schema.
+    public static int Discoverability(string markdown)
+    {
+        var front = Regex.Match(markdown, FrontmatterPattern);
+        if (!front.Success) return 3;
+        try
+        {
+            var yaml = new YamlStream();
+            yaml.Load(new StringReader(front.Groups["yaml"].Value));
+            if (yaml.Documents.Count > 0 && yaml.Documents[0].RootNode is YamlMappingNode map &&
+                map.Children.TryGetValue(new YamlScalarNode("discoverability"), out var node) &&
+                ValidDiscoverability(node, out var value))
+                return value;
+        }
+        catch (YamlException) { }
+        return 3;
     }
 
     private static void AddSection(List<KnowledgeSection> sections, string id, string title, string heading,

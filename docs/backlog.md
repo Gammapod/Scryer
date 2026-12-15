@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `8ed6150` — prompt change.
+**Latest commit:** `a977077` — record runtime upgrade follow-up.
 
 ## Now
 
@@ -27,29 +27,40 @@ SDK pin and rerun checks. Verify patched runtime packs in rebuilt self-contained
 feedback executables before distribution. Offline tests do not establish
 exploitability or patch deployed builds.
 
-**New authoring-aware directions for product review.** These are proposed
-features, not implemented behavior or an approved metadata schema. Their relative
-priority and interaction with the existing work below remain to be decided.
-Any vault metadata or article changes require separate author coordination and
-user authorization.
+**Discovery direction.** The user has rejected hard knowledge gates in favor of
+authored familiarity affecting how easily individual articles appear in search.
+Conservatively seeded names, keywords and phrases shared between related articles
+and a less-familiar article should offer concrete search handles. Authors should
+be able to track seeds and intended discovery pathways near semantic relationship
+definitions. This supersedes the earlier secret-label and top-result eligibility
+proposal. These are product direction, not implemented behavior or an approved
+schema; relative priority against the security follow-up remains open.
 
-1. **Secret articles:** explore a `secret` label for information known to few
-   in-universe or otherwise protected. The initial proposal permits selection
-   only when the secret article is the top search result, permits oracle graph
-   visibility from an adjacent explored node, and permits answers when the user
-   searches directly for its contents. Define what constitutes a direct search,
-   how section-level ranking maps to an article, and how the selection rule
-   applies to one-call scry, prior session evidence, oracle previews, menus and
-   creative modes. A top rank alone does not establish user intent or provide
-   access control; graph labels and excerpts can themselves disclose information.
-2. **Truth and familiarity:** explore separate authored scores for how true and
-   how widely known information is. The initial proposal boosts well-known
-   information in search and favors true information in factual synthesis.
-   Decide scale, defaults, granularity, conflict handling and how such metadata
-   may be disclosed or supplied to a provider. These are authored editorial
-   inputs, not facts that search scores or the application can independently
-   establish. Evaluate retrieval and synthesis separately.
-3. **AetherNet files:** explore a separate deterministic protocol for exact
+- Review the experimental `discoverability` frontmatter ranking adjustment:
+  values 1–5 apply provisional score multipliers with neutral default 3.
+  Synthetic checks cover ranking and invalid values, not quality or performance.
+  Compare more synthetic queries, including distinctive handles and crowded
+  bounded results, before choosing strength or considering provider evaluation.
+  An offline `--compare-discoverability` command now compares four profiles
+  and target section ranks, including beyond the 50-hit cutoff. Its synthetic
+  cutoff test demonstrates movement, not relevance. Gather user-selected
+  queries and expected outcomes before tuning; no ranking can guarantee
+  discovery for every query.
+- Explore author-only pathway annotations alongside the existing relationship
+  sidecars, without conflating a semantic edge with a discovery path. Decide how
+  to represent seed locations, target articles, multiple phrases and missing or
+  stale seeds; define validation and disclosure boundaries. Existing sidecars
+  reject unknown keys, and oracle can expose graph metadata, so annotations
+  cannot simply be added to the current format without a deliberate design.
+- Review search-dependent scry modes, menus and oracle separately: no hard gate
+  does not mean every item appears in bounded results or that graph exploration
+  follows an intended pathway. Existing behavior does not enforce secrecy.
+  Any vault metadata or article changes require separate author coordination and
+  user authorization.
+- **Truth:** the earlier separate authored truth-score idea remains undecided;
+  familiarity is not a truth assessment. Any synthesis use, disclosure and
+  evaluation require separate design.
+- **AetherNet files:** explore a separate deterministic protocol for exact
    retrieval and display of authored in-universe messages, broadcasts and other
    files, using exact filenames, passwords or similar discovery mechanisms.
    Define commands, file format, matching, credential handling, failure behavior
@@ -245,6 +256,27 @@ states are not a claim of implemented transitions.
 
 ## Later
 
+- **Session research inventory:** Re-implement a local map or inventory of where
+  the user has been in the current session, rather than extracting the discovery
+  branch implementation. Consider showing semantic relationships as well as
+  titles. Define which attempted, validated, failed or creative interactions and
+  supplied evidence count as visits, and distinguish source evidence from
+  generated responses. Decide presentation, graph bounds, identity ambiguity,
+  session lifetime and failure behavior; relationship labels and titles can
+  disclose setting information and are not proof of narrative facts. Use
+  synthetic fixtures and preserve existing evidence and provider boundaries.
+  This is a quality-of-life idea, not an approved design or current priority.
+- **Provider options and controls:** Re-implement configurable provider options
+  rather than extracting the discovery branch implementation. Consider a menu
+  for setting or changing model, reasoning effort, streaming on/off and other
+  provider-specific options, possibly through `connect`. Define defaults,
+  persistence, validation, capability differences, explicit paid-use consent,
+  recovery and what happens when a provider rejects an option; do not silently
+  switch providers. Streaming requires an explicit decision about provisional
+  text appearing or being logged before validation. Mocked tests cannot establish
+  live compatibility, quality or latency; live and paid evaluation requires user
+  consent. This is a quality-of-life idea, not an approved design or current
+  priority.
 - **Chunk-level indexing:** separately explore indexing precomputed chunks rather
   than whole sections. Compare retrieval quality, duplicate-result crowding,
   package size, compilation time and query latency; it changes ranking and is

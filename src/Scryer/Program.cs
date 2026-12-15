@@ -91,6 +91,7 @@ var vaultPath = "Contents";
 var vaultSelected = false;
 var logEnabled = false;
 var researchTraceEnabled = false;
+var timingTraceEnabled = false;
 string? ollamaDecisionModel = null;
 string? chatGptModel = null;
 string? openRouterModel = null;
@@ -108,6 +109,8 @@ for (var i = 0; i < args.Length; i++)
         logEnabled = true;
     else if (args[i] == "--dev-research-trace" && !researchTraceEnabled)
         researchTraceEnabled = true;
+    else if (args[i] == "--dev-selection-timing" && !timingTraceEnabled)
+        timingTraceEnabled = true;
     else if (args[i] == "--ollama-decision" && i + 1 < args.Length && ollamaDecisionModel is null &&
              !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-') &&
              !args[i + 1].EndsWith(":cloud", StringComparison.OrdinalIgnoreCase))
@@ -122,7 +125,7 @@ for (var i = 0; i < args.Length; i++)
         allowPaid = true;
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
@@ -350,7 +353,7 @@ try
         }
     }
     var shell = new Shell(output, intentParser,
-        new ScryLookup(search, selectedComposer), new Speculation(search, selectedComposer), ManageProvider,
+        new ScryLookup(search, selectedComposer, timingTrace: timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null), new Speculation(search, selectedComposer), ManageProvider,
         researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
         new Apocrypha(search, selectedComposer), oraclePreview:
             (query, paths) => OfflineOraclePacket.FromPackage(package.Path, query, paths), oracle: selectedComposer,

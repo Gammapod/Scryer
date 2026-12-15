@@ -289,6 +289,37 @@ access policy is implemented.
 
 ## Knowledge compilation and search
 
+### DISCOVERY-01 — Experimental article ranking weight
+For each matched article, SQLite search parses `discoverability` from retained
+Markdown frontmatter. Exact scalar digits 1–5 multiply the positive BM25 score by
+`0.5 + value / 6`; absent, malformed or invalid values use neutral 3.
+Compilation warns for invalid fields in otherwise parseable mappings without
+dropping articles. Ranking occurs before the 50-result bound and applies to
+content and metadata fallback; it neither generates matches nor enforces access.
+Existing compatible packages are interpreted from retained Markdown. Parsing is
+per matched article per search and its performance is unmeasured. Candidate
+promotion and selection can change downstream ordering.
+
+**Tests:** `DISCOVERY invalid metadata warns and preserves articles`;
+`DISCOVERY five levels adjust matched section ranking with neutral defaults`;
+`DISCOVERY metadata fallback applies same ranking without gating`;
+`DISCOVERY weighting does not create matches`. These synthetic checks do not
+establish relevance, provider behavior, performance, or discovery guarantees.
+
+### DISCOVERY-02 — Offline weight comparison
+`--compare-discoverability` runs the same package and literal query against four
+fixed positive multiplier profiles using the search pipeline, retaining all
+filtered matches to report top-ten sections and the exact target article's best
+section rank relative to the 50-hit cutoff. It does not change interactive search
+or simulate candidate promotion or selection. It reports paths, headings, query
+and scores, not bodies, and makes no provider call. Missing paths and paths with
+no matching section are indistinguishable.
+
+**Tests:** `DISCOVERY comparison baseline reproduces search and no-match`;
+`DISCOVERY comparison command reports profiles and target without bodies`;
+`DISCOVERY comparison measures movement across fifty-hit cutoff`. These use
+synthetic packages and do not establish retrieval quality or provider behavior.
+
 ### FLAT-01 — Two-call scry; interactive edge walk retired
 The default does not offer or follow relationships. It preserves the top 12 of
 up to 50 ranked hits, promotes up to four hits from additional distinct article
@@ -493,6 +524,24 @@ text on standard error. The offline edge-walk trace above is separate.
 handles, sufficiency, no-match, invalid selection and throwing sink; EW-20–22
 check shell routing and opt-in. These are offline and do not establish provider
 relevance, grounding, or disclosure eligibility.
+
+### TIMING-01 — Content-free opt-in selection timing
+The independent `--dev-selection-timing` startup option emits stage, elapsed
+milliseconds and success/failure to standard error for candidate preparation
+after search, the complete selector call and handle validation. It emits no
+inquiry, source, path, handle, provider error, model or credential. No match
+emits preparation only; one-call emits no selection timings. A failing timing
+sink does not change the outcome. Selector time includes adapter and network
+waiting, not just inference. Timing may reveal operational patterns and is not
+a quality measurement.
+
+**Tests:** `TwoCallChecks`: `TIMING-01 selection stages are content-free and successful`;
+`TIMING-01 invalid selection reports content-free failure`;
+`TIMING-01 throwing timing sink does not change outcome`;
+`TIMING-01 selector failure excludes exception content`;
+`TIMING-01 no match skips selection timing`;
+`TIMING-01 one-call skips selection timing`. These are offline scripted checks;
+startup wiring has no dedicated integration test.
 
 ### TRUNCATE-01 — Bounded scry context
 Both modes mark truncated fields and evidence, preserve selected handles and

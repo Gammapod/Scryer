@@ -359,8 +359,19 @@ public static class SqliteKnowledgePackage
     }
 
     public static IReadOnlyList<SearchHit> SearchEvidence(string path, string query)
+        => SearchWithWeights(path, query, Enumerable.Range(1, 5).Select(level => 0.5 + level / 6.0).ToArray(), false);
+
+    // Offline comparison only; interactive search always uses the default above.
+    public static IReadOnlyList<SearchHit> CompareDiscoverability(string path, string query, double[] weights)
     {
-        try { return SearchEvidenceCore(path, query); }
+        if (weights.Length != 5 || weights.Any(w => !double.IsFinite(w) || w <= 0))
+            throw new ArgumentException("Five positive finite weights are required.", nameof(weights));
+        return SearchWithWeights(path, query, weights, true);
+    }
+
+    private static IReadOnlyList<SearchHit> SearchWithWeights(string path, string query, double[] weights, bool all)
+    {
+        try { return SearchEvidenceCore(path, query, weights, all); }
         catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
         {
             throw new ScryException("Knowledge package is missing, incompatible, or unreadable. Rebuild or check the package.");
@@ -435,7 +446,7 @@ public static class SqliteKnowledgePackage
         }
     }
 
-    private static IReadOnlyList<SearchHit> SearchEvidenceCore(string path, string query)
+    private static IReadOnlyList<SearchHit> SearchEvidenceCore(string path, string query, double[] weights, bool all)
     {
         // FTS syntax is not accepted from user input. Each word is a literal term.
         var terms = Regex.Matches(query, @"[\p{L}\p{N}]+").Select(m => m.Value)
@@ -457,47 +468,57 @@ public static class SqliteKnowledgePackage
         using (validate.ExecuteReader()) { }
         if (terms.Length == 0) return [];
         var expression = string.Join(" OR ", terms.Select(term => $"\"{term}\""));
-        var hits = RunSearch(db, $"{{title heading aliases body}} : ({expression})", schemaVersion, limit: false);
+        var hits = RunSearch(db, $"{{title heading aliases body}} : ({expression})", schemaVersion, weights, limit: false);
         if (hits.Count != 0)
         {
             // Titles and aliases are repeated for every section. If this note
             // has section-level matches, suppress its title/alias-only sections.
-            var direct = RunSearch(db, $"{{heading body}} : ({expression})", schemaVersion, limit: false);
+            var direct = RunSearch(db, $"{{heading body}} : ({expression})", schemaVersion, weights, limit: false);
             var directPaths = direct.Select(hit => hit.Section.Path).ToHashSet(StringComparer.Ordinal);
             var directSections = direct.Select(hit => (hit.Section.Path, hit.Section.Heading, hit.Section.Text)).ToHashSet();
-            return hits.Where(hit => !directPaths.Contains(hit.Section.Path) ||
-                directSections.Contains((hit.Section.Path, hit.Section.Heading, hit.Section.Text))).Take(50).ToArray();
+            var filtered = hits.Where(hit => !directPaths.Contains(hit.Section.Path) ||
+                directSections.Contains((hit.Section.Path, hit.Section.Heading, hit.Section.Text)));
+            return (all ? filtered : filtered.Take(50)).ToArray();
         }
         // Metadata-only matches are useful for discovery, but should not crowd
         // out sections whose actual content matches the inquiry.
-        return schemaVersion == 1 ? hits : RunSearch(db, expression, schemaVersion);
+        if (schemaVersion == 1) return hits;
+        var fallback = RunSearch(db, expression, schemaVersion, weights, limit: false);
+        return (all ? fallback : fallback.Take(50)).ToArray();
     }
 
-    private static IReadOnlyList<SearchHit> RunSearch(SqliteConnection db, string expression, int schemaVersion, bool limit = true)
+    private static IReadOnlyList<SearchHit> RunSearch(SqliteConnection db, string expression, int schemaVersion, double[] profile, bool limit = true)
     {
         using var command = db.CreateCommand();
         command.CommandText = """
             SELECT s.record_id, s.title, s.heading, s.body, s.source_path, s.aliases_json, s.links_json,
                    bm25(section_search, 0.5, 8.0, 0.5, 3.0, 0.1) AS rank,
             """ + (schemaVersion >= 4 ? "d.salience, COALESCE(d.invalid_salience, 0)" : "NULL, 0") + """
-
+            , d.markdown
             FROM section_search JOIN sections s ON s.id = section_search.rowid
             LEFT JOIN documents d ON d.source_path = s.source_path
             WHERE section_search MATCH $query ORDER BY rank, s.record_id, s.heading
-            """ + (limit ? " LIMIT 50" : "");
+            """;
         command.Parameters.AddWithValue("$query", expression);
         using var reader = command.ExecuteReader();
         var hits = new List<SearchHit>();
+        var weights = new Dictionary<string, double>(StringComparer.Ordinal);
         while (reader.Read())
         {
             var section = new KnowledgeSection(reader.GetString(0), reader.GetString(1), reader.GetString(2),
                 reader.GetString(3), reader.GetString(4),
                 JsonSerializer.Deserialize<string[]>(reader.GetString(5)) ?? throw new JsonException(),
                 JsonSerializer.Deserialize<string[]>(reader.GetString(6)) ?? throw new JsonException());
-            hits.Add(new(section, -reader.GetDouble(7), ["SQLite full-text rank"],
+            if (!weights.TryGetValue(section.Path, out var weight))
+            {
+                var level = reader.IsDBNull(10) ? 3 : VaultCompiler.Discoverability(reader.GetString(10));
+                weights[section.Path] = weight = profile[level - 1];
+            }
+            hits.Add(new(section, -reader.GetDouble(7) * weight, ["SQLite full-text rank; experimental discoverability weight"],
                 reader.IsDBNull(8) ? null : reader.GetString(8), reader.GetInt32(9) != 0));
         }
-        return hits;
+        var ranked = hits.OrderByDescending(hit => hit.Score);
+        return (limit ? ranked.Take(50) : ranked).ToArray();
     }
 
     private static readonly HashSet<string> StopWords = new(

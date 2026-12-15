@@ -2285,6 +2285,57 @@ using (var taskJson = System.Text.Json.JsonDocument.Parse(requestJson.RootElemen
         !evidenceHandler.Body.Contains("PRIVATE_") && !evidenceHandler.Body.Contains("987654321"),
         "EVID-01 serialized composition excludes retrieval-only metadata");
 }
+var discoverDir = Path.Combine(Path.GetTempPath(), $"scryer-discovery-{Guid.NewGuid():N}");
+Directory.CreateDirectory(discoverDir);
+try
+{
+    foreach (var (name, metadata) in new[] { ("a", "1"), ("b", "2"), ("c", "3"), ("d", "4"), ("e", "5"), ("f", "7"), ("g", "[1, 2]") })
+        File.WriteAllText(Path.Combine(discoverDir, name + ".md"),
+            $"---\nid: {name}\ndiscoverability: {metadata}\ntags: [obscurehandle]\n---\n# Topic\nsharedtoken\n");
+    File.WriteAllText(Path.Combine(discoverDir, "h.md"), "---\nid: h\n---\n# Topic\nsharedtoken\n");
+    var discoverCorpus = VaultCompiler.Compile(discoverDir);
+    Check(discoverCorpus.Warnings.Count(w => w.Contains("discoverability must")) == 2,
+        "DISCOVERY invalid metadata warns and preserves articles");
+    var discoverDb = Path.Combine(discoverDir, "test.sqlite");
+    SqliteKnowledgePackage.Create(discoverDb, discoverCorpus);
+    var ranked = SqliteKnowledgePackage.Search(discoverDb, "sharedtoken");
+    Check(ranked.Select(h => h.Path).Where(p => p is "a.md" or "b.md" or "c.md" or "d.md" or "e.md")
+            .SequenceEqual(["e.md", "d.md", "c.md", "b.md", "a.md"]) &&
+        ranked.Single(h => h.Path == "f.md").Rank == ranked.Single(h => h.Path == "c.md").Rank &&
+        ranked.Count == 8,
+        "DISCOVERY five levels adjust matched section ranking with neutral defaults");
+    var fallbackRanked = SqliteKnowledgePackage.Search(discoverDb, "obscurehandle");
+    Check(fallbackRanked.Count == 7 && fallbackRanked.First().Path == "e.md" && fallbackRanked.Last().Path == "a.md",
+        "DISCOVERY metadata fallback applies same ranking without gating");
+    Check(SqliteKnowledgePackage.Search(discoverDb, "nomatchtoken").Count == 0,
+        "DISCOVERY weighting does not create matches");
+    var currentProfile = Enumerable.Range(1, 5).Select(level => 0.5 + level / 6.0).ToArray();
+    Check(SqliteKnowledgePackage.CompareDiscoverability(discoverDb, "sharedtoken", currentProfile)
+            .Take(50).Select(h => (h.Section.Path, h.Score))
+            .SequenceEqual(SqliteKnowledgePackage.SearchEvidence(discoverDb, "sharedtoken").Select(h => (h.Section.Path, h.Score))) &&
+        SqliteKnowledgePackage.CompareDiscoverability(discoverDb, "nothingmatches", currentProfile).Count == 0,
+        "DISCOVERY comparison baseline reproduces search and no-match");
+    var compareCli = CliProcess.Run("--compare-discoverability", discoverDb, "a.md", "sharedtoken");
+    Check(compareCli.ExitCode == 0 && compareCli.Output.Contains("PROFILE neutral") &&
+        compareCli.Output.Contains("PROFILE current") && compareCli.Output.Contains("PROFILE very-strong") &&
+        compareCli.Output.Contains("target: section-rank=") && !compareCli.Output.Contains("# Topic"),
+        "DISCOVERY comparison command reports profiles and target without bodies");
+    var crowdDir = Path.Combine(discoverDir, "crowd");
+    Directory.CreateDirectory(crowdDir);
+    File.WriteAllText(Path.Combine(crowdDir, "a00.md"), "---\nid: a00\ndiscoverability: 1\n---\n# Topic\nsharedcrowd\n");
+    for (var i = 0; i < 55; i++)
+        File.WriteAllText(Path.Combine(crowdDir, $"b{i:00}.md"), $"---\nid: b{i:00}\ndiscoverability: 3\n---\n# Topic\nsharedcrowd\n");
+    var crowdDb = Path.Combine(discoverDir, "crowd.sqlite");
+    SqliteKnowledgePackage.Create(crowdDb, VaultCompiler.Compile(crowdDir));
+    var neutralCrowd = SqliteKnowledgePackage.CompareDiscoverability(crowdDb, "sharedcrowd", [1, 1, 1, 1, 1]);
+    var strongCrowd = SqliteKnowledgePackage.CompareDiscoverability(crowdDb, "sharedcrowd", [0.05, 0.25, 1, 1.25, 1.5]);
+    Check(neutralCrowd.Count == 56 && strongCrowd.Count == 56 &&
+        neutralCrowd.Take(50).Any(h => h.Section.Path == "a00.md") &&
+        !strongCrowd.Take(50).Any(h => h.Section.Path == "a00.md") &&
+        strongCrowd.Last().Section.Path == "a00.md",
+        "DISCOVERY comparison measures movement across fifty-hit cutoff");
+}
+finally { Directory.Delete(discoverDir, true); }
 var packagePath = Path.Combine(Path.GetTempPath(), $"scryer-test-{Guid.NewGuid():N}.sqlite");
 try
 {
