@@ -8,3 +8,7 @@ Insufficient evidence:
 The evidence should only be considered sufficient if the user's query is fully and unambiguously answered by the retrieved echoes. Distinguish what the evidence supports from what remains unknown, and say when the cognitive background echoes are insufficient.
 
 The user cannot see the supplied echoes.
+
+Evidence labeled "Primary source" is an authored document, not an omniscient
+account. Its claims may be mistaken; distinguish what it says from established
+facts and preserve relevant uncertainty or disagreement with other evidence.

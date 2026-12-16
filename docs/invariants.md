@@ -148,6 +148,94 @@ offline scripted or mocked checks, not live narrative quality or grounding.
 
 ## Inquiry workflow and evidence
 
+### RECORD-CMD — Interactive scour and read
+An opt-in separate record store supports deterministic `scour` and `read`.
+Scour shows at most ten metadata-only descriptors and remembers offered IDs.
+Plaintext bodies are searchable immediately; encrypted bodies become searchable
+only after a successful session open. Read accepts an offered ID and optional
+key, writes a valid payload without adding characters or framing, and opens it only
+after terminal-safety validation. Wrong keys and invalid requests return control.
+Open state is in memory only. The session log redacts read inputs, but can record
+payload output; terminal echo and external capture are outside its control.
+This is not a security guarantee.
+
+**Tests:** `encrypted body not plaintext on disk`, `open requires offered id`,
+`prefix and hidden encrypted body`, `phrase`, `conjunction exclusion`,
+`fields offer encrypted record`, `wrong key fails`, `decrypt and open`,
+`opened body becomes searchable`, `session isolation`, `exact payload preserved`,
+`cap and not offered`, `extension`, `authenticated metadata rejects tampering`,
+`invalid syntax`, `ranking and deduplication`,
+`unsafe metadata and inaccessible IDs rejected before offering`,
+`unsafe disk metadata rejected before search or read`, `shell cannot read unoffered`,
+`shell metadata only`, `shell exact payload output`, `unsafe payload rejected before open`,
+`failed key is not echoed`, `disabled records do not leak key`,
+`startup loads records and redacts read input from log` in
+`tests/ScourStoreChecks`. These are synthetic offline checks, not a security audit.
+
+### RECORD-BOUNDARY — Opened primary sources and oracle projection
+Opened records can be added to article search as separately marked primary
+sources; both normal two-call and one-call selections preserve the local marker.
+Record title, heading, local path and text are omitted from oracle trail
+capture and source previews. Record paths are not package graph identities; the
+current slice does not add record types, identifiers or relationships to oracle.
+The user's query remains unchanged, including any record content the user enters.
+These mechanical projections are not a general secrecy or model-quality guarantee.
+
+**Tests:** `RECORD-SEARCH preserves ordinary results before opening`;
+`RECORD-SEARCH opened source becomes a distinct potentially mistaken candidate`;
+`RECORD-SEARCH factual instructions distinguish fallible primary sources`;
+`RECORD-ORACLE source marker survives selection and one-call`;
+`RECORD-ORACLE record trail omits source title and heading`;
+`RECORD-ORACLE record evidence is excluded from oracle previews`;
+`RECORD-ORACLE explicit preserves user query while omitting record evidence`;
+`RECORD-ORACLE automatic omits selected record evidence and path`.
+`projection includes only opened payloads`, `projection session isolation`,
+`related topics exclude primary records`, and `oracle and preview exclude primary
+record paths` in `tests/ScourStoreChecks` check adjacent boundaries.
+
+### SCOUR-01 — Isolated synthetic search comparison
+`experiments/ScourPrototype` compares searchable synthetic plaintext bodies
+with a simulated locked-body visibility policy; it implements no encryption,
+vault access or product integration. Public fixture name/type/sender remain
+searchable, and successfully opened bodies become searchable for that session.
+Search returns metadata without snippets, ranked by the documented synthetic
+exact/prefix and field precedence with ordinal ID ties, and capped at ten.
+Multiword `type:` and `from:` filters accept quoted exact field values.
+The standalone interactive display frames bodies and is not a byte-exact output
+protocol. See the experiment README for exact query semantics and limitations.
+
+**Tests:** `test_prefix_and_phrase`, `test_public_fields_and_extension`,
+`test_locked_body_after_open_and_plain_comparison`,
+`test_exact_body_empty_and_found_only`, `test_order_limit_and_no_pagination`,
+`test_invalid_and_ambiguity`, `test_field_boundaries_unicode_and_exclusion`,
+`test_crowded_metadata_outranks_body_and_cap_is_not_guarantee`,
+`test_rank_specificity_field_precedence_and_stable_ties`,
+`test_quoted_field_values_and_exclusions`,
+`test_invalid_operator_and_quoted_field_syntax`,
+`test_locked_body_does_not_affect_rank_or_exclusion_until_open`,
+`test_invisible_body_cannot_break_a_public_tie`
+in `experiments/ScourPrototype/test_scour.py`. These are offline synthetic
+checks, not encryption, disclosure, live search quality or provider proof.
+
+### RECORD-01 — Isolated synthetic record retrieval
+The separate `experiments/RecordRetrieval` executable uses only built-in fixtures.
+An exact ordinal handle finds at most one descriptor; duplicate handles or IDs
+fail closed. Find and open are separate, optional fixture keys compare exactly,
+and successful open state exists only in that session. Payloads are encoded as
+UTF-8 without BOM, preserving LF and without added bytes. Unsafe controls,
+format characters, line/paragraph separators, malformed UTF-16 and oversized
+payloads are rejected before opening. Status is on stderr and payload bytes alone
+on stdout. This experiment does not integrate with search, oracle, providers,
+vaults or existing sessions; post-open eligibility and real disclosure boundaries
+are not implemented. Terminal rendering and external input capture are not controlled.
+
+**Tests:** `RECORD find and open are distinct`; `RECORD exact UTF-8 bytes and session reset`;
+`RECORD ambiguity and key failure recover`; `RECORD exact handle matching and invalid input`;
+`RECORD unsafe payload rejected` (multiple cases); `RECORD duplicate identity fails closed`;
+`RECORD standalone separates status and exact payload`, in
+`tests/RecordRetrievalChecks`, run with `dotnet run --project tests/RecordRetrievalChecks`.
+These offline synthetic checks do not establish confidentiality or product integration.
+
 ### GREETING-01 — Static greeting as interface context
 The displayed static greeting is separately labeled as conversational interface
 context, not source evidence, in two-call selector, factual synthesis and oracle

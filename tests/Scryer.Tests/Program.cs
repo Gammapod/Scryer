@@ -10,6 +10,56 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS: {name}");
 }
 
+var recordEvidenceBoundary = new LocalEvidence(new("private record title", "private heading", "private payload"), "record-local-path")
+    { IsPrimaryRecord = true };
+var recordTrailBoundary = OracleTrailPreview.Capture("user query", "validated", true, [recordEvidenceBoundary]);
+Check(!System.Text.Json.JsonSerializer.Serialize(recordTrailBoundary).Contains("private record title") &&
+    !System.Text.Json.JsonSerializer.Serialize(recordTrailBoundary).Contains("private heading") &&
+    !System.Text.Json.JsonSerializer.Serialize(recordTrailBoundary).Contains("record-local-path"),
+    "RECORD-ORACLE record trail omits source title and heading");
+var recordPreviewBoundary = OfflineOraclePacket.AddPreviews(OfflineOraclePacket.FromGraph("query", ["record-local-path"],
+    [new("record-local-path", "record-opaque")], []), [recordEvidenceBoundary]);
+Check(recordPreviewBoundary.Previews.Count == 0,
+    "RECORD-ORACLE record evidence is excluded from oracle previews");
+var primarySection = new KnowledgeSection("opaque", "title", "heading", "source text", "record-local-path", [], [])
+    { IsPrimaryRecord = true };
+var primaryLookup = new ScryLookup(new RecordingKnowledgeSearch(primarySection), new ExperimentalComposer());
+Check(primaryLookup.LookupOutcome("source", new ScryOptions(), _ => { }).Evidence.Single().IsPrimaryRecord &&
+    primaryLookup.LookupOutcome("source", new ScryOptions(OneCall: true), _ => { }).Evidence.Single().IsPrimaryRecord,
+    "RECORD-ORACLE source marker survives selection and one-call");
+var recordSearchSources = new List<PrimaryRecordSource>();
+var recordBase = new RecordingKnowledgeSearch(new("article", "Article", "", "other", "article.md", [], []));
+var recordSearch = new RecordKnowledgeSearch(recordBase, () => recordSearchSources);
+Check(recordSearch.Search("signal").Count == 1, "RECORD-SEARCH preserves ordinary results before opening");
+recordSearchSources.Add(new("opaque-1", "Signal.log", "message", "The signal is blue."));
+var recordHit = recordSearch.Search("signal").Single(h => h.Section.IsPrimaryRecord);
+Check(recordHit.Section.Text == "The signal is blue." &&
+    recordHit.Section.Heading.Contains("may be mistaken") &&
+    recordHit.Section.Title.Contains("Primary source"),
+    "RECORD-SEARCH opened source becomes a distinct potentially mistaken candidate");
+Check(PromptFiles.Read("scry-factual.md").Contains("Primary source", StringComparison.Ordinal) &&
+    PromptFiles.Read("scry-factual.md").Contains("mistaken", StringComparison.Ordinal),
+    "RECORD-SEARCH factual instructions distinguish fallible primary sources");
+var recordOracle = new TestOracle();
+var recordOracleShell = new Shell(new StringWriter(), null,
+    new ScryLookup(new RecordOracleTestSearch(primarySection), new ExperimentalComposer()),
+    oraclePreview: (q, paths) => OfflineOraclePacket.FromGraph(q, paths,
+        [new("fallback", "galaxy.orr")], []),
+    oracle: recordOracle,
+    trailPreview: (trail, omitted) => OracleTrailPreview.BuildRecords(trail, omitted,
+        [new("fallback", "galaxy.orr")], []));
+recordOracleShell.Execute("scry known");
+recordOracleShell.Execute("oracle private record title");
+Check(recordOracle.Packet?.Query == "private record title" &&
+    !System.Text.Json.JsonSerializer.Serialize(OracleInput.Evidence(recordOracle.Packet)).Contains("source text"),
+    "RECORD-ORACLE explicit preserves user query while omitting record evidence");
+recordOracleShell.Execute("scry unmatched");
+var automaticRecordOracle = System.Text.Json.JsonSerializer.Serialize(OracleInput.Evidence(recordOracle.Packet!));
+Check(recordOracle.Packet?.Query == "unmatched" &&
+    !automaticRecordOracle.Contains("source text") && !automaticRecordOracle.Contains("record-local-path") &&
+    !automaticRecordOracle.Contains("\"Title\":\"title\""),
+    "RECORD-ORACLE automatic omits selected record evidence and path");
+
 var versionCli = CliProcess.Run("--version");
 var assemblyVersion = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().First().InformationalVersion;
@@ -3037,6 +3087,11 @@ if (OperatingSystem.IsWindows())
     finally { if (Directory.Exists(routerDir)) Directory.Delete(routerDir, true); }
 }
 Console.WriteLine($"{checks} checks passed.");
+
+sealed class RecordOracleTestSearch(KnowledgeSection record) : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string query) => query == "known" ? [new(record, 1, [])] : [];
+}
 
 sealed class TestOracle : IOracleComposer
 {

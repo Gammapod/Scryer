@@ -107,7 +107,7 @@ public static class OfflineOraclePacket
         var omitted = false;
         foreach (var anchor in packet.Anchors)
         {
-            var matches = evidence.Where(e => e.Path is not null &&
+            var matches = evidence.Where(e => !e.IsPrimaryRecord && e.Path is not null &&
                 packet.AnchorPaths.TryGetValue(e.Path, out var id) && id == anchor && !string.IsNullOrWhiteSpace(e.Evidence.Text)).ToArray();
             var item = matches.FirstOrDefault(e => Substantive(e.Evidence.Text)) ?? matches.FirstOrDefault();
             if (item is null || remaining == 0) { omitted = true; continue; }

@@ -35,6 +35,7 @@ Options:
 | `--version` | Print the full application informational version and exit; cannot be combined with other options. |
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
+| `--records <path>` | Load a separate JSON record store for this session; no records are loaded by default. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
 | `--dev-research-trace` | Emit sensitive development diagnostics to standard error; see the warning below. |
 | `--dev-selection-timing` | Emit content-free selection-stage timings to standard error. |
@@ -73,6 +74,8 @@ support may render the box and bullet poorly.
 | Command | Implemented behavior |
 | --- | --- |
 | `help` | Print available commands. No model call. |
+| `scour <query>` | Search the configured record store and offer up to ten metadata-only results. No model call. |
+| `read <id> [--decrypt <key>]` | Open a previously offered record and write its payload without an added newline. No model call. |
 | `scry [--one-call\|--snippets] [--alias] <inquiry>` | Search and answer; `--one-call` skips selection, `--snippets` changes selector excerpts, and `--alias` adds aliases in one-call mode. |
 | `scry --help` | Print scry usage. No model call. |
 | `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
@@ -90,6 +93,45 @@ The former explicit scry options `--deep`, `--edge-walk` and `--select-starts`
 are retired and rejected; they are not silently reinterpreted as commands.
 `parse` is a traced internal step, not an explicit public command. Unsupported
 options, parser failures and lookup errors return control to the shell.
+
+### Records
+
+`--records <path>` opts into a separate local version-1 JSON record store; it
+does not change the vault or compiled package. The format and local store-writing
+API are described in [the store README](../experiments/ScourStore/README.md).
+There is no interactive authoring command. Invalid or unavailable stores stop
+startup. Without a store, `scour` and `read` report unavailable.
+
+`scour` accepts implicit or explicit `AND`, prefix words, quoted whole-word
+phrases, `-` exclusions, exact `type:` and `from:` filters (quote values with
+spaces), and `*.log`. It returns at most ten IDs and public names, types,
+senders and encryption status, with an omission indicator but no pagination.
+Plaintext bodies participate in scour before opening; encrypted bodies do not
+participate until opened. Matching uses .NET invariant lowercase rather than the
+Python prototype's Unicode casefold; exact ranking details and limitations are
+in the store README. Results and their order are not relevance guarantees.
+
+`read <id> [--decrypt <key>]` accepts a previously offered ID and, for an
+encrypted record, a whitespace-free key. An incorrect key, unavailable ID or
+invalid payload returns control. The successful payload is written without a
+framing string or added newline; the next prompt may immediately follow it.
+Unsafe terminal control/format characters and malformed Unicode are rejected
+before opening. A successful open is remembered only for this session; there
+is no save, reset command or persistence. The key may be visible to the
+terminal and external input capture. Session logging redacts read command input,
+but records displayed payloads and other output; review logs before sharing.
+
+Opened records are also candidates for ordinary scry selection, labeled as
+primary sources that may be mistaken. Article results precede record matches,
+and the combined 50-result bound can exclude records. Selected excerpts can be
+sent to the selected provider and retained as scry evidence; prompting does not
+guarantee correct attribution or factual assessment. Oracle does not receive
+system-added record title, payload or discovery handle from this integration:
+record evidence is excluded from oracle previews and trail metadata. This slice
+does not add records, their types or relationships to the oracle graph. A query
+entered by the user is still sent unchanged even if it contains those details.
+Local packages, encrypted stores and this projection are not access control
+against a person controlling the files or process.
 
 `oracle` bypasses parsing. It also runs automatically after a scry with no search
 candidates or an empty selection, visibly marked `[ORACLE] (automatic)`. It sends the structured pathway,
@@ -415,6 +457,46 @@ confidentiality. A returned no-match or validation-failure message still
 updates the active inquiry; a thrown lookup error does not.
 
 ## Offline development commands
+
+### Synthetic scour comparison
+
+`python experiments/ScourPrototype/scour.py locked` and the alternative `plain`
+run an isolated synthetic-only search and open experiment; run
+`python experiments/ScourPrototype/test_scour.py` for its offline checks.
+See [its README](../experiments/ScourPrototype/README.md) for commands, exact
+semantics, display limitations and privacy caveats. Locked mode simulates
+visibility and does not encrypt anything. It does not add a Scryer command or
+integrate with sessions, dowsing, oracle or providers.
+
+### Synthetic record retrieval
+
+Run `dotnet run --project experiments/RecordRetrieval` separately from Scryer.
+This is an offline, built-in synthetic fixture experiment, not a `scour`
+command or a real record store. Enter `find blue lantern`, then
+`open notice-1`; try `find harbor signal`, `open message-1 wrong`, then
+`open message-1 tide`. `find shared handle` demonstrates ambiguity; `exit`
+ends the session. Finds require a nonblank exact ordinal, case-sensitive handle
+of at most 128 UTF-16 units, without trimming or normalization. An ambiguous
+handle or duplicate identity returns no descriptor; find reveals only ID, type
+and whether a key is required. Only found IDs can be opened, with an exact
+case-sensitive optional key. The command syntax accepts keys without spaces.
+Failure does not end the session. Opened state is memory-only and resets on exit;
+it does not make records searchable or available to any other workflow.
+
+The fixture payload is a .NET string encoded as UTF-8 without BOM, preserving
+LF exactly and adding no newline. CR, other control characters (including tabs,
+escape and C1), Unicode format and line/paragraph separator characters, malformed
+UTF-16 and payloads over 24,000 UTF-16 units are rejected before output or
+opening; no replacement or normalization occurs. Status and prompts go to stderr;
+stdout contains only concatenated exact payload bytes for successful opens, with
+no separators. Redirect streams separately to retain that boundary; a terminal
+may visually interleave them, and terminal rendering itself is not guaranteed.
+Input may be echoed by the terminal, so keys are not secret. No session logging
+is added, but shell history, redirection and the environment can capture input
+or output. Fixtures and keys are inspectable; this is not encryption or an access
+policy. No vault, package, provider, scry, search, oracle or existing session is
+used. The separately implemented interactive record slice is described under
+Records above; it does not use these fixture commands.
 
 ```powershell
 dotnet run --project src/Scryer -- --compile-vault Contents scryer-vault.sqlite

@@ -60,13 +60,32 @@ schema; relative priority against the security follow-up remains open.
 - **Truth:** the earlier separate authored truth-score idea remains undecided;
   familiarity is not a truth assessment. Any synthesis use, disclosure and
   evaluation require separate design.
-- **AetherNet files:** explore a separate deterministic protocol for exact
+ - **AetherNet files:** explore a separate deterministic protocol for exact
    retrieval and display of authored in-universe messages, broadcasts and other
    files, using exact filenames, passwords or similar discovery mechanisms.
    Define commands, file format, matching, credential handling, failure behavior
    and whether or how retrieved text enters later scry context. Exact display
    is intentionally distinct from mediated encyclopedia answers; local
    packaging and passwords do not guarantee secrecy against a local user.
+   Checkpoint: `experiments/RecordRetrieval` now demonstrates isolated synthetic
+   exact find/open, optional fixture keys, session-only state and safe UTF-8
+   display. It does not read a vault or integrate with any existing workflow.
+   Review provisional matching, ambiguity, display and key choices before any
+    real storage; post-open search, provenance and oracle boundaries remain open.
+    A separate `experiments/ScourPrototype` compares synthetic body search and
+    simulated locked-body search, with metadata-only results and session-only
+    opening. It is not encryption or product integration. The synthetic prototype
+    now tests quoted exact multiword fields and provisional deterministic
+    specificity/field ranking, including crowding and visibility regressions;
+    neither the cap nor relevance is guaranteed. Review syntax and field
+    disclosure before product integration. A separate initial interactive slice
+    now accepts an opt-in JSON store, `scour` and `read`, and session-opened
+    primary sources in scry. Oracle excludes system-added record evidence and
+    does not yet include records in its graph. Review search relevance,
+    attribution, storage authoring, Unicode matching and usability separately;
+    persistence, reset, record relationships and live provider evaluation remain
+    future work. Local encryption is not an access-control guarantee. The
+    implementation checks use synthetic records and no live providers or vault edits.
 
 The portability premise also needs validation: an experiment now derives generic
 semantic associations from resolved wiki links with unique authored endpoint IDs,

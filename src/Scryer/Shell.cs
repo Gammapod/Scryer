@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Text;
 
 namespace Scryer;
 
@@ -47,7 +48,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     Func<string, IReadOnlyList<string>, OfflineOraclePacket.Packet>? oraclePreview = null,
     IOracleComposer? oracle = null,
     Func<IReadOnlyList<OracleTrailPreview.ScryRecord>, bool, OracleTrailPreview.Result>? trailPreview = null,
-    Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null)
+    Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
+    ScourStore.RecordSession? records = null)
 {
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
@@ -68,10 +70,12 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             return Run(new("scry", options[choice - 1]), 0, literalInquiry: true);
         }
         if (input.Length == 0) return true;
-        var split = input.IndexOf(' ');
+        var split = -1;
+        for (var i = 0; i < input.Length; i++)
+            if (char.IsWhiteSpace(input[i])) { split = i; break; }
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
-        if (name is "help" or "scry" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle")
+        if (name is "help" or "scry" or "scour" or "read" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle")
             return Run(new(name, args), 0);
 
         if (parser is null)
@@ -115,9 +119,36 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             output.WriteLine($"[{request.Name.ToUpperInvariant()}]");
         switch (request.Name)
         {
+            case "scour":
+                if (records is null) { output.WriteLine("Records are unavailable."); break; }
+                try
+                {
+                    var found = records.Search(argument);
+                    foreach (var item in found.Records)
+                    {
+                        // Never render untrusted control or formatting characters.
+                        if (!SafeRecordText(item.Id, false) || !SafeRecordText(item.Name, false) ||
+                            !SafeRecordText(item.Type, false) || !SafeRecordText(item.Sender, false))
+                        { output.WriteLine("[unsafe record metadata omitted]"); continue; }
+                        output.WriteLine($"{item.Id} {item.Name} type:{item.Type} from:{item.Sender}" + (item.Locked ? " [encrypted]" : ""));
+                    }
+                    output.WriteLine(found.More ? "[more results omitted]" : "[end]");
+                }
+                catch (ArgumentException) { output.WriteLine("Invalid scour query."); }
+                break;
+            case "read":
+                if (records is null) { output.WriteLine("Records are unavailable."); break; }
+                var readArgs = argument.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (readArgs.Length != 1 && !(readArgs.Length == 3 && readArgs[1] == "--decrypt"))
+                { output.WriteLine("Usage: read <id> [--decrypt <key>]"); break; }
+                var body = records.Open(readArgs[0], readArgs.Length == 3 ? readArgs[2] : null,
+                    text => SafeRecordText(text, true));
+                if (body is null) output.WriteLine("[unavailable]");
+                else output.Write(body);
+                break;
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scry [--one-call|--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], oracle [query], preview-oracle, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--one-call|--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], oracle [query], preview-oracle, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "oracle":
                 if (automatic) output.WriteLine("[ORACLE] (automatic)");
@@ -128,7 +159,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 {
                     var query = literalInquiry ? request.Argument : argument.Length > 0 ? argument.Trim('"', '\'') : context.HasExchanges ? context.LatestQuery : "What is Orr?";
                     if (query.Length > OfflineOraclePacket.MaxQuery) throw new ScryException("Oracle query exceeds 2,000 characters.");
-                    var paths = context.SelectedEvidence.SelectMany(items => items).Select(item => item.Path).OfType<string>().ToArray();
+                    var paths = context.SelectedEvidence.SelectMany(items => items).Where(item => !item.IsPrimaryRecord).Select(item => item.Path).OfType<string>().ToArray();
                     var packet = OfflineOraclePacket.AddPreviews(oraclePreview(query, paths), context.SelectedEvidence.SelectMany(items => items).ToArray());
                     if (improvePreview is not null) packet = improvePreview(packet);
                     if (trailPreview is not null) packet = packet with { TrailReport = trailPreview(context.Trail, context.TrailOmitted) };
@@ -152,7 +183,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 output.WriteLine("WARNING: OFFLINE preview exposes recent queries, source excerpts and compiled graph identities and relationships; review before sharing. No provider call or answer.");
                 try
                 {
-                    var paths = context.SelectedEvidence.SelectMany(items => items).Select(item => item.Path).OfType<string>().ToArray();
+                    var paths = context.SelectedEvidence.SelectMany(items => items).Where(item => !item.IsPrimaryRecord).Select(item => item.Path).OfType<string>().ToArray();
                     var packet = OfflineOraclePacket.AddPreviews(oraclePreview(context.HasExchanges ? context.LatestQuery : "", paths), context.SelectedEvidence.SelectMany(items => items).ToArray());
                     if (improvePreview is not null) packet = improvePreview(packet);
                     if (trailPreview is not null)
@@ -434,7 +465,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             if (lookup is not IEvidenceRelationships graph) return;
             var anchors = anchorPaths.ToHashSet(StringComparer.Ordinal);
             if (anchors.Count == 0) return;
-            var candidates = ranked.Where(h => !anchors.Contains(h.Section.Path)).ToArray();
+            var candidates = ranked.Where(h => !h.Section.IsPrimaryRecord && !anchors.Contains(h.Section.Path)).ToArray();
             var paths = candidates.Select(h => h.Section.Path).Distinct(StringComparer.Ordinal).ToArray();
             if (paths.Length == 0) return;
             var related = graph.RelatedPaths(anchors, paths);
@@ -478,6 +509,21 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     }
 
     private static string Quote(string value) => $"\"{value.Replace("\"", "\\\"")}\"";
+
+    private static bool SafeRecordText(string text, bool allowLf)
+    {
+        try { _ = new System.Text.UTF8Encoding(false, true).GetByteCount(text); }
+        catch (System.Text.EncoderFallbackException) { return false; }
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (allowLf && rune.Value == '\n') continue;
+            var category = System.Text.Rune.GetUnicodeCategory(rune);
+            if (category is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
+                or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator
+                or System.Globalization.UnicodeCategory.Surrogate) return false;
+        }
+        return true;
+    }
 
     private static bool TrySpeculationArguments(string argument, out string question, out bool newSearch, out string? startLabel)
     {

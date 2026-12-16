@@ -87,6 +87,7 @@ if (DevelopmentCommands.TryRun(args, Console.Out, Console.Error, out var develop
 }
 
 string? packagePath = null;
+string? recordsPath = null;
 var vaultPath = "Contents";
 var vaultSelected = false;
 var logEnabled = false;
@@ -100,6 +101,9 @@ for (var i = 0; i < args.Length; i++)
 {
     if (args[i] == "--knowledge" && i + 1 < args.Length && packagePath is null)
         packagePath = args[++i];
+    else if (args[i] == "--records" && i + 1 < args.Length && recordsPath is null &&
+             !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-'))
+        recordsPath = args[++i];
     else if (args[i] == "--vault" && i + 1 < args.Length && !vaultSelected)
     {
         vaultPath = args[++i];
@@ -125,7 +129,7 @@ for (var i = 0; i < args.Length; i++)
         allowPaid = true;
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--records <json>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
@@ -161,6 +165,17 @@ var terminal = Console.Out;
 KnowledgePackageLease? package = null;
 try
 {
+    ScourStore.RecordSession? records = null;
+    if (recordsPath is not null)
+    {
+        try { records = ScourStore.RecordStore.Load(recordsPath).CreateSession(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
+        {
+            Console.Error.WriteLine("Could not load record store.");
+            Environment.ExitCode = 1;
+            return;
+        }
+    }
     if (logEnabled)
     {
         // The explicit flag authorizes replacing the fixed session log.
@@ -268,6 +283,9 @@ try
     output.WriteLine("Awaiting query");
     output.WriteLine(InterfaceContext.Greeting);
     var search = new SqliteKnowledgeSearch(package.Path);
+    IKnowledgeSearch scrySearch = records is null ? search :
+        new RecordKnowledgeSearch(search, () => records.OpenedRecords()
+            .Select(r => new PrimaryRecordSource(r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray());
     string ManageProvider(string action, string provider, bool forget)
     {
         if (selectionStore is null) return "Could not locate the local application-data directory.";
@@ -353,20 +371,24 @@ try
         }
     }
     var shell = new Shell(output, intentParser,
-        new ScryLookup(search, selectedComposer, timingTrace: timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null), new Speculation(search, selectedComposer), ManageProvider,
+        new ScryLookup(scrySearch, selectedComposer, new SqliteEdgeWalkGraph(search), timingTrace: timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null), new Speculation(search, selectedComposer), ManageProvider,
         researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
         new Apocrypha(search, selectedComposer), oraclePreview:
             (query, paths) => OfflineOraclePacket.FromPackage(package.Path, query, paths), oracle: selectedComposer,
         trailPreview: (trail, omitted) => OracleTrailPreview.FromPackage(package.Path, trail, omitted),
-        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet));
-    Action<string?>? recordInput = sessionOutput is null ? null : sessionOutput.RecordInput;
+        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet), records: records);
+    Action<string?>? recordInput = sessionOutput is null ? null : line =>
+        sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+            ? "[read input redacted]" : line);
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }
+
 catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
 {
     Console.Error.WriteLine($"Could not start Scryer: {e.Message}");
     Environment.ExitCode = 1;
 }
+
 finally
 {
     log?.Dispose();
@@ -376,4 +398,17 @@ finally
         catch (IOException) { Console.Error.WriteLine("Could not remove the temporary knowledge package."); }
         catch (UnauthorizedAccessException) { Console.Error.WriteLine("Could not remove the temporary knowledge package."); }
     }
+}
+
+// Keep the SQLite relationship graph when the search source is decorated.
+file sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
+{
+    public void Validate() => _ = search.GetEdges("");
+    public CompositionEvidence GetArticle(string path) => search.GetArticle(path);
+    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => search.GetEdges(path);
+    public IReadOnlyList<EdgeWalkLink> GetAllEdges(string path) => search.GetAllEdges(path);
+    public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+        => search.RelatedPaths(anchors, candidates);
+    public string? GetArticleId(string path) => search.GetArticleId(path);
+    public string[] GetAliases(string path) => search.GetAliases(path);
 }

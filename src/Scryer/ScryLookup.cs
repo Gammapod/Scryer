@@ -15,7 +15,10 @@ public interface IEvidenceLookup : ILookup
 }
 
 // Source paths stay local and are never part of the composer contract.
-public sealed record LocalEvidence(CompositionEvidence Evidence, string? Path);
+public sealed record LocalEvidence(CompositionEvidence Evidence, string? Path)
+{
+    public bool IsPrimaryRecord { get; init; }
+}
 public interface IEvidenceRelationships
 {
     IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates);
@@ -181,7 +184,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             trace("state=validate");
             return new(valid ? answer : "The scry could not produce an acceptable entry. Please try again.", valid,
                 valid ? response.SufficientEvidence : null, false,
-                hits.Zip(evidence, (h, e) => new LocalEvidence(e, h.Section.Path)).ToArray(), RankedHits: rankedHits);
+                hits.Zip(evidence, (h, e) => new LocalEvidence(e, h.Section.Path) { IsPrimaryRecord = h.Section.IsPrimaryRecord }).ToArray(), RankedHits: rankedHits);
         }
         if (inquiry.Length > EdgeWalk.MaxInquiry) throw new ScryException("Inquiry exceeds the 2,000 character limit.");
         trace("state=search");
@@ -231,20 +234,20 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         var selectedIndexes = selected.Select(choice => Array.FindIndex(offers, o => o.Handle == choice)).ToArray();
         var selectedHits = selectedIndexes.Select(index => candidates[index]).ToArray();
         var localEvidence = selectedHits.Select(h => new LocalEvidence(
-            new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text, h.Section.Aliases), h.Section.Path)).ToList();
+            new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text, h.Section.Aliases), h.Section.Path) { IsPrimaryRecord = h.Section.IsPrimaryRecord }).ToList();
         foreach (var index in selectedIndexes)
         {
             var hit = candidates[index];
             var introduction = contexts[index];
             if (introduction is null || localEvidence.Any(e => e.Path == hit.Section.Path &&
                 e.Evidence.Text.Trim() == introduction.Text.Trim())) continue;
-            localEvidence.Add(new(introduction, hit.Section.Path));
+            localEvidence.Add(new(introduction, hit.Section.Path) { IsPrimaryRecord = hit.Section.IsPrimaryRecord });
         }
         var originalSelectedEvidence = localEvidence.Select(e => e.Evidence).ToArray();
         var combinedEvidence = Combine(originalSelectedEvidence, out var combinedOriginalEvidence);
         var selectedEvidence = combinedEvidence.Take(originalSelectedEvidence.Length).ToArray();
         if (historyTruncated || ScryContext.Changed(combinedOriginalEvidence, combinedEvidence)) trace("context=truncated stage=synthesis");
-        localEvidence = localEvidence.Select((e, i) => new LocalEvidence(selectedEvidence[i], e.Path)).ToList();
+        localEvidence = localEvidence.Select((e, i) => e with { Evidence = selectedEvidence[i] }).ToList();
         trace($"state=compose prompt=scry-one-call evidence={selectedEvidence.Length}");
         var synthesizer = composer as ISingleScryComposer ?? throw new ScryException("Two-call synthesis is unavailable for the selected provider.");
         researchTrace?.Invoke(new { @event = "synthesis_evidence", evidence = combinedEvidence.Select(SingleScryProtocol.Project).ToArray() });

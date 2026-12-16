@@ -13,7 +13,7 @@ permissions:
   - { action: grep, resource: "*", effect: allow }
   - { action: shell, resource: "*", effect: deny }
   - { action: shell, resource: "dotnet *", effect: allow }
-  - { action: edit, resource: "*", effect: deny }
+  - { action: edit, resource: "*", effect: ask }
   - { action: edit, resource: "docs/backlog.md", effect: allow }
   - { action: edit, resource: "docs/discovery-guide.md", effect: allow }
   - { action: edit, resource: "docs/discovery-pathways/**", effect: allow }

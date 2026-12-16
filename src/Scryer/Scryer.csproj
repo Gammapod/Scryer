@@ -12,6 +12,7 @@
     <EmbeddedResource Include="$(BundledKnowledgePath)" LogicalName="Scryer.BundledKnowledge.sqlite" Condition="'$(BundledKnowledgePath)' != ''" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../experiments/ScourStore/ScourStore.cs" Link="ScourStore.cs" />
     <InternalsVisibleTo Include="TwoCallChecks" />
   </ItemGroup>
   <ItemGroup>
