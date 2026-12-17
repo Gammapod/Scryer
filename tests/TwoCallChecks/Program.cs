@@ -599,7 +599,8 @@ Check(topicSearch.Queries.Count == 3, "RELATED other input dismisses menu and re
 var oneOutput = new StringWriter();
 new Shell(oneOutput, null, new ScryLookup(new TopicSearch(), new TopicComposer(), new TopicGraph()))
     .Execute("scry --one-call initial");
-Check(oneOutput.ToString().Contains("1. Later"), "RELATED one-call uses original rankings excluding all evidence paths");
+Check(oneOutput.ToString().Contains("retired") && !oneOutput.ToString().Contains("RELATED TOPICS"),
+    "RELATED retired one-call does not offer topics");
 var failOutput = new StringWriter();
 new Shell(failOutput, null, new ScryLookup(new TopicSearch(), new TopicComposer(), new TopicGraph { Fail = true }))
     .Execute("scry initial");
@@ -768,15 +769,13 @@ var sessionShell = new Shell(new StringWriter(), null, new ScryLookup(new Sessio
     new TopicSpeculation());
 for (var i = 0; i < 9; i++) sessionShell.Execute($"scry q{i}");
 sessionShell.Execute("speculate a hypothesis");
-sessionShell.Execute("scry --one-call final");
+sessionShell.Execute("scry final");
 var sessionCall = sessionComposer.Calls[^1];
 Check(sessionCall.History.Count == 9 && sessionCall.History.Any(e => e.Kind == "speculate") &&
     sessionCall.History.All(e => e.Query != "q0"), "SESSION factual recent mixed history");
-Check(sessionCall.Evidence.Any(e => e.Text == "source q1") &&
-    sessionCall.Evidence.All(e => e.Text != "source q0") &&
-    sessionCall.Evidence.Count(e => e.Text == "source final") == 1,
-    "SESSION factual evidence window excludes recirculated old evidence");
-Check(sessionCall.Evidence.Count == 9 && sessionCall.Evidence.Sum(e => e.Title.Length + e.Heading.Length + e.Text.Length) +
+Check(sessionCall.Evidence.Count == 1 && sessionCall.Evidence[0].Text == "source final",
+    "SESSION factual evidence contains selected current evidence");
+Check(sessionCall.Evidence.Count == 1 && sessionCall.Evidence.Sum(e => e.Title.Length + e.Heading.Length + e.Text.Length) +
     sessionCall.History.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length) + "final".Length <= 80000,
     "SESSION factual evidence bounded and current retained");
 var selectorCount = sessionComposer.Selections.Count;

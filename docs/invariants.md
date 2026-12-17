@@ -57,8 +57,8 @@ dispatcher`; `indeterminate input returns control`. The allowlist rejection
 itself has **no dedicated direct test**.
 
 ### CMD-03 — Scry dispatch validates the inquiry
-`scry` requires an inquiry. Retired explicit `--deep`, `--edge-walk` and
-`--select-starts` options are rejected; they cannot select a different workflow.
+`scry` requires an inquiry. Retired explicit `--deep`, `--edge-walk`,
+`--select-starts` and `--one-call` options are rejected; they cannot select a different workflow.
 Literal and inferred inquiries remain data.
 
 **Tests:** `lookup receives validated inquiry`; `invalid explicit option is not
@@ -72,13 +72,19 @@ reinterpreted`; `START-11 explicit scry rejects retired option --deep`;
 explicit, literal and inferred checks under START-01.
 Missing-inquiry handling has **no dedicated test**.
 
+**Tests:** `RETIRED explicit leading and trailing flags bypass parser search and
+providers`; `RETIRED help omits retired flags`; `RETIRED quoted scry flag
+remains data`; `RETIRED quoted speculation flag remains data and recovers`;
+`RETIRED quoted apocrypha flag remains data`; `RETIRED default routing preserves
+literal inquiry`; `RETIRED inferred scry remains data`; `RETIRED inferred
+speculation remains data`.
+
 ### CMD-04 — Speculation uses recent exchanges and evidence
 The experimental command has a visible mode heading; it uses the user's optional
 `--start-label` inline opening, and sends recent exchanges and deduplicated
 projected evidence from validated scrys and recently read records in the ten-command window to the selected composer
-by default. `--past-searches` is
-retired and rejected; `--new-search` requires a question and adds up to three
-projected results. An undirected request requires a previous exchange and uses
+by default. `--past-searches` and `--new-search` are retired and rejected.
+An undirected request requires a previous exchange and uses
 its query; successful creative exchanges retain that effective query for later
 commands. This also applies to automatic invocations.
 Factual composition also receives recent history, but treats it as non-evidence by
@@ -90,13 +96,13 @@ The heading does not guarantee that the content itself is hypothetical.
 **Tests:** `speculation uses recent inquiry with an explicit heading`; `directed
 speculation receives prior speculation`; `speculation requires active inquiry`;
 `speculation without question uses history without searching`; `directed
-speculation searches and projects evidence`; `past evidence can be supplied
-without a new search`; `speculation options pass prior scry evidence and request
-new search`; `speculation defaults to recent scry evidence without new search`;
+speculation searches and projects evidence` (internal API); `past evidence can be supplied
+without a new search`; `speculation rejects retired new search`;
+`speculation defaults to recent scry evidence without new search`;
 `speculation deduplicates identical past evidence`; `retired past-searches
 option is rejected`; `SESSION speculation uses evidence from the shared command window`;
-`SESSION evidence expires with its command despite creative exchanges and failed scries`; `new
-search requires a query`; `unknown speculation options are rejected`; `inferred
+`SESSION evidence expires with its command despite creative exchanges and failed scries`;
+`new search is retired without a query`; `unknown speculation options are rejected`; `inferred
 speculation preserves original question and receives past evidence`; `custom
 speculation opening shares the response line`; `missing speculation opening rejected`;
 `SESSION questionless creative commands reuse latest query across modes`; `OpenRouter speculation sends
@@ -109,9 +115,9 @@ Live speculation quality and history isolation in a full mixed session are
 **untested**.
 
 ### APO-01 — Explicit apocrypha uses creative session context
-`apocrypha [question] [--new-search] [--start-label <label>]` bypasses semantic
-parsing and shares speculation's command window, optional bounded
-fresh search, deduplication, validation and failure recovery. Both explicit and
+`apocrypha [question] [--start-label <label>]` bypasses semantic
+parsing and shares speculation's command window, deduplication, validation and
+failure recovery. Public `--new-search` is retired and rejected. Both explicit and
 automatic invocation require the latest executed scry in that window to have
 explicit validation, a `true` model sufficiency assessment and selected knowledge.
 A later non-qualifying scry blocks the command; invalid syntax that does not
@@ -122,10 +128,9 @@ related knowledge articles, whether previously selected or not. Incoming and
 outgoing edges count, but not transitive edges; distinct neighbors exclude the
 anchor paths and are chosen in ordinal local-path order. Fetched material is
 invocation-only and does not enter later scry evidence. Record evidence is
-excluded, including from optional fresh search before its result limit. The
-experimental `--new-search` can still add unrelated knowledge. Identities and
+excluded; the internal legacy fresh-search API also filters records. Identities and
 edges remain local; missing or incomplete graph support and read failure stop
-composition. Missing qualification stops even fresh search. User questions and
+composition. Missing qualification stops before composition. User questions and
 generated history may still mention records.
 An undirected request requires prior history and reuses its latest query. Successful output is
 recorded as `apocrypha`, not source evidence; a later factual scry can receive it
@@ -159,7 +164,7 @@ apocrypha output`; `APO-09 disconnected apocrypha does not fall back`;
 `APO-01 typed outcome wrapper fetches full neighbor instead of prior section`;
 `APO-INTEGRATION SQLite shell fetches full direct neighbors only at invocation`;
 `APO-INTEGRATION provider request excludes paths relationships and retrieval metadata`;
-`APO-INTEGRATION validated scry survives eight creative exchanges and permits fresh search`;
+`APO-INTEGRATION validated scry survives eight creative exchanges without fresh search`;
 `APO-INTEGRATION SQLite reads one anchor edge set and two neighbor bodies`;
 `APO-INTEGRATION SQLite automatic threshold uses session evidence and dispatch fetches neighbors`. These are
 offline scripted or mocked checks, not live narrative quality or grounding.
@@ -199,8 +204,7 @@ A safe successful read additionally records a labeled primary source in the
 ten-command recent-read view; a successful reread refreshes its position. Failed
 reads do not add or refresh an entry. The recent view is separate from accessed
 state, selected-scry evidence, oracle trail and apocrypha evidence. Two-call
-augury may offer it and speculation receives it; one-call does not receive this
-new read projection. Scry and speculation provider projections place record
+augury may offer it and speculation receives it. Scry and speculation provider projections place record
 evidence separately from knowledge.
 
 **Tests:** `encrypted body not plaintext on disk`, `open requires offered id`,
@@ -338,7 +342,8 @@ Default composition uses at most three provider-selected candidates plus their
 available deduplicated introductions, and recent exchanges in the command
 window. Previously selected evidence may be selected again, but unselected prior
 evidence is not supplied to two-call synthesis. Reselected evidence is retained
-again in the current command. One-call still appends deduplicated prior evidence.
+again in the current command. The retained internal one-call adapter still
+appends deduplicated prior evidence.
 Generated history is explicitly not source evidence. Each evidence item is
 capped at 24,000 UTF-16 characters; inquiry, history fields and evidence share
 an 80,000-character budget, excluding serialization and instructions. History
@@ -348,7 +353,7 @@ These bounds and prompt instructions do not prove grounding or an access policy.
 
 **Tests:** `TwoCallChecks` checks introduction deduplication and truncated
 evidence, `SESSION factual recent mixed history`, `SESSION factual evidence
-window excludes recirculated old evidence`, `SESSION offers deduplicated prior
+contains selected current evidence`, `SESSION offers deduplicated prior
 evidence without composing unselected items`, `SESSION factual aggregate budget includes history`, and
 `SESSION factual prompt separates history`; `CTX many exchanges retain entries
 while aggregate truncation is traced`; `CTX more than eight short exchanges do not
@@ -582,7 +587,7 @@ this search. No additional provider call or access policy is introduced.
 
 **Tests:** `TwoCallChecks` RELATED checks cover ranked distinct outgoing and
 incoming results, insufficient and rejected responses, literal selection,
-dismissal including blank input, out-of-range input expiration, one-call,
+dismissal including blank input, out-of-range input expiration, retired one-call,
 relationship failure and subsequent recovery, and menu ordering after automatic
 speculation and apocrypha. They are synthetic and offline; they do not assess
 live relevance.
@@ -634,7 +639,7 @@ reported after the speculation check. The trace does not change the decisions.
 `EARLY-ORACLE failed automatic invocation after unlock increments without rolls`;
 `EARLY-ORACLE increment caps at 100 percent`;
 `EARLY-ORACLE both early stops send exact query`;
-`EARLY-ORACLE one-call no-match without color`;
+`EARLY-ORACLE retired one-call does not invoke oracle`;
 `EARLY-ORACLE provider failure preserves scry and returns control`;
 `COLOR-07 provider failure returns control without entering color`;
 `COLOR-08 failed rolls increase and automatic and explicit success reset chance`;
@@ -732,14 +737,13 @@ candidates, extreme aliases, selected evidence, copy rejection in both modes,
 authored markers, one-call projection, and Unicode boundaries;
 they do not evaluate live models or all possible input sizes.
 
-### START-01 — Selection and experimental one-call
-Explicit, literal and inferred scrys use FLAT-01 unless explicit `--one-call`
-selects the top three ranked sections for direct synthesis. In one-call mode
-`--alias` includes aliases; default two-call includes them regardless. Flags are
-not persisted. Explicit `--snippets` changes only selector presentation to PREVIEW-01,
-and cannot be combined with `--one-call`. Both paths validate the answer and retain accepted local evidence
-for session use. One-call means one synthesis call, not necessarily one network
-request or one call including automatic color. The coordinated normal trace uses
+### START-01 — Selection and retired one-call
+Explicit, literal and inferred scrys use FLAT-01. Explicit `--one-call` is
+rejected; legacy internal adapters still support one-call for offline tests.
+Default two-call includes aliases regardless of `--alias`. Flags are not
+persisted. Explicit `--snippets` changes only selector presentation to PREVIEW-01.
+The workflow validates the answer and retains accepted local evidence for
+session use. The coordinated normal trace uses
 `state=assess candidates=...` including no match and `state=select-starts` for
 selection. No live proof of relevance, grounding or disclosure exists.
 
@@ -1289,12 +1293,13 @@ compatibility and grounding remain unverified.
 Interactive startup displays the assembly informational version and provider
 configuration without asserting connectivity. The shell labels reached search
 and selection stages DOWSING and AUGURY, and labels scry responses and creative
-modes without changing dispatch or workflow decisions. No-match and one-call
-do not display AUGURY. A SCRY heading may introduce a no-match response.
+modes without changing dispatch or workflow decisions. No-match does not display
+AUGURY. A retired one-call option stops before lookup. A SCRY heading may
+introduce a no-match response.
 
 **Tests:** `shell presents reached lookup stages in order with trace details`;
 `no-match presentation does not claim selection or composition`;
-`one-call presentation skips augury but shows composition`;
+`retired one-call stops before lookup`;
 `speculation uses recent inquiry with an explicit heading`;
 `speculation heading displays parsed query without options`;
 `inferred speculation heading identifies origin and query`;

@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `0875678` — records should now be separate within provider context.
+**Latest commit:** `3acce62` — apocrypha focuses on the last scry and retrieves neighbors.
 
 ## Now
 
@@ -21,11 +21,9 @@ then-current command behavior, independent session windows, record storage,
 provider projections and options. The first exploratory slice changes the recent
 context to the last ten nonempty player-entered commands and has been accepted.
 The augury slice offering new and recent scry evidence has been accepted.
-The recent-read and provider-grouping slices have been accepted. The next
-exploratory apocrypha slice gates on the latest qualifying factual scry, keeps
-record evidence out, and adds invocation-only knowledge neighbors; it awaits
-user review. Follow it with individually tested functional changes, including
-retirement of `--one-call` and creative `--new-search`. Design a
+The recent-read, provider-grouping and apocrypha slices have been accepted.
+The next exploratory slice retires the public `--one-call` and creative
+`--new-search` options; it awaits user review. Design a
 unified vault source catalog and graph with mixed knowledge/record endpoints and
 sidecars, then a graph-only oracle whose record metadata projection depends on
 session access. The proposed limits and omission rules require synthetic review.
@@ -164,7 +162,7 @@ disclosure and cost separately with consent.
 
 Questionless speculation and apocrypha now reuse the latest recorded exchange's
 query, including during automatic color; review this behavior in an interactive
-session. Explicit `--new-search` still requires a supplied question.
+session. Explicit `--new-search` is now rejected in the retirement experiment.
 
 **Diegetic UI and shared context, in priority order.** The user wants the
 existing interface and provider-facing experience to share a diegetic framing.

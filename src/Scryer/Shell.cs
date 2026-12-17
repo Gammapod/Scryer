@@ -155,7 +155,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 break;
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--one-call|--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--new-search] [--start-label <label>], apocrypha [question] [--new-search] [--start-label <label>], oracle [query], preview-oracle, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], preview-oracle, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
                 break;
             case "oracle":
                 if (automatic) output.WriteLine("[ORACLE] (automatic)");
@@ -218,7 +218,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             case "scry":
                 if (!literalInquiry && depth == 0 && argument == "--help")
                 {
-                    output.WriteLine("Usage: scry [--one-call|--snippets] [--alias] <inquiry>");
+                    output.WriteLine("Usage: scry [--snippets] [--alias] <inquiry>");
                     break;
                 }
                 var scryOptions = new ScryOptions();
@@ -226,23 +226,21 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     argument.Length > 0)
                 {
                     var tokens = Regex.Matches(argument, "\"[^\"]*\"|'[^']*'|\\S+").Select(m => m.Value).ToArray();
-                    var one = false;
+                    if (tokens.Contains("--one-call")) { output.WriteLine("The --one-call option has been retired."); break; }
                     var alias = false;
                     var snippets = false;
                     var invalid = false;
                     var words = new List<string>();
                     foreach (var token in tokens)
                     {
-                        if (token == "--one-call" && !one) one = true;
-                        else if (token == "--alias" && !alias) alias = true;
+                        if (token == "--alias" && !alias) alias = true;
                         else if (token == "--snippets" && !snippets) snippets = true;
                         else if (token.StartsWith("--", StringComparison.Ordinal) || (words.Count == 0 && token.StartsWith('-'))) invalid = true;
                         else words.Add(token);
                     }
                     if (invalid) { output.WriteLine("Unknown option. Try scry --help."); break; }
-                    if (one && snippets) { output.WriteLine("--snippets cannot be combined with --one-call: one-call has no selection."); break; }
                     argument = string.Join(" ", words);
-                    scryOptions = new(one, alias, snippets);
+                    scryOptions = new(false, alias, snippets);
                 }
                 if (!literalInquiry) argument = argument.Trim('"', '\'');
                 if (string.IsNullOrWhiteSpace(argument))
@@ -410,20 +408,22 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 var question = argument;
                 var newSearch = false;
                 string? startLabel = null;
+                if (!inferredSpeculation && Regex.Matches(argument, "\"[^\"]*\"|'[^']*'|\\S+")
+                    .Any(m => m.Value == "--new-search"))
+                {
+                    output.WriteLine($"[{request.Name.ToUpperInvariant()}] (explicit)");
+                    output.WriteLine("The --new-search option has been retired.");
+                    break;
+                }
                 if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out newSearch, out startLabel))
                 {
                     output.WriteLine($"[{request.Name.ToUpperInvariant()}] (explicit)");
-                    output.WriteLine($"Usage: {request.Name} [question] [--new-search] [--start-label <label>] (new search requires a question).");
+                    output.WriteLine($"Usage: {request.Name} [question] [--start-label <label>].");
                     break;
                 }
                 var origin = automatic ? "automatic" : inferredSpeculation ? "inferred" : "explicit";
                 output.WriteLine($"[{request.Name.ToUpperInvariant()}] ({origin})" +
                     (question.Length == 0 ? "" : $" {Quote(question)}"));
-                if (newSearch && question.Length == 0)
-                {
-                    output.WriteLine("--new-search requires a speculation question.");
-                    break;
-                }
                 if (!context.HasExchanges && question.Length == 0)
                 {
                     output.WriteLine("No active inquiry. Scry a subject or provide a question first.");
@@ -601,7 +601,6 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 if (token.Length < 2 || token[^1] != token[0]) { question = ""; return false; }
                 parts.Add(token[1..^1]);
             }
-            else if (token == "--new-search" && !newSearch) newSearch = true;
             else if (token == "--start-label" && startLabel is null)
             {
                 if (++i >= matches.Count) { question = ""; return false; }

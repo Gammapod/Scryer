@@ -76,10 +76,10 @@ support may render the box and bullet poorly.
 | `help` | Print available commands. No model call. |
 | `scour <query>` | Search the configured record store and offer up to ten metadata-only results. No model call. |
 | `read <id> [--decrypt <key>]` | Open a previously offered record and write its payload without an added newline. No model call. |
-| `scry [--one-call\|--snippets] [--alias] <inquiry>` | Search and answer; `--one-call` skips selection, `--snippets` changes selector excerpts, and `--alias` adds aliases in one-call mode. |
+| `scry [--snippets] [--alias] <inquiry>` | Search and answer; `--snippets` changes selector excerpts. Aliases are included in the default workflow. |
 | `scry --help` | Print scry usage. No model call. |
-| `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from recent exchanges and validated-scry evidence in the command window, optionally including new search evidence and a custom opening. |
-| `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
+| `speculate [question] [--start-label <label>]` | Generate conjecture from recent exchanges, validated-scry evidence and recent reads, optionally using a custom opening. |
+| `apocrypha [question] [--start-label <label>]` | Generate a hypothetical anecdote from a qualifying latest scry and bounded knowledge neighbors, optionally using a custom opening. |
 | `oracle [query]` | Explicitly ask the selected provider where the bounded graph suggests an answer might be found. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
 | `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
@@ -89,8 +89,10 @@ By default, unrecognized input is treated as a literal scry inquiry without a
 parser model call. Recognized commands with invalid options report an error
 instead. With the optional Ollama decision parser, unrecognized input is parsed
 to propose `help`, `scry` or `speculate`; the shell validates the proposal.
-The former explicit scry options `--deep`, `--edge-walk` and `--select-starts`
-are retired and rejected; they are not silently reinterpreted as commands.
+The former explicit scry options `--deep`, `--edge-walk`, `--select-starts` and
+`--one-call`, and creative option `--new-search`, are retired and rejected;
+they are not silently reinterpreted as commands. Quoted tokens, literal inquiries
+and inferred inquiries remain data.
 `parse` is a traced internal step, not an explicit public command. Unsupported
 options, parser failures and lookup errors return control to the shell.
 
@@ -137,14 +139,13 @@ A successful `read` also places the record in recent context for two-call scry
 selection and speculation. A successful reread refreshes its position; a failed
 read does not. The recent entry expires with its command window, independently
 of the session-long opened state. Scry and speculation send records in a
-separately labeled provider evidence group. `--one-call` does not
-receive this recent-read context. A read alone does not add an oracle anchor or
+separately labeled provider evidence group. A read alone does not add an oracle anchor or
 apocrypha evidence; a record selected by a later scry follows the current
 selected-evidence policies.
 
 `oracle` bypasses parsing. It also runs automatically after a two-call scry with
 no candidates from either source or an empty selection, visibly marked `[ORACLE] (automatic)`.
-One-call still triggers it on an empty fresh search. It sends the structured pathway,
+It sends the structured pathway,
 observations, one-hop supporting graph and source previews also shown by
 `preview-oracle`. A supplied query overrides the latest recorded query in the
 command window; without either it asks literally `What is Orr?`. Missing or ambiguous fallback,
@@ -215,16 +216,13 @@ guarantee of attribution or truth assessment.
 There is no aggregate size cap on this accumulated speculation evidence, so
 long sessions or large retrieved articles can exceed provider context limits.
 
-- `--new-search` requires a question and includes up to three fresh excerpts.
-  A no-match still permits conjecture from the session, e.g.
-  `speculate "why?" --new-search`.
 - `--start-label "It's possible that"` adds that opening followed by the
   generated continuation on the same line. Quote labels containing spaces. The opening is sent to the
   provider; grammatical continuation is not guaranteed.
 
 Excerpts and recent exchanges are sent to the selected provider. Inferred
-speculation preserves the original input as its question, includes recent scry
-evidence, and does not enable a new search. Subsequent factual scrys can receive
+speculation preserves the original input as its question and includes recent scry
+evidence. Subsequent factual scrys can receive
 speculation as history, but are instructed not to use it as source evidence.
 
 `apocrypha` is an explicit command that bypasses intent parsing; it may also be
@@ -244,9 +242,8 @@ not. Either relationship direction counts; indirect connections do not.
 Neighbor paths are deduplicated, exclude the anchor articles, and are chosen in
 ordinal local-path order, not relevance order. Article identities and relationships
 remain local. Neighbors are read only for this invocation and do not enter later
-scry evidence or refresh the command window. Missing qualification stops before fresh search or
-composition, even with `--new-search`; that option's fresh results are
-knowledge-only and remain independent of the relationship filter. Generated
+scry evidence or refresh the command window. Missing qualification stops before
+composition. Generated
 conversation and user-entered questions may still mention records; this is not
 a content or secrecy filter. With no
 question, it requires a previous exchange and reuses its query. It sends the selected provider the
@@ -364,7 +361,7 @@ redistributing unused space. The normal trace reports `context=truncated` and th
 stage. The exact truncated evidence is retained for the session; copy validation
 also rejects reproduction of the supplied source excerpt without its synthetic
 truncation marker, while preserving authored markers.
-This also applies to one-call synthesis. Truncation may omit relevant information.
+Truncation may omit relevant information.
 There is no eligibility filter or live
 proof of provider compatibility, relevance or grounding.
 
@@ -417,11 +414,12 @@ is not displayed as part of the encyclopedia entry or saved to session history.
 
 The normal trace groups the search under `DOWSING`, provider selection under
 `AUGURY`, and the response under `SCRY`. Labels follow actual stages: a
-no candidates from search or history skip selection, and `--one-call` has no augury. A `SCRY` response
+no candidates from search or history skip selection. A `SCRY` response
 heading can also introduce a no-match or empty-selection message; it does not
 assert synthesis occurred. The trace reports `state=assess candidates=...` even for no match,
 then `state=select-starts` when candidates exist and
-`state=compose prompt=scry-one-call` when synthesis is reached. The startup
+`state=compose prompt=scry-one-call` when synthesis is reached (a retained
+internal label, not a public one-call option). The startup
 option `--dev-research-trace` emits JSON events on standard error: original
 rankings and reasons, promotions, selector instructions, schema and exact input,
 validated selected handles, exact synthesis evidence and model assessment,
@@ -436,7 +434,7 @@ The separate offline
 error for candidate preparation after search, the complete selector call and
 handle validation. Each contains only `stage`, `milliseconds` and `status`
 (`success` or `failure`), not content, paths, credentials or exception messages.
-No match emits preparation only; one-call emits no selection timing. The selector
+No match emits preparation only. The selector
 time includes adapter work and network waiting, not just inference, and does not
 separate HTTP phases. Timing can itself reveal activity patterns; it does not
 enable the research trace or enter the session log. Offline checks do not establish
@@ -449,32 +447,20 @@ offline snippet preview below: up to three query-matching runtime chunks
 per candidate, without introductions in the selector. Ranking and aliases are
 unchanged. Selected full sections and available deduplicated introductions
 still reach synthesis under the usual limits and validation. The selected
-provider is used for both calls. The option cannot be combined with
-`--one-call`, which has no selector. `--alias` retains its normal two-call
+provider is used for both calls. `--alias` retains its normal two-call
 semantics. This is an experimental comparison, not a relevance or safety guarantee.
 
-`scry --one-call <inquiry>` skips the model's selection call. It sends the
-top three ranked sections, recent history and prior validated evidence to a dedicated
-synthesis request, with a structured answer, evidence IDs and sufficiency
-assessment. It retains the ordinary entry validation and session handling. This
-is one synthesis call, not a guarantee of one network request: provider model
-catalog or credential operations and the usual automatic color behavior can
-add requests. No-match scrys make no synthesis call. This mode can miss useful
-sections outside the top three.
-Unlike two-call scry, it neither offers recent evidence for selection nor uses it
-to continue after an empty fresh search.
-
-`scry --alias <inquiry>` includes parsed authored aliases in one-call
-synthesis. In default two-call mode aliases are included regardless of this flag.
+`scry --alias <inquiry>` is accepted, although default two-call scry already
+includes parsed authored aliases regardless of this flag.
 Aliases are sent as naming metadata associated with the article's evidence ID;
 the prompt treats them as canonical names, subject to prose taking precedence
 and shared aliases remaining ambiguous. Alias metadata does not establish the uniqueness of a name,
 and prompts and evidence IDs do not guarantee correct use or grounding.
 
-Use both together with `scry --one-call --alias <inquiry>`. These options apply
-only to the explicit command, are not remembered for future scrys, and do not
-change search ranking. In one-call mode `--alias` transmits additional metadata;
-neither mode implements a disclosure or access filter.
+These options apply only to the explicit command, are not remembered for future
+scrys, and do not change search ranking. They do not implement a disclosure or
+access filter. Legacy internal adapter APIs still expose the retired one-call
+and creative fresh-search paths; these are not interactive commands.
 
 Inquiry and source text are untrusted, and prompts cannot guarantee model
 compliance. Live compatibility and quality remain unverified.

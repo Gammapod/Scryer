@@ -378,20 +378,58 @@ Check(optionComposer.SelectCalls == 1 && optionComposer.Evidence.Single().Aliase
     "OPTIONS alias works independently with default selection");
 var scryOptionOutput = new StringWriter();
 var scryOptionShell = new Shell(scryOptionOutput, null, optionLookup);
+var retiredParser = new RecordingParser();
+var retiredSearch = new RecordingKnowledgeSearch(optionSection);
+var retiredComposer = new ExperimentalComposer();
+var retiredSpec = new RecordingSpeculation();
+var retiredApo = new RecordingApocrypha();
+var retiredOutput = new StringWriter();
+var retiredShell = new Shell(retiredOutput, retiredParser, new ScryLookup(retiredSearch, retiredComposer, new EmptyGraph()),
+    retiredSpec, apocrypha: retiredApo);
+foreach (var command in new[] { "scry --one-call Lantern", "scry Lantern --one-call",
+    "speculate --new-search Lantern", "speculate Lantern --new-search",
+    "apocrypha --new-search Lantern", "apocrypha Lantern --new-search" })
+    retiredShell.Execute(command);
+Check(retiredParser.Calls == 0 && retiredSearch.Inquiry is null && retiredComposer.SingleCalls == 0 &&
+    retiredComposer.SelectCalls == 0 && retiredSpec.Query is null && retiredApo.Calls == 0 &&
+    retiredOutput.ToString().Split("has been retired").Length == 7,
+    "RETIRED explicit leading and trailing flags bypass parser search and providers");
+retiredOutput.GetStringBuilder().Clear();
+retiredShell.Execute("help");
+retiredShell.Execute("scry --help");
+Check(!retiredOutput.ToString().Contains("--one-call") && !retiredOutput.ToString().Contains("--new-search"),
+    "RETIRED help omits retired flags");
+retiredShell.Execute("scry \"--one-call\"");
+Check(retiredSearch.Inquiry == "--one-call", "RETIRED quoted scry flag remains data");
+retiredShell.Execute("speculate \"--new-search\"");
+Check(retiredSpec.Query == "--new-search" && !retiredSpec.NewSearch,
+    "RETIRED quoted speculation flag remains data and recovers");
+var literalSearch = new RecordingKnowledgeSearch(optionSection);
+new Shell(new StringWriter(), null, new ScryLookup(literalSearch, new ExperimentalComposer(), new EmptyGraph()))
+    .Execute("tell me --one-call");
+Check(literalSearch.Inquiry == "tell me --one-call", "RETIRED default routing preserves literal inquiry");
+var inferredSearch = new RecordingKnowledgeSearch(optionSection);
+new Shell(new StringWriter(), new RetiredWordScryParser(), new ScryLookup(inferredSearch, new ExperimentalComposer(), new EmptyGraph()))
+    .Execute("infer this");
+Check(inferredSearch.Inquiry == "--one-call", "RETIRED inferred scry remains data");
+var inferredWordSpec = new RecordingSpeculation();
+new Shell(new StringWriter(), new SpeculationParser(), optionLookup, inferredWordSpec).Execute("consider --new-search");
+Check(inferredWordSpec.Query == "consider --new-search" && !inferredWordSpec.NewSearch,
+    "RETIRED inferred speculation remains data");
 scryOptionShell.Execute("scry --one-call --alias Lantern");
-Check(optionComposer.SingleCalls == 4 && optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]),
-    "OPTIONS shell forwards combined flags");
+Check(optionComposer.SingleCalls == 3 && scryOptionOutput.ToString().Contains("--one-call option has been retired"),
+    "OPTIONS shell rejects retired one-call before provider");
 var beforeInvalid = optionComposer.SingleCalls;
 scryOptionShell.Execute("scry --one-call --one-call Lantern");
 scryOptionShell.Execute("scry --alias");
-Check(optionComposer.SingleCalls == beforeInvalid && scryOptionOutput.ToString().Contains("Unknown option") &&
+Check(optionComposer.SingleCalls == beforeInvalid && scryOptionOutput.ToString().Contains("retired") &&
     scryOptionOutput.ToString().Contains("An inquiry is required"), "OPTIONS duplicate and empty options do not invoke provider");
 var snippetSelectBefore = optionComposer.SelectCalls;
 scryOptionShell.Execute("scry --snippets --one-call Lantern");
 scryOptionShell.Execute("scry --snippets --snippets Lantern");
 scryOptionShell.Execute("scry --snippets");
 Check(optionComposer.SelectCalls == snippetSelectBefore && optionComposer.SingleCalls == beforeInvalid &&
-    scryOptionOutput.ToString().Contains("one-call has no selection"), "SNIPPETS invalid options stop before provider");
+    scryOptionOutput.ToString().Contains("--one-call option has been retired"), "SNIPPETS invalid options stop before provider");
 scryOptionShell.Execute("scry --snippets --alias Lantern");
 Check(optionComposer.SelectCalls == snippetSelectBefore + 1 && optionComposer.SingleCalls == beforeInvalid + 1 &&
     optionComposer.Evidence.Single().Aliases!.SequenceEqual(["Lantern"]), "SNIPPETS shell recovers and uses selected provider with aliases");
@@ -934,9 +972,9 @@ try
     var oneCallEarlyOutput = new StringWriter();
     var oneCallEarlyShell = new Shell(oneCallEarlyOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), oraclePreview: EarlyPacket, oracle: oneCallEarlyOracle);
     oneCallEarlyShell.Execute("scry --one-call zzzxxyynonexistent");
-    Check(oneCallEarlyOracle.Calls == 1 && oneCallEarlyOracle.Packet?.Query == "zzzxxyynonexistent" &&
+    Check(oneCallEarlyOracle.Calls == 0 && oneCallEarlyOutput.ToString().Contains("retired") &&
         !oneCallEarlyOutput.ToString().Contains("state=color"),
-        "EARLY-ORACLE one-call no-match without color");
+        "EARLY-ORACLE retired one-call does not invoke oracle");
     var earlyFailureOutput = new StringWriter();
     var earlyFailureShell = new Shell(earlyFailureOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()), oraclePreview: EarlyPacket, oracle: new TestOracle { Fail = true });
     Check(earlyFailureShell.Execute("scry zzzxxyynonexistent") &&
@@ -1028,11 +1066,9 @@ try
     var oneCallStageOutput = new StringWriter();
     new Shell(oneCallStageOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()))
         .Execute("scry --one-call Beacon");
-    Check(oneCallStageOutput.ToString().Contains("[DOWSING]") &&
-        !oneCallStageOutput.ToString().Contains("[AUGURY]") &&
-        oneCallStageOutput.ToString().Contains("[SCRY] \"Beacon\"") &&
-        oneCallStageOutput.ToString().Contains("state=compose"),
-        "one-call presentation skips augury but shows composition");
+    Check(oneCallStageOutput.ToString().Contains("retired") &&
+        !oneCallStageOutput.ToString().Contains("[DOWSING]"),
+        "retired one-call stops before lookup");
     selectedShell.Execute("Beacon");
     Check(shellSelectionComposer.SelectionCalls == 2 && shellSelectionComposer.WalkCalls == 2 &&
         selectedShellOutput.ToString().Contains("A short answer."),
@@ -1847,8 +1883,8 @@ var optionOutput = new StringWriter();
 var optionShell = new Shell(optionOutput, parser, new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), new RecordingComposer(), new EmptyGraph()), optionStub);
 optionShell.Execute("scry lipend");
 optionShell.Execute("speculate \"why lamps?\" --new-search");
-Check(optionStub.Query == "why lamps?" && optionStub.NewSearch && optionStub.PastEvidence.Count == 2,
-    "speculation options pass prior scry evidence and request new search");
+Check(optionStub.Query is null && optionOutput.ToString().Contains("--new-search option has been retired"),
+    "speculation rejects retired new search");
 optionShell.Execute("speculate further");
 Check(optionStub.Query == "further" && !optionStub.NewSearch && optionStub.PastEvidence.Count == 2,
     "speculation defaults to recent scry evidence without new search");
@@ -1857,14 +1893,14 @@ optionShell.Execute("speculate --past-searches");
 Check(optionOutput.ToString().Contains("Usage: speculate") && optionStub.Query == "further",
     "retired past-searches option is rejected");
 optionShell.Execute("speculate --new-search");
-Check(optionOutput.ToString().Contains("--new-search requires"), "new search requires a query");
+Check(optionOutput.ToString().Contains("--new-search option has been retired"), "new search is retired without a query");
 optionShell.Execute("speculate --unknown");
 Check(optionOutput.ToString().Contains("Usage: speculate"), "unknown speculation options are rejected");
 optionOutput.GetStringBuilder().Clear();
-optionShell.Execute("speculate \"why lamps?\" --start-label \"It's possible that\" --new-search");
+optionShell.Execute("speculate \"why lamps?\" --start-label \"It's possible that\"");
 Check(optionOutput.ToString().Contains("[SPECULATE] (explicit) \"why lamps?\""),
     "speculation heading displays parsed query without options");
-Check(optionStub.StartLabel == "It's possible that" && optionStub.NewSearch &&
+Check(optionStub.StartLabel == "It's possible that" && !optionStub.NewSearch &&
     optionOutput.ToString().Contains("It's possible that Perhaps a connection exists.") &&
     !optionOutput.ToString().Contains("Uncorroborated speculation:"),
     "custom speculation opening shares the response line");
@@ -2136,7 +2172,7 @@ foreach (var blocked in new[] { "fail", "none", "empty", "unselected", "reject",
     gateShell.Execute("apocrypha");
     gateShell.Execute("scry " + blocked);
     gateShell.Execute("help");
-    gateShell.Execute("apocrypha question --new-search");
+    gateShell.Execute("apocrypha question");
     var blockedCalls = gateApo.Calls;
     gateShell.Execute("scry good");
     gateShell.Execute("apocrypha");
@@ -2202,7 +2238,7 @@ var missingFilterComposer = new RecordingApocrypha();
 var missingFilterShell = new Shell(missingFilterOutput, null, filterLookup, apocrypha: missingFilterComposer);
 missingFilterShell.Execute("scry latest");
 missingFilterShell.Execute("scry empty");
-missingFilterShell.Execute("apocrypha question --new-search");
+missingFilterShell.Execute("apocrypha question");
 Check(missingFilterComposer.Calls == 0,
     "apocrypha blocks after empty attempt");
 var relationshipGraph = new ApocryphaTestGraph();
@@ -2219,7 +2255,7 @@ var graphFailureComposer = new RecordingApocrypha();
 var graphFailureShell = new Shell(graphFailureOutput, null, filterLookup, apocrypha: graphFailureComposer);
 graphFailureShell.Execute("scry incoming");
 graphFailureShell.Execute("scry latest");
-graphFailureShell.Execute("apocrypha question --new-search");
+graphFailureShell.Execute("apocrypha question");
 Check(graphFailureComposer.Calls == 0 && graphFailureOutput.ToString().Contains("could not check evidence relationships"),
     "apocrypha graph errors fail safely before generation");
 var apocryphaIntegrationDir = Path.Combine(Path.GetTempPath(), $"scryer-apocrypha-{Guid.NewGuid():N}");
@@ -2299,9 +2335,9 @@ try
     expiredShell.Execute("scry anchorzircon");
     for (var i = 0; i < 8; i++) expiredShell.Execute("speculate");
     var searchesBeforeExpired = expiredSearch.SearchCalls;
-    expiredShell.Execute("apocrypha a story --new-search");
-    Check(expiredSearch.SearchCalls == searchesBeforeExpired + 1 && expiredHandler.Body.Length > 0,
-        "APO-INTEGRATION validated scry survives eight creative exchanges and permits fresh search");
+    expiredShell.Execute("apocrypha a story");
+    Check(expiredSearch.SearchCalls == searchesBeforeExpired && expiredHandler.Body.Length > 0,
+        "APO-INTEGRATION validated scry survives eight creative exchanges without fresh search");
 }
 finally { Directory.Delete(apocryphaIntegrationDir, true); }
 var apocryphaOutput = new StringWriter();
@@ -2309,10 +2345,13 @@ var apocryphaParser = new RecordingParser();
 var apocryphaStub = new RecordingApocrypha();
 var apocryphaShell = new Shell(apocryphaOutput, apocryphaParser, new WindowEvidenceLookup(), apocrypha: apocryphaStub);
 apocryphaShell.Execute("scry beacon");
-apocryphaShell.Execute("apocrypha \"a tale\" --new-search --start-label \"Perhaps\"");
+apocryphaShell.Execute("apocrypha \"--new-search\"");
+Check(apocryphaStub.Query == "--new-search" && !apocryphaStub.NewSearch,
+    "RETIRED quoted apocrypha flag remains data");
+apocryphaShell.Execute("apocrypha \"a tale\" --start-label \"Perhaps\"");
 Check(apocryphaOutput.ToString().Contains("[APOCRYPHA] (explicit) \"a tale\""),
     "apocrypha heading displays parsed query without options");
-Check(apocryphaParser.Calls == 0 && apocryphaStub.Query == "a tale" && apocryphaStub.NewSearch &&
+Check(apocryphaParser.Calls == 0 && apocryphaStub.Query == "a tale" && !apocryphaStub.NewSearch &&
     apocryphaStub.StartLabel == "Perhaps" && apocryphaStub.PastEvidence.Single().Text == "evidence beacon" &&
     apocryphaOutput.ToString().Contains("Perhaps an imagined tale."),
     "APO-01 explicit apocrypha bypasses parser and receives scry context");
@@ -3507,6 +3546,10 @@ sealed class RecordingLookup : ILookup
         Task = inquiry;
         return "[Test lookup]";
     }
+}
+sealed class RetiredWordScryParser : IIntentParser
+{
+    public CommandRequest? Parse(string input) => new("scry", "--one-call");
 }
 
 sealed class QualificationLookup : IScryOutcomeLookup, IApocryphaNeighbors
