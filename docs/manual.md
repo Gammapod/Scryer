@@ -228,15 +228,27 @@ evidence, and does not enable a new search. Subsequent factual scrys can receive
 speculation as history, but are instructed not to use it as source evidence.
 
 `apocrypha` is an explicit command that bypasses intent parsing; it may also be
-invoked automatically during color as described below. It uses the same command-window history
-as `speculate`, but includes only the most recent validated scry's evidence and
-evidence from the same article or directly connected articles among the earlier
-validated scrys in the evidence window. Either relationship direction counts;
-indirect connections do not. Article identities and relationships remain local.
-No-match or rejected attempts do not replace the latest validated scry.
-If no validated scry has evidence, apocrypha fails before search or composition,
-even with `--new-search`.
-Fresh search results remain independent of this filter. With no
+invoked automatically during color as described below. Both require the latest
+executed scry still in the command window to have explicit validation, a `true`
+model-reported sufficiency assessment and selected knowledge evidence. A failed,
+no-match, empty-selection, rejected, insufficient, unassessed or record-only
+later scry blocks apocrypha until another qualifying scry. Invalid scry syntax
+that never starts a lookup is not an executed scry. Legacy adapters without
+explicit validation cannot qualify. Sufficiency is a model judgment, not proof
+that the response is correct or states a confident fact.
+
+Apocrypha uses the same command-window history as `speculate`, but its source
+evidence is knowledge only: the latest scry's selected knowledge and up to
+three full directly connected knowledge articles, whether previously selected or
+not. Either relationship direction counts; indirect connections do not.
+Neighbor paths are deduplicated, exclude the anchor articles, and are chosen in
+ordinal local-path order, not relevance order. Article identities and relationships
+remain local. Neighbors are read only for this invocation and do not enter later
+scry evidence or refresh the command window. Missing qualification stops before fresh search or
+composition, even with `--new-search`; that option's fresh results are
+knowledge-only and remain independent of the relationship filter. Generated
+conversation and user-entered questions may still mention records; this is not
+a content or secrecy filter. With no
 question, it requires a previous exchange and reuses its query. It sends the selected provider the
 shared contract, entry-output instructions and `apocrypha.md`, which asks for
 an invented hypothetical anecdote. Successful output is retained in session
@@ -244,7 +256,17 @@ history with kind `apocrypha`, not as source evidence; later factual scrys can
 receive it as history. Subsequent speculation
 or apocrypha receives earlier generated exchanges, including anecdotes; prompt
 instructions and mechanical checks do not guarantee these remain distinguishable
-from fact. The same provider, context-size and eligibility limitations apply.
+from fact. The selected provider and access-policy limitations still apply.
+For the built-in apocrypha implementation, evidence text is capped at 24,000
+UTF-16 units per item; inquiry, opening, history and evidence fields share an
+80,000-unit budget, excluding serialization and instructions. Truncated text is
+marked, and the normal trace reports truncation and omissions. If history and
+the question exceed the budget or the latest scry evidence cannot fit,
+generation stops. Neighbor retrieval also
+reports when more than three neighbors exist. An unavailable or failed graph or
+article read stops composition. Graph scans are not bounded by the three-article
+limit, and SQLite loads each selected article's complete Markdown before
+truncation; performance and memory use are unmeasured.
 History and prior evidence are in memory only; a returned no-match or
 validation-failure message also counts as a scry exchange. A failed speculation
 is not recorded. There is no randomly selected opening.
@@ -359,8 +381,8 @@ trigger inputs, for example
 reported. `apocrypha-evidence` is the deduplicated, relationship-filtered item
 count used for the check; it is `unavailable` when the current scry is not
 eligible or apocrypha is unavailable, and `error` if relationship selection
-fails. Selection is prepared before the trace, reused for the subsequent check,
-and errors are reported after the speculation check. The percentages are
+fails. The trigger count is prepared before the trace; neighbor article reads
+happen only on invocation. Errors are reported after the speculation check. The percentages are
 pre-check values, not a claim that either check is eligible.
 
 In color, a validated scry assessed `false` gets a random
@@ -375,9 +397,11 @@ may incur cost where paid calls are enabled; if it fails, the scry remains and
 control returns to the shell.
 
 After the speculation check, color checks for automatic apocrypha. The current
-scry must be validated and have evidence, and more than four distinct evidence items must be
-available to a normal no-argument apocrypha request, using its usual filtered
-validated-scry window. This count is an experimental trigger, not a measure of
+scry must meet the qualification described above, and more than four distinct
+knowledge evidence items must be present in the existing relationship-filtered
+session window. This trigger count is not the evidence sent to apocrypha: the
+actual invocation fetches neighbors only after a successful roll. The count is
+an experimental trigger, not a measure of
 narrative complexity. If eligible, an
 independent chance starts at 5%, increases by five percentage points after each
 failed roll to a maximum of 100%, and resets to 5% after any successful

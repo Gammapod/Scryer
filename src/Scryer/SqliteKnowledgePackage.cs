@@ -424,7 +424,7 @@ public static class SqliteKnowledgePackage
         { throw new ScryException("Article context is unavailable. Rebuild or check the knowledge package."); }
     }
 
-    public static CompositionEvidence ReadArticleBody(string path, string sourcePath)
+    public static CompositionEvidence ReadArticleBody(string path, string sourcePath, bool allowOversized = false)
     {
         try
         {
@@ -436,7 +436,7 @@ public static class SqliteKnowledgePackage
             command.Parameters.AddWithValue("$path", sourcePath);
             var markdown = command.ExecuteScalar() as string ?? throw new InvalidOperationException();
             var body = VaultCompiler.ArticleBody(markdown);
-            if (body.Length > ScryWorkflow.ArticleCharacterLimit)
+            if (!allowOversized && body.Length > ScryWorkflow.ArticleCharacterLimit)
                 throw new ScryException($"The selected article is too large for a full-article scry (limit {ScryWorkflow.ArticleCharacterLimit} characters).");
             return new(Path.GetFileNameWithoutExtension(sourcePath), "(full article)", body);
         }

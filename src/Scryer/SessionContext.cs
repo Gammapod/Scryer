@@ -24,6 +24,10 @@ internal sealed class SessionContext
         Exchanges.Select(e => (e.Kind, e.Query)).ToArray();
     public IReadOnlyList<string> ToldResponses => Exchanges.Select(e => e.Response).ToArray();
     public IReadOnlyList<IReadOnlyList<LocalEvidence>> SelectedEvidence => turns.SelectMany(t => t.Evidence).ToArray();
+    // Null means no scry was executed in this turn; false also records failed attempts.
+    public bool LatestScryQualifies => turns.Where(t => t.ScryQualifies.HasValue)
+        .Select(t => t.ScryQualifies!.Value).LastOrDefault();
+    public void RecordScryAttempt(bool qualifies) => Current.ScryQualifies = qualifies;
     // Keep read evidence independent of validated scry evidence and refresh it on reread.
     public IReadOnlyList<LocalEvidence> RecentReads => turns.SelectMany(t => t.Reads)
         .Reverse().DistinctBy(item => item.Path, StringComparer.Ordinal).Reverse().ToArray();
@@ -42,6 +46,7 @@ internal sealed class SessionContext
 
     private sealed class Turn
     {
+        public bool? ScryQualifies { get; set; }
         public List<SessionExchange> Exchanges { get; } = [];
         public List<IReadOnlyList<LocalEvidence>> Evidence { get; } = [];
         public List<LocalEvidence> Reads { get; } = [];

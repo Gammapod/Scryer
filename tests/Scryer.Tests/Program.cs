@@ -1911,13 +1911,13 @@ foreach (var shift in new[] { false, true })
     var selectionsBefore = windowGraph.Selections;
     autoWindowShell.Execute("scry anchor");
     Check(shift
-        ? windowSpec.Calls == 6 && windowApo.Calls == 1 && windowRolls == 2 && windowApo.PastEvidence.Count == 7
-        : windowSpec.Calls == 5 && windowApo.Calls == 1 && windowRolls == 1 && windowApo.PastEvidence.Count == 7,
-        shift ? "AUTO-APO speculation does not displace validated scry evidence"
-              : "AUTO-APO unshifted window includes seven related evidence items");
-    Check(windowGraph.Selections == selectionsBefore + 1,
-        shift ? "AUTO-APO automatic dispatch reuses selected evidence after speculation"
-              : "AUTO-APO automatic dispatch reuses selected evidence");
+        ? windowSpec.Calls == 6 && windowApo.Calls == 0 && windowRolls == 1
+        : windowSpec.Calls == 5 && windowApo.Calls == 1 && windowRolls == 1 && windowApo.PastEvidence.Count == 4,
+        shift ? "AUTO-APO insufficient current scry blocks apocrypha despite earlier evidence"
+              : "AUTO-APO related session threshold dispatches latest anchor plus three neighbors");
+    Check(windowGraph.Selections == selectionsBefore + (shift ? 0 : 1),
+        shift ? "AUTO-APO insufficient current scry skips relationship selection"
+              : "AUTO-APO automatic dispatch checks session relationship threshold once");
 }
 
 var autoGraph = new AutoApoGraph();
@@ -1941,6 +1941,48 @@ autoGraphShell.Execute("apocrypha");
 Check(graphRecovered && autoGraphApo.Calls == 1 && autoGraphApo.History.Last().Query == "anchor",
     "AUTO-APO graph failure preserves scry and shell without roll or provider call");
 
+var deferredGraph = new AutoApoGraph();
+var deferredApo = new RecordingApocrypha();
+var deferredSpec = new RecordingSpeculation();
+var deferredRolls = new Queue<int>([99, 0]);
+var readsAtRoll = new List<int>();
+var deferredShell = new Shell(new StringWriter(), null,
+    new ScryLookup(new AutoApoSearch(), new AutoApoScryComposer(), deferredGraph), deferredSpec,
+    apocrypha: deferredApo, colorRoll: () => { readsAtRoll.Add(deferredGraph.ArticleReads); return deferredRolls.Dequeue(); });
+for (var i = 0; i < 4; i++) deferredShell.Execute("scry unlock");
+deferredShell.Execute("scry prior");
+deferredShell.Execute("scry prior2");
+deferredShell.Execute("scry anchor");
+var afterFailedRoll = deferredGraph.ArticleReads == 0 && deferredApo.Calls == 0;
+deferredShell.Execute("scry anchor");
+deferredShell.Execute("speculate");
+Check(afterFailedRoll && readsAtRoll.SequenceEqual(new[] { 0, 0 }) && deferredGraph.ArticleReads == 3 &&
+    deferredApo.Calls == 1 && deferredSpec.PastEvidence.All(e => !e.Text.StartsWith("prior", StringComparison.Ordinal)),
+    "AUTO-APO neighbor bodies wait for successful roll and do not persist as speculation evidence");
+
+var readFailureGraph = new AutoApoGraph { ThrowOnArticle = true };
+var readFailureApo = new RecordingApocrypha();
+var readFailureOutput = new StringWriter();
+var readFailureShell = new Shell(readFailureOutput, null,
+    new ScryLookup(new AutoApoSearch(), new AutoApoScryComposer(), readFailureGraph), apocrypha: readFailureApo);
+readFailureShell.Execute("scry anchor");
+readFailureShell.Execute("apocrypha");
+var failedReadSafely = readFailureApo.Calls == 0 && readFailureOutput.ToString().Contains("could not check evidence relationships") &&
+    !readFailureOutput.ToString().Contains("private article error");
+readFailureGraph.ThrowOnArticle = false;
+readFailureShell.Execute("apocrypha");
+Check(failedReadSafely && readFailureApo.Calls == 1,
+    "APO-NEIGHBORS body read failure is private and explicit retry recovers");
+
+var omissionOutput = new StringWriter();
+var omissionApo = new RecordingApocrypha();
+var omissionShell = new Shell(omissionOutput, null, new OmissionLookup(), apocrypha: omissionApo);
+omissionShell.Execute("scry anchor");
+omissionShell.Execute("apocrypha");
+Check(omissionApo.Calls == 1 && omissionOutput.ToString().Contains("neighbors-omitted=2") &&
+    !omissionOutput.ToString().Contains("neighbors-omitted=999") && !omissionOutput.ToString().Contains("private-path"),
+    "APO-NEIGHBORS omission trace uses typed metadata not untrusted heading");
+
 var distinctLookup = new SyntheticColorLookup { Count = 4 };
 var distinctApo = new RecordingApocrypha();
 var distinctRolls = 0;
@@ -1961,7 +2003,7 @@ Check(duplicateSkipped && distinctRolls == 1 && distinctApo.Calls == 1 &&
 var emptyCurrentLookup = new SyntheticColorLookup();
 var traceLookup = new SyntheticColorLookup();
 var traceOutput = new StringWriter();
-var traceRolls = new Queue<int>([99, 99, 0, 0]);
+var traceRolls = new Queue<int>([99, 0]);
 var traceAtRoll = new List<string>();
 var traceShell = new Shell(traceOutput, null, traceLookup, new RecordingSpeculation(),
     apocrypha: new RecordingApocrypha(), colorRoll: () =>
@@ -1990,17 +2032,17 @@ beforeTrace = traceOutput.ToString();
 traceShell.Execute("scry reset");
 var resetTrace = traceOutput.ToString()[beforeTrace.Length..];
 Check(firstTrace.Contains("state=color speculation=5% apocrypha=5%") &&
-    ineligibleTrace.Contains("state=color speculation=10% apocrypha=10%") &&
-    successTrace.Contains("state=color speculation=10% apocrypha=10%") &&
+    ineligibleTrace.Contains("state=color speculation=10% apocrypha=5%") &&
+    successTrace.Contains("state=color speculation=10% apocrypha=5%") &&
     resetTrace.Contains("state=color speculation=5% apocrypha=5%") &&
-    firstTrace.Contains("sufficient=false apocrypha-evidence=7") &&
+    firstTrace.Contains("sufficient=false apocrypha-evidence=unavailable") &&
     ineligibleTrace.Contains("sufficient=true apocrypha-evidence=unavailable") &&
-    successTrace.Contains("sufficient=false apocrypha-evidence=7") &&
+    successTrace.Contains("sufficient=false apocrypha-evidence=unavailable") &&
     traceRolls.Count == 0,
     "COLOR-TRACE entry displays pre-roll independent chances including ineligible growth and reset");
-Check(traceAtRoll.Count == 4 &&
+Check(traceAtRoll.Count == 2 &&
     traceAtRoll[0].Contains("state=color speculation=5% apocrypha=5%") &&
-    traceAtRoll[2].EndsWith("state=color speculation=10% apocrypha=10% sufficient=false apocrypha-evidence=7" + Environment.NewLine),
+    traceAtRoll[1].EndsWith("state=color speculation=10% apocrypha=5% sufficient=false apocrypha-evidence=unavailable" + Environment.NewLine),
     "COLOR-TRACE entry precedes speculation and apocrypha checks");
 var rejectedTypedLookup = new RejectedTypedEvidenceLookup();
 var rejectedTypedApo = new RecordingApocrypha();
@@ -2011,10 +2053,8 @@ for (var i = 0; i < 4; i++) rejectedTypedShell.Execute("scry accepted");
 rejectedTypedShell.Execute("scry rejected");
 var rejectedSkippedAutomatic = rejectedTypedRolls == 0 && rejectedTypedApo.Calls == 0;
 rejectedTypedShell.Execute("apocrypha");
-Check(rejectedSkippedAutomatic && rejectedTypedApo.Calls == 1 &&
-    rejectedTypedApo.PastEvidence.Count == 7 &&
-    rejectedTypedApo.PastEvidence.All(item => item.Text.StartsWith("accepted ", StringComparison.Ordinal)),
-    "AUTO-APO rejected typed scry with seven evidence items neither rolls nor displaces validated evidence");
+Check(rejectedSkippedAutomatic && rejectedTypedApo.Calls == 0,
+    "AUTO-APO rejected typed scry blocks automatic and explicit generation");
 var emptyCurrentApo = new RecordingApocrypha();
 var emptyCurrentRolls = 0;
 var emptyCurrentShell = new Shell(new StringWriter(), null, emptyCurrentLookup, apocrypha: emptyCurrentApo,
@@ -2055,15 +2095,14 @@ Check(capApo.Calls == 2, "AUTO-APO chance caps at 100 after failed generation");
 var orderLookup = new SyntheticColorLookup();
 var orderSpec = new RecordingSpeculation();
 var orderApo = new RecordingApocrypha();
-var orderRolls = new Queue<int>([0, 0]);
+var orderRolls = new Queue<int>([0]);
 var orderShell = new Shell(new StringWriter(), null, orderLookup, orderSpec, apocrypha: orderApo,
     colorRoll: () => orderRolls.Dequeue());
 for (var i = 0; i < 4; i++) orderShell.Execute("scry unlock");
 orderLookup.Sufficient = false;
 orderShell.Execute("scry order");
-Check(orderSpec.Calls == 1 && orderApo.Calls == 1 && orderApo.History.Last().Kind == "speculate" &&
-    orderApo.History[^2].Kind == "scry" && orderRolls.Count == 0,
-    "AUTO-APO independent roll follows automatic speculation in history");
+Check(orderSpec.Calls == 1 && orderApo.Calls == 0 && orderRolls.Count == 0,
+    "AUTO-APO insufficient scry permits speculation but blocks apocrypha");
 
 var explicitRolls = new Queue<int>([5, 5, 9]);
 var explicitApo = new RecordingApocrypha();
@@ -2088,30 +2127,84 @@ Check(validationApoOutput.ToString().Split("The apocrypha could not produce an a
     "AUTO-APO validation failure preserves chance and shell without search");
 
 var filterLookup = new ApocryphaFilterLookup();
+foreach (var blocked in new[] { "fail", "none", "empty", "unselected", "reject", "insufficient", "unknown", "record" })
+{
+    var gateLookup = new QualificationLookup();
+    var gateApo = new RecordingApocrypha();
+    var gateShell = new Shell(new StringWriter(), null, gateLookup, apocrypha: gateApo, colorRoll: () => 0);
+    gateShell.Execute("scry good");
+    gateShell.Execute("apocrypha");
+    gateShell.Execute("scry " + blocked);
+    gateShell.Execute("help");
+    gateShell.Execute("apocrypha question --new-search");
+    var blockedCalls = gateApo.Calls;
+    gateShell.Execute("scry good");
+    gateShell.Execute("apocrypha");
+    Check(blockedCalls == 1 && gateApo.Calls == 2, $"APO-GATE {blocked} blocks after non-scry and later qualifying scry recovers");
+}
+foreach (var blocked in new[] { "fail", "none", "empty", "unselected", "reject", "insufficient", "unknown", "record" })
+{
+    var autoGateApo = new RecordingApocrypha();
+    var autoGateShell = new Shell(new StringWriter(), null, new QualificationLookup(), apocrypha: autoGateApo, colorRoll: () => 0);
+    for (var i = 0; i < 5; i++) autoGateShell.Execute("scry many");
+    var before = autoGateApo.Calls;
+    autoGateShell.Execute("scry " + blocked);
+    Check(before == 1 && autoGateApo.Calls == before, $"APO-GATE automatic {blocked} does not generate");
+}
+var syntaxApo = new RecordingApocrypha();
+var syntaxShell = new Shell(new StringWriter(), null, new QualificationLookup(), apocrypha: syntaxApo);
+syntaxShell.Execute("scry good");
+syntaxShell.Execute("scry --invalid");
+syntaxShell.Execute("apocrypha");
+Check(syntaxApo.Calls == 1, "APO-GATE invalid syntax does not execute a scry");
+var expiryApo = new RecordingApocrypha();
+var expiryShell = new Shell(new StringWriter(), null, new QualificationLookup(), apocrypha: expiryApo);
+expiryShell.Execute("scry good");
+for (var i = 0; i < 9; i++) expiryShell.Execute("help");
+expiryShell.Execute("apocrypha question");
+Check(expiryApo.Calls == 0, "APO-GATE anchor expires with ten-command window");
+var legacyApo = new RecordingApocrypha();
+var legacyShell = new Shell(new StringWriter(), null, new LegacyAssessmentLookup(), apocrypha: legacyApo);
+legacyShell.Execute("scry good");
+legacyShell.Execute("apocrypha question");
+Check(legacyApo.Calls == 0, "APO-GATE untyped legacy assessment cannot establish validation");
+var mixedSearch = new MixedCreativeSearch();
+var mixedComposer = new RecordingApocryphaComposer();
+new Apocrypha(mixedSearch, mixedComposer).Generate("question", [],
+    [new("prior", "", "knowledge"), new("record", "", "secret") { IsPrimaryRecord = true }], true);
+Check(mixedComposer.Evidence.Count == 4 && mixedComposer.Evidence.All(e => !e.IsPrimaryRecord && !e.Text.Contains("secret")) &&
+    mixedComposer.Evidence.Skip(1).Select(e => e.Text).SequenceEqual(new[] { "knowledge0", "knowledge1", "knowledge2" }),
+    "APO-GATE fresh search filters records before taking three knowledge hits");
+var recordApo = new RecordingApocrypha();
+var recordShell = new Shell(new StringWriter(), null, new QualificationLookup(), apocrypha: recordApo);
+recordShell.Execute("scry mixed");
+recordShell.Execute("apocrypha");
+Check(recordApo.Calls == 1 && recordApo.PastEvidence.Count == 1 && recordApo.PastEvidence[0].Text == "knowledge",
+    "APO-GATE mixed selected record never enters prior evidence");
 var wrappedComposer = new RecordingApocrypha();
 var wrappedLookup = new TypedRelationshipLookup();
 var wrappedShell = new Shell(new StringWriter(), null, wrappedLookup, apocrypha: wrappedComposer);
 wrappedShell.Execute("scry earlier");
 wrappedShell.Execute("scry anchor");
 wrappedShell.Execute("apocrypha");
-Check(wrappedComposer.PastEvidence.Select(e => e.Text).SequenceEqual(new[] { "earlier", "anchor" }) &&
-    wrappedLookup.Selections == 1,
-    "APO-01 typed outcome wrapper composes independent relationship capability");
+Check(wrappedComposer.PastEvidence.Select(e => e.Text).SequenceEqual(new[] { "anchor", "earlier full" }) &&
+    wrappedLookup.Selections == 0,
+    "APO-01 typed outcome wrapper fetches full neighbor instead of prior section");
 var filterComposer = new RecordingApocrypha();
 var filterShell = new Shell(new StringWriter(), null, filterLookup, apocrypha: filterComposer);
 foreach (var topic in new[] { "old", "same", "incoming", "outgoing", "transitive", "latest" })
     filterShell.Execute("scry " + topic);
 filterShell.Execute("apocrypha");
-Check(filterComposer.PastEvidence.Select(e => e.Text).SequenceEqual(new[] { "same", "incoming", "outgoing", "latest" }),
-    "apocrypha includes same article and direct incoming and outgoing edges, not transitive");
+Check(filterComposer.PastEvidence.Select(e => e.Text).SequenceEqual(new[] { "latest", "incoming full", "outgoing full" }),
+    "apocrypha uses latest selection and full direct neighbors, not earlier or transitive sections");
 var missingFilterOutput = new StringWriter();
 var missingFilterComposer = new RecordingApocrypha();
 var missingFilterShell = new Shell(missingFilterOutput, null, filterLookup, apocrypha: missingFilterComposer);
 missingFilterShell.Execute("scry latest");
 missingFilterShell.Execute("scry empty");
 missingFilterShell.Execute("apocrypha question --new-search");
-Check(missingFilterComposer.Calls == 1 && missingFilterComposer.PastEvidence.Single().Text == "latest",
-    "apocrypha anchors prior validated scry after empty attempt");
+Check(missingFilterComposer.Calls == 0,
+    "apocrypha blocks after empty attempt");
 var relationshipGraph = new ApocryphaTestGraph();
 var relationshipLookup = new ScryLookup(new ScriptedKnowledgeSearch(lipendSections), new RecordingComposer(), relationshipGraph);
 Check(relationshipLookup.DirectlyRelated("in", "anchor") && relationshipLookup.DirectlyRelated("out", "anchor") &&
@@ -2171,17 +2264,17 @@ try
         syntheticSearch.GetAllEdges("priorquartz.md").Count == 20 &&
         !syntheticScryComposer.FollowedEndpoint &&
         sentTexts.Any(t => t.Contains("PRIOR_SECTION_MARKER")) &&
-        sentTexts.All(t => !t.Contains("ENDPOINT_BODY_MARKER")) &&
+        sentTexts.Any(t => t.Contains("ENDPOINT_BODY_MARKER")) &&
         sentTexts.Any(t => t.Contains("ANCHOR_SECTION_MARKER")) &&
         sentTexts.All(t => !t.Contains("UNRELATED_BODY_MARKER")),
-        "APO-INTEGRATION SQLite shell captures selected evidence without following edges");
+        "APO-INTEGRATION SQLite shell fetches full direct neighbors only at invocation");
     Check(sentEvidence.All(e => e.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(new[] { "heading", "id", "text", "title" })) &&
         !syntheticHandler.Body.Contains(".md") && !syntheticHandler.Body.Contains("private_relation_marker") &&
         !syntheticHandler.Body.Contains("private_time_marker") && !syntheticHandler.Body.Contains("private-sidecar") &&
         !syntheticHandler.Body.Contains("source_path") && !syntheticHandler.Body.Contains("score"),
         "APO-INTEGRATION provider request excludes paths relationships and retrieval metadata");
-    Check(countedGraph.RelationshipSelections == 1 && countedGraph.AllEdgeReads == 0,
-        "APO-INTEGRATION SQLite relationship selection batches distinct paths once");
+    Check(countedGraph.RelationshipSelections == 0 && countedGraph.AllEdgeReads == 1 && countedGraph.ArticleReads == 2,
+        "APO-INTEGRATION SQLite reads one anchor edge set and two neighbor bodies");
     var automaticGraph = new CountingSqliteGraph(syntheticSearch);
     var automaticApo = new RecordingApocrypha();
     var automaticShell = new Shell(new StringWriter(), null,
@@ -2192,10 +2285,11 @@ try
     automaticShell.Execute("scry endpoint");
     var selectionsBeforeAutomatic = automaticGraph.RelationshipSelections;
     var callsBeforeAutomatic = automaticApo.Calls;
+    var edgesBeforeAutomatic = automaticGraph.AllEdgeReads;
     automaticShell.Execute("scry anchor");
-    Check(automaticApo.Calls == callsBeforeAutomatic + 1 && automaticApo.PastEvidence.Count == 7 &&
-        automaticGraph.RelationshipSelections == selectionsBeforeAutomatic + 1 && automaticGraph.AllEdgeReads == 0,
-        "APO-INTEGRATION SQLite automatic dispatch batches once and reuses selected evidence");
+    Check(automaticApo.Calls == callsBeforeAutomatic + 1 && automaticApo.PastEvidence.Count == 3 &&
+        automaticGraph.RelationshipSelections == selectionsBeforeAutomatic + 1 && automaticGraph.AllEdgeReads == edgesBeforeAutomatic + 1,
+        "APO-INTEGRATION SQLite automatic threshold uses session evidence and dispatch fetches neighbors");
 
     var expiredHandler = new CompositionHandler();
     var expiredOutput = new StringWriter();
@@ -3266,6 +3360,8 @@ sealed class RecordingParser : IIntentParser
 
 sealed class EmptyGraph : IEdgeWalkGraph
 {
+    public bool HasCompleteEdges => true;
+    public IReadOnlyList<EdgeWalkLink> GetAllEdges(string path) => [];
     public CompositionEvidence GetArticle(string path) => throw new Exception("Unexpected article read");
     public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => [];
 }
@@ -3413,14 +3509,69 @@ sealed class RecordingLookup : ILookup
     }
 }
 
+sealed class QualificationLookup : IScryOutcomeLookup, IApocryphaNeighbors
+{
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors) => new([], 0);
+    public string Lookup(string inquiry) => "entry";
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null)
+    {
+        var knowledge = new LocalEvidence(new("knowledge", "", "knowledge"), "knowledge");
+        var record = new LocalEvidence(new("record", "", "secret"), "record") { IsPrimaryRecord = true };
+        return inquiry switch {
+            "fail" => throw new ScryException("provider failed"),
+            "none" => new("no match", false, null, true, []),
+            "unselected" => new("empty", false, null, false, [], EmptySelection: true),
+            "empty" => new("empty", true, true, false, []),
+            "reject" => new("rejected", false, true, false, [knowledge]),
+            "insufficient" => new("entry", true, false, false, [knowledge]),
+            "unknown" => new("entry", true, null, false, [knowledge]),
+            "record" => new("entry", true, true, false, [record]),
+            "mixed" => new("entry", true, true, false, [record, knowledge]),
+            "many" => new("entry", true, true, false, Enumerable.Range(0, 5)
+                .Select(i => new LocalEvidence(new($"k{i}", "", $"knowledge{i}"), $"k{i}")).ToArray()),
+            _ => new("entry", true, true, false, [knowledge])
+        };
+    }
+}
+
+sealed class OmissionLookup : IScryOutcomeLookup, IApocryphaNeighbors
+{
+    public string Lookup(string inquiry) => "entry";
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
+        new("entry", true, true, false, [new(new("title", "One-hop neighboring knowledge article (additional neighbors omitted: 999)", "anchor"), "private-path")]);
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors) => new([], 2);
+}
+
+sealed class LegacyAssessmentLookup : IAssessedLookup
+{
+    public string Lookup(string inquiry) => "entry";
+    public string Lookup(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null) =>
+        LookupWithAssessment(inquiry, trace, captureEvidence, researchTrace).Text;
+    public ScryOutcome LookupWithAssessment(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
+    {
+        captureEvidence([new("title", "", "evidence")]);
+        return new("entry", true);
+    }
+}
+
+sealed class MixedCreativeSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) => Enumerable.Range(0, 7).Select(i =>
+        new SearchHit(new KnowledgeSection("", "", "", i < 4 ? "secret" : $"knowledge{i - 4}", $"{i}", [], [])
+            { IsPrimaryRecord = i < 4 }, 1, [])).ToArray();
+}
+
 sealed class CountingScryParser : IIntentParser
 {
     public int Calls { get; private set; }
     public CommandRequest? Parse(string input) { Calls++; return new("scry", "Beacon"); }
 }
 
-sealed class WindowEvidenceLookup : IEvidenceLookup
+sealed class WindowEvidenceLookup : IEvidenceLookup, IScryOutcomeLookup, IApocryphaNeighbors
 {
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors) => new([], 0);
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
+        new("entry", true, true, false, [new(new("title", "heading", $"evidence {inquiry}"), inquiry)]);
     public string Lookup(string inquiry) => "entry";
     public string Lookup(string inquiry, Action<string> trace,
         Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
@@ -3505,9 +3656,12 @@ sealed class AutoApoScryComposer : IEntryComposer, ITwoCallSelector, ISingleScry
 
 sealed class AutoApoGraph : IEdgeWalkGraph
 {
+    public bool HasCompleteEdges => true;
+    public int ArticleReads { get; private set; }
+    public bool ThrowOnArticle { get; set; }
     public bool ThrowOnRelationships { get; set; }
     public int Selections { get; private set; }
-    public CompositionEvidence GetArticle(string path) => new(path, "", path);
+    public CompositionEvidence GetArticle(string path) { ArticleReads++; if (ThrowOnArticle) throw new InvalidOperationException("private article error"); return new(path, "", path); }
     public string? GetArticleId(string path) => path;
     public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => [];
     public IReadOnlyList<EdgeWalkLink> GetAllEdges(string path)
@@ -3528,10 +3682,17 @@ sealed class AutoApoGraph : IEdgeWalkGraph
     }
 }
 
-sealed class SyntheticColorLookup : IAssessedLookup
+sealed class SyntheticColorLookup : IAssessedLookup, IScryOutcomeLookup, IApocryphaNeighbors
 {
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors) => new([], 0);
     public int Count { get; set; } = 7;
     public bool Sufficient { get; set; } = true;
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null)
+    {
+        IReadOnlyList<CompositionEvidence> items = [];
+        var outcome = LookupWithAssessment(inquiry, trace, e => items = e, researchTrace);
+        return new(outcome.Text, true, outcome.SufficientEvidence, outcome.NoMatch, items.Select(e => new LocalEvidence(e, e.Title)).ToArray());
+    }
     public string Lookup(string inquiry) => "entry";
     public string Lookup(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
         => LookupWithAssessment(inquiry, trace, captureEvidence, researchTrace).Text;
@@ -3543,8 +3704,21 @@ sealed class SyntheticColorLookup : IAssessedLookup
     }
 }
 
-sealed class ApocryphaFilterLookup : ILocalEvidenceLookup
+sealed class ApocryphaFilterLookup : ILocalEvidenceLookup, IScryOutcomeLookup, IApocryphaNeighbors
 {
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors)
+    {
+        if (ThrowOnGraph) throw new InvalidOperationException("private");
+        return anchors.Contains("latest")
+            ? new([new(new("neighbor", "", "incoming full"), "incoming"), new(new("neighbor", "", "outgoing full"), "outgoing")], 0)
+            : new([], 0);
+    }
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null)
+    {
+        IReadOnlyList<LocalEvidence> items = [];
+        var text = LookupLocal(inquiry, trace, e => items = e, researchTrace);
+        return new(text, true, true, false, items);
+    }
     public bool ThrowOnGraph { get; set; }
     public string Lookup(string inquiry) => "entry";
     public string Lookup(string inquiry, Action<string> trace, Action<IReadOnlyList<CompositionEvidence>> captureEvidence, Action<string>? researchTrace = null)
@@ -3559,8 +3733,10 @@ sealed class ApocryphaFilterLookup : ILocalEvidenceLookup
         (left, right) is ("incoming", "latest") or ("outgoing", "latest");
 }
 
-sealed class TypedRelationshipLookup : IScryOutcomeLookup, IEvidenceRelationships
+sealed class TypedRelationshipLookup : IScryOutcomeLookup, IEvidenceRelationships, IApocryphaNeighbors
 {
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors) =>
+        anchors.Contains("anchor") ? new([new(new("neighbor", "", "earlier full"), "earlier")], 0) : new([], 0);
     public int Selections { get; private set; }
     public string Lookup(string inquiry) => "entry";
     public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
@@ -3597,6 +3773,9 @@ sealed class TrailOutcomeLookup : IScryOutcomeLookup
 
 sealed class CountingSqliteGraph(SqliteKnowledgeSearch inner) : IKnowledgeSearch, IEdgeWalkGraph
 {
+    public bool HasCompleteEdges => true;
+    public int ArticleReads { get; private set; }
+    public CompositionEvidence GetApocryphaArticle(string path) { ArticleReads++; return inner.GetApocryphaArticle(path); }
     public int SearchCalls { get; private set; }
     public int RelationshipSelections { get; private set; }
     public int AllEdgeReads { get; private set; }

@@ -23,6 +23,12 @@ public interface IEvidenceRelationships
 {
     IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates);
 }
+// Invocation-only article expansion. Paths never enter the composer contract.
+public interface IApocryphaNeighbors
+{
+    ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors);
+}
+public sealed record ApocryphaNeighbors(IReadOnlyList<LocalEvidence> Items, int Omitted);
 // Optional local-only ranking for workflows that do not already have search hits.
 public interface ILocalRankedSearch
 {
@@ -53,6 +59,8 @@ public interface IAssessedLookup : IEvidenceLookup
 public interface IEdgeWalkGraph
 {
     void Validate() { }
+    bool HasCompleteEdges => false;
+    CompositionEvidence GetApocryphaArticle(string path) => GetArticle(path);
     CompositionEvidence GetArticle(string path);
     IReadOnlyList<EdgeWalkLink> GetEdges(string path);
     IReadOnlyList<EdgeWalkLink> GetAllEdges(string path) => GetEdges(path);
@@ -68,7 +76,7 @@ public interface IEdgeWalkGraph
     string[] GetAliases(string path) => [];
 }
 
-public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup, IOptionsScryLookup, ISessionScryLookup, ILocalSessionScryLookup, ILocalRankedSearch
+public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOutcomeLookup, IOptionsScryLookup, ISessionScryLookup, ILocalSessionScryLookup, ILocalRankedSearch, IApocryphaNeighbors
 {
     private readonly IKnowledgeSearch search;
     private readonly IEntryComposer composer;
@@ -253,6 +261,29 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
         => graph?.RelatedPaths(anchors, candidates) ?? new HashSet<string>(StringComparer.Ordinal);
 
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors)
+    {
+        if (graph is null) throw new ScryException("Apocrypha neighbor retrieval is unavailable.");
+        if (!graph.HasCompleteEdges) throw new ScryException("Apocrypha neighbor retrieval is unavailable for this graph.");
+        graph.Validate();
+        var anchorSet = anchors.ToHashSet(StringComparer.Ordinal);
+        var paths = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var anchor in anchorSet.OrderBy(p => p, StringComparer.Ordinal))
+            foreach (var edge in graph.GetAllEdges(anchor))
+            {
+                if (edge.SubjectPath == anchor && !anchorSet.Contains(edge.ObjectPath)) paths.Add(edge.ObjectPath);
+                if (edge.ObjectPath == anchor && !anchorSet.Contains(edge.SubjectPath)) paths.Add(edge.SubjectPath);
+            }
+        var result = new List<LocalEvidence>();
+        foreach (var path in paths.Take(3))
+        {
+            var article = graph.GetApocryphaArticle(path);
+            if (article.IsPrimaryRecord) throw new ScryException("Apocrypha neighbor retrieval failed.");
+            result.Add(new(article with { Title = "Neighboring knowledge", Heading = "One-hop neighboring knowledge article", Aliases = null }, path));
+        }
+        return new(result, Math.Max(0, paths.Count - 3));
+    }
+
     public IReadOnlyList<SearchHit> SearchRanked(string inquiry)
     {
         search.Validate();
@@ -298,6 +329,8 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
 
     private sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
     {
+        public bool HasCompleteEdges => true;
+        public CompositionEvidence GetApocryphaArticle(string path) => search.GetApocryphaArticle(path);
         public void Validate() => _ = search.GetEdges("");
         public CompositionEvidence GetArticle(string path) => search.GetArticle(path);
         public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => search.GetEdges(path);

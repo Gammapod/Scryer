@@ -403,6 +403,8 @@ finally
 // Keep the SQLite relationship graph when the search source is decorated.
 file sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
 {
+    public bool HasCompleteEdges => true;
+    public CompositionEvidence GetApocryphaArticle(string path) => search.GetApocryphaArticle(path);
     public void Validate() => _ = search.GetEdges("");
     public CompositionEvidence GetArticle(string path) => search.GetArticle(path);
     public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => search.GetEdges(path);

@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `d190bcd` — recently read records available for augury.
+**Latest commit:** `0875678` — records should now be separate within provider context.
 
 ## Now
 
@@ -21,11 +21,11 @@ then-current command behavior, independent session windows, record storage,
 provider projections and options. The first exploratory slice changes the recent
 context to the last ten nonempty player-entered commands and has been accepted.
 The augury slice offering new and recent scry evidence has been accepted.
-The recent-read slice has been accepted. The next exploratory slice separates
-knowledge and record evidence in provider requests and awaits user review.
-Follow it with individually tested functional changes: apocrypha
-gated on the latest qualifying factual scry with invocation-only knowledge
-neighbors; and retirement of `--one-call` and creative `--new-search`. Design a
+The recent-read and provider-grouping slices have been accepted. The next
+exploratory apocrypha slice gates on the latest qualifying factual scry, keeps
+record evidence out, and adds invocation-only knowledge neighbors; it awaits
+user review. Follow it with individually tested functional changes, including
+retirement of `--one-call` and creative `--new-search`. Design a
 unified vault source catalog and graph with mixed knowledge/record endpoints and
 sidecars, then a graph-only oracle whose record metadata projection depends on
 session access. The proposed limits and omission rules require synthetic review.
@@ -174,15 +174,13 @@ being reviewed:
 1. Review the diegetic boot, command and workflow-stage presentation in an
    interactive transcript. It wraps existing workflows; dowsing and augury
    are proposed interface labels, not established canon.
-2. Review the shared session context experiment: factual scry now receives
-   recent exchanges and prior validated-scry evidence, which may support the
-   answer, while its prompt excludes generated history as source evidence. The
-   selector also receives recent queries and kinds and all recent scry responses,
-   but not creative responses or prior evidence. Evaluate whether that improves
-   follow-up selection without treating generated responses as source evidence.
-   Speculation and apocrypha retain their existing evidence policies, including
-   apocrypha's relationship filter. Scry has a shared context budget; creative
-   evidence still has no aggregate cap. Evaluate mixed-mode contamination,
+2. Review the shared session context experiment: the selector receives recent
+   queries and scry responses plus recent evidence as separate candidates; scry
+   synthesis receives only selected evidence and recent exchanges. Speculation
+   receives recent selected evidence and read records, while apocrypha is gated
+   on the latest qualifying scry and expands one-hop knowledge only for the
+   invocation. Scry and apocrypha have context budgets; speculation evidence
+   still has no aggregate cap. Evaluate mixed-mode contamination,
    disclosure, relevance and cost separately from offline prompt-assembly tests.
    Further boot/intro framing is a product idea. Live provider evaluation
    requires explicit consent.

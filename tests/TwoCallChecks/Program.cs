@@ -622,10 +622,10 @@ var colorText = colorOutput.ToString();
 var specPosition = colorText.IndexOf("Synthetic speculation.", StringComparison.Ordinal);
 var apoPosition = colorText.IndexOf("Synthetic apocrypha.", StringComparison.Ordinal);
 var menuPosition = colorText.IndexOf("[RELATED TOPICS]", StringComparison.Ordinal);
-Check(specPosition >= 0 && apoPosition > specPosition && menuPosition > apoPosition &&
+Check(specPosition >= 0 && apoPosition < 0 && menuPosition > specPosition &&
     colorText.IndexOf("1. --one-call", menuPosition, StringComparison.Ordinal) > menuPosition &&
-    colorSpeculation.Calls == 1 && colorApocrypha.Calls == 1 && colorSearch.Calls == 5,
-    "RELATED menu follows automatic speculation and apocrypha");
+    colorSpeculation.Calls == 1 && colorApocrypha.Calls == 0 && colorSearch.Calls == 5,
+    "RELATED menu follows speculation while insufficient evidence blocks apocrypha");
 var expirySearch = new TopicSearch();
 var expiryOutput = new StringWriter();
 var expiryShell = new Shell(expiryOutput, null, new ScryLookup(expirySearch, new TopicComposer(), new TopicGraph()));

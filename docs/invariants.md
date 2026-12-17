@@ -111,19 +111,34 @@ Live speculation quality and history isolation in a full mixed session are
 ### APO-01 — Explicit apocrypha uses creative session context
 `apocrypha [question] [--new-search] [--start-label <label>]` bypasses semantic
 parsing and shares speculation's command window, optional bounded
-fresh search, deduplication, validation and failure recovery. Within the
-window it requires evidence from the latest
-validated scry; earlier evidence is included when its article is the same as, or
-has a direct semantic relationship in either direction to, a latest-evidence
-article. Identities and edges remain local and graph failure stops composition.
-Missing validated-scry evidence stops even fresh search.
+fresh search, deduplication, validation and failure recovery. Both explicit and
+automatic invocation require the latest executed scry in that window to have
+explicit validation, a `true` model sufficiency assessment and selected knowledge.
+A later non-qualifying scry blocks the command; invalid syntax that does not
+execute a lookup does not. Untyped legacy outcomes cannot establish validation.
+The assessment is not proof of a confident claim or grounding.
+Composition uses the latest scry's selected knowledge and up to three directly
+related knowledge articles, whether previously selected or not. Incoming and
+outgoing edges count, but not transitive edges; distinct neighbors exclude the
+anchor paths and are chosen in ordinal local-path order. Fetched material is
+invocation-only and does not enter later scry evidence. Record evidence is
+excluded, including from optional fresh search before its result limit. The
+experimental `--new-search` can still add unrelated knowledge. Identities and
+edges remain local; missing or incomplete graph support and read failure stop
+composition. Missing qualification stops even fresh search. User questions and
+generated history may still mention records.
 An undirected request requires prior history and reuses its latest query. Successful output is
 recorded as `apocrypha`, not source evidence; a later factual scry can receive it
 as history. It has a visible mode heading; automatic invocation is covered under
 COLOR-02. The selected
 provider receives `contract.md`, `entry-output.md` and `apocrypha.md`; no
 provider fallback is introduced. An optional local intent parser cannot infer
-this command. There is no aggregate evidence context cap or access policy.
+this command. The built-in implementation caps each evidence text at 24,000
+UTF-16 units and inquiry, opening, history and evidence together at 80,000,
+excluding serialization and instructions. Text truncation is marked; truncation,
+omission and excess neighbor counts are traced. Oversized history and inquiry,
+or an unfit first latest-scry evidence item, stop before composition. Complete graph scans and full Markdown loads can exceed
+these provider-context bounds. There is no general access policy.
 Prompting and record kinds do not prove semantic separation from fact.
 
 **Tests:** `APO-01 explicit apocrypha bypasses parser and receives scry context`;
@@ -135,19 +150,37 @@ failure returns control`; `APO-08 later factual scry retrieves evidence without
 apocrypha output`; `APO-09 disconnected apocrypha does not fall back`;
 `PROMPT-01 OpenRouter apocrypha request assembles contract and task`;
 `PROMPT-01 ChatGPT apocrypha request assembles contract and task`;
-`apocrypha includes same article and direct incoming and outgoing edges, not transitive`;
-`apocrypha anchors prior validated scry after empty attempt`;
+`apocrypha uses latest selection and full direct neighbors, not earlier or transitive sections`;
+`apocrypha blocks after empty attempt`;
 `apocrypha graph checks directional endpoints without requiring authored IDs`;
 `apocrypha permits a real self-edge`;
 `apocrypha graph errors fail safely before generation`;
 `apocrypha empty prior evidence stops before fresh search and composer`;
-`APO-01 typed outcome wrapper composes independent relationship capability`;
-`APO-INTEGRATION SQLite shell captures selected evidence without following edges`;
+`APO-01 typed outcome wrapper fetches full neighbor instead of prior section`;
+`APO-INTEGRATION SQLite shell fetches full direct neighbors only at invocation`;
 `APO-INTEGRATION provider request excludes paths relationships and retrieval metadata`;
 `APO-INTEGRATION validated scry survives eight creative exchanges and permits fresh search`;
-`APO-INTEGRATION SQLite relationship selection batches distinct paths once`;
-`APO-INTEGRATION SQLite automatic dispatch batches once and reuses selected evidence`. These are
+`APO-INTEGRATION SQLite reads one anchor edge set and two neighbor bodies`;
+`APO-INTEGRATION SQLite automatic threshold uses session evidence and dispatch fetches neighbors`. These are
 offline scripted or mocked checks, not live narrative quality or grounding.
+
+**Tests:** `APO-GATE invalid syntax does not execute a scry`;
+`APO-GATE anchor expires with ten-command window`;
+`APO-GATE untyped legacy assessment cannot establish validation`;
+`APO-GATE fresh search filters records before taking three knowledge hits`;
+`APO-GATE mixed selected record never enters prior evidence`;
+`AUTO-APO insufficient scry permits speculation but blocks apocrypha`;
+`AUTO-APO neighbor bodies wait for successful roll and do not persist as speculation evidence`;
+`APO-NEIGHBORS body read failure is private and explicit retry recovers`;
+`APO-NEIGHBORS omission trace uses typed metadata not untrusted heading`.
+The checks named `APO-GATE <outcome> blocks after non-scry and later qualifying scry
+recovers` and `APO-GATE automatic <outcome> does not generate` cover `fail`,
+`none`, `empty`, `unselected`, `reject`, `insufficient`, `unknown`, and `record`.
+Run `dotnet run --project tests/ApocryphaNeighborChecks` for `NEIGHBORS incoming outgoing stable order
+dedup and three reads`, `NEIGHBORS no path in projected title`, `NEIGHBORS graph
+failure propagates`, `BUDGET marker surrogate and trace`, `BUDGET copy validation
+uses source prefix`, `BUDGET aggregate omissions`, and `BUDGET fails rather than
+composing without latest anchor`.
 
 ## Inquiry workflow and evidence
 
@@ -586,9 +619,9 @@ The ordinary color-entry trace displays both stored percentages before checks,
 the current model-reported sufficiency (or `unavailable`), and the deduplicated
 apocrypha evidence count. The count is `unavailable` if the current scry is
 ineligible or apocrypha is absent, and `error` on relationship-selection failure.
-Selection is prepared once before the trace and reused for the later apocrypha
-check; its errors are reported after the speculation check. The trace does not
-change the decisions.
+The relationship-filtered trigger count is prepared before the trace; neighbor
+articles are fetched only after a successful roll. Trigger-selection errors are
+reported after the speculation check. The trace does not change the decisions.
 
 **Tests:** `EARLY-ORACLE search miss and empty selection before unlock without color`;
 `EARLY-ORACLE empty selection before gate but invalid and rejected do not call oracle`;
@@ -616,26 +649,26 @@ change the decisions.
 These are offline scripted checks, not an evaluation of model judgments.
 
 ### COLOR-02 — Evidence-gated automatic apocrypha
-After the speculation check in unlocked color, the current scry must be validated and have
-evidence and the deduplicated evidence selected for no-argument apocrypha must
-contain more than four items. Selection uses validated scrys in the command
-window. An eligible check uses an independent 5%
+After the speculation check in unlocked color, the current scry must satisfy
+APO-01 and the deduplicated relationship-filtered session knowledge used for
+the trigger must contain more than four items. This trigger count is distinct
+from the eventual latest-selection-plus-neighbors composition input. An eligible check uses an independent 5%
 chance, rising five percentage points per failed roll to 100%; successful
 apocrypha resets it, while failed generation does not. The normal no-argument
 command performs no fresh search, and failures preserve the scry and return
 control.
 
-**Tests:** `AUTO-APO unshifted window includes seven related evidence items`;
-`AUTO-APO speculation does not displace validated scry evidence`;
-`AUTO-APO automatic dispatch reuses selected evidence after speculation`;
-`AUTO-APO automatic dispatch reuses selected evidence`;
+**Tests:** `AUTO-APO related session threshold dispatches latest anchor plus three neighbors`;
+`AUTO-APO insufficient current scry blocks apocrypha despite earlier evidence`;
+`AUTO-APO insufficient current scry skips relationship selection`;
+`AUTO-APO automatic dispatch checks session relationship threshold once`;
 `AUTO-APO graph failure preserves scry and shell without roll or provider call`;
 `AUTO-APO eligibility counts deduplicated evidence before rolling`;
 `AUTO-APO empty current scry skips roll despite earlier evidence`;
-`AUTO-APO rejected typed scry with seven evidence items neither rolls nor displaces validated evidence`;
+`AUTO-APO rejected typed scry blocks automatic and explicit generation`;
 `AUTO-APO eligibility, failure and success reset`;
 `AUTO-APO chance caps at 100 after failed generation`;
-`AUTO-APO independent roll follows automatic speculation in history`;
+`AUTO-APO insufficient scry permits speculation but blocks apocrypha`;
 `AUTO-APO explicit success resets chance`;
 `AUTO-APO validation failure preserves chance and shell without search`.
 These are offline synthetic checks, not live model or provider evaluation.
