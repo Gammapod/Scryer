@@ -136,8 +136,8 @@ against a person controlling the files or process.
 A successful `read` also places the record in recent context for two-call scry
 selection and speculation. A successful reread refreshes its position; a failed
 read does not. The recent entry expires with its command window, independently
-of the session-long opened state. Recent reads are sent as labeled primary-source
-evidence, not yet in a separate provider payload group. `--one-call` does not
+of the session-long opened state. Scry and speculation send records in a
+separately labeled provider evidence group. `--one-call` does not
 receive this recent-read context. A read alone does not add an oracle anchor or
 apocrypha evidence; a record selected by a later scry follows the current
 selected-evidence policies.
@@ -208,6 +208,10 @@ sufficient and insufficient accepted entries count; no-match and rejected
 entries do not. Identical title, heading and text items are
 deduplicated; overlapping but different excerpts are not. The former
 `--past-searches` option is retired and rejected.
+The selected provider receives distinct `knowledge_evidence` and
+`record_evidence` groups, with shared request-local evidence IDs. Records are
+labeled as potentially mistaken primary sources; this is an instruction, not a
+guarantee of attribution or truth assessment.
 There is no aggregate size cap on this accumulated speculation evidence, so
 long sessions or large retrieved articles can exceed provider context limits.
 
@@ -250,8 +254,8 @@ the generated text is clearly hypothetical or grounded.
 Both providers prepend the shared scryer contract to all text-composition modes.
 Factual scry instructions restrict claims to supplied evidence, while the
 current speculation prompt requests hypothetical inferences grounded in context.
-It does not explicitly instruct the model not to treat prior hypotheses as
-facts, invent factual premises or imply unsupported in-world attributions; nor
+It instructs the model not to treat prior hypotheses as facts, but does not
+explicitly prohibit invented factual premises or unsupported in-world attributions; nor
 does it explicitly ask for an uncertainty response when context is insufficient
 or for grammatical continuation of a supplied opening. The speculation output
 prompt asks the model not to include numeric evidence IDs in its entry; this is
@@ -279,7 +283,8 @@ name must contain a word longer than one character. This is not a relevance guar
 
 The selector also receives previously selected validated-scry evidence and
 recently read records still in the command window as `recent` candidates, after
-the fresh `search` candidates.
+the fresh `search` candidates. Provider inputs separate `knowledge_candidates`
+from `record_candidates`; handles remain unique across both groups.
 Exact duplicates with the same local provenance and source kind are collapsed;
 distinct sources remain separate. A reselected item is retained in the current
 command's evidence. Its local path and record marker stay local. Recent candidates
@@ -314,7 +319,9 @@ Selected sections and available introductions are sent to synthesis with recent
 exchanges. Previously selected evidence reaches synthesis only if selected again
 in this augury. Generated conversation is not source evidence by instruction,
 which does not guarantee semantic compliance. Search itself does not receive
-session history.
+session history. Synthesis sends `knowledge_evidence` and `record_evidence`
+separately, using request-local IDs shared across both groups. These groups are
+untrusted data, not a guarantee of model compliance.
 For selected sections and introductions,
 duplicate introductions for the same path and text are suppressed. Their local
 paths are retained for session evidence, not sent to the provider. Aliases are

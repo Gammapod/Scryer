@@ -82,9 +82,9 @@ projected results. An undirected request requires a previous exchange and uses
 its query; successful creative exchanges retain that effective query for later
 commands. This also applies to automatic invocations.
 Factual composition also receives recent history, but treats it as non-evidence by
-instruction; see SW-03. The current speculation prompt
-requests hypothetical inferences but does not explicitly instruct the model
-not to treat prior hypotheses as fact; semantic compliance is not guaranteed.
+instruction; see SW-03. The speculation prompt requests hypothetical inferences
+and instructs the model not to treat prior hypotheses as fact; semantic compliance
+is not guaranteed.
 The heading does not guarantee that the content itself is hypothetical.
 
 **Tests:** `speculation uses recent inquiry with an explicit heading`; `directed
@@ -167,7 +167,8 @@ ten-command recent-read view; a successful reread refreshes its position. Failed
 reads do not add or refresh an entry. The recent view is separate from accessed
 state, selected-scry evidence, oracle trail and apocrypha evidence. Two-call
 augury may offer it and speculation receives it; one-call does not receive this
-new read projection. This does not yet provide separate provider payload groups.
+new read projection. Scry and speculation provider projections place record
+evidence separately from knowledge.
 
 **Tests:** `encrypted body not plaintext on disk`, `open requires offered id`,
 `prefix and hidden encrypted body`, `phrase`, `conjunction exclusion`,
@@ -331,9 +332,9 @@ text-composition requests. Scry receives the evidence-only grounding instruction
 scry does not offer edges. Speculation and apocrypha
 receive the entry/evidence-ID output instruction, including a request not to place numeric
 evidence IDs in the entry; scry also requires sufficiency. This is not
-an enforced output guarantee. Speculation asks for hypothetical inferences but
-does not explicitly instruct the model not to treat prior hypotheses as fact,
-invent factual premises, or imply an unsupported in-world attribution; nor
+an enforced output guarantee. Speculation asks for hypothetical inferences and
+instructs the model not to treat prior hypotheses as fact, but does not
+explicitly prohibit invented factual premises or unsupported in-world attribution; nor
 does it explicitly instruct it to acknowledge insufficient context or continue
 a supplied opening. Semantic compliance is not guaranteed.
 Inquiry, evidence, history, opening and offers are untrusted data. These are
@@ -395,13 +396,24 @@ evidence to full article`.
 
 ### EVID-01 — Model-facing evidence must be narrowly projected
 The workflow projects search candidates into `CompositionEvidence` before
-invoking the composer. The current projection contains only title, heading and
-text and, for default scry, aliases; record IDs, source paths, links,
-frontmatter, scores and match reasons remain outside that contract. The provider adapter assigns
-request-local evidence IDs.
+invoking the composer. Scry and speculation provider inputs group knowledge and
+records separately, with IDs assigned in original order across both groups.
+Augury similarly separates candidate groups with unique handles across them.
+The projection contains title, heading and text and, for scry, optional aliases;
+record IDs, source paths, links, frontmatter, scores and match reasons remain
+outside the provider contract. Legacy adapters providing no source marker default
+to knowledge; classification is not inferred from text. Apocrypha and oracle
+retain their existing projections.
 
 **Tests:** `EVID-01 default synthesis receives projected evidence and authored aliases`;
-`EVID-01 serialized composition excludes retrieval-only metadata`. The tests
+`EVID-01 serialized composition excludes retrieval-only metadata`;
+`TYPED mixed one-call provider groups retain global IDs, history and no local provenance`;
+`TYPED fresh speculation groups mixed search results through both providers`;
+`TYPED speculation grouping does not add alias disclosure`;
+`TYPED mixed fresh and recent two-call selection and synthesis (False)`;
+`TYPED mixed fresh and recent two-call selection and synthesis (True)`;
+`READ speculation projection places successful read in record group without handle or key`
+in `TwoCallChecks`. The tests
 cover the composition boundary and mocked provider request, not whether the
 selected text or its title and heading are eligible for disclosure. No general
 access policy is implemented.
@@ -444,7 +456,8 @@ The default does not offer or follow relationships. It preserves the top 12 of
 up to 50 ranked hits, promotes up to four hits from additional distinct article
 paths with a title or alias matching consecutive inquiry words ignoring case
 (with a word longer than one character), then fills to 20 in rank order.
-The selector sees handles, titles, headings, aliases, leading 500-character
+The selector sees separately grouped knowledge and record candidates with
+handles, titles, headings, aliases, leading 500-character
 excerpts and available introductions, plus recent validated-scry evidence and
 recently read records
 from the command window as separately labeled candidates. Exact duplicates with

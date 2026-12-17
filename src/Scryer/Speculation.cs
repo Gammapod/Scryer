@@ -44,7 +44,7 @@ public sealed class Speculation(IKnowledgeSearch search, ISpeculationComposer co
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
     {
-        var selected = CreativeEvidence.Select(search, query, pastEvidence, newSearch);
+        var selected = CreativeEvidence.Select(search, query, pastEvidence, newSearch, classifyRecords: true);
         var result = composer.Speculate(query, history, selected, startLabel).Trim();
         return CreativeEvidence.Validate(result, selected, startLabel, "speculation");
     }
@@ -66,7 +66,7 @@ public sealed class Apocrypha(IKnowledgeSearch search, IApocryphaComposer compos
 internal static class CreativeEvidence
 {
     public static CompositionEvidence[] Select(IKnowledgeSearch search, string? query,
-        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch)
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, bool classifyRecords = false)
     {
         var evidence = pastEvidence.ToList();
         if (newSearch)
@@ -75,7 +75,7 @@ internal static class CreativeEvidence
                 throw new ScryException("--new-search requires a question.");
             search.Validate();
             evidence.AddRange(search.Search(query).Take(ScryWorkflow.EvidenceLimit)
-                .Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text))
+                .Select(hit => new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text) { IsPrimaryRecord = classifyRecords && hit.Section.IsPrimaryRecord })
                 .ToArray());
         }
         return evidence.Distinct().ToArray();

@@ -28,7 +28,8 @@ internal sealed class SessionContext
     public IReadOnlyList<LocalEvidence> RecentReads => turns.SelectMany(t => t.Reads)
         .Reverse().DistinctBy(item => item.Path, StringComparer.Ordinal).Reverse().ToArray();
     public LocalEvidence[] AuguryEvidence() => SelectedEvidence.SelectMany(items => items).Concat(RecentReads).ToArray();
-    public CompositionEvidence[] SpeculationEvidence() => PastEvidence().Concat(RecentReads.Select(item => item.Evidence)).ToArray();
+    public CompositionEvidence[] SpeculationEvidence() => SelectedEvidence.SelectMany(items => items).Concat(RecentReads)
+        .Select(item => item.Evidence with { IsPrimaryRecord = item.IsPrimaryRecord }).ToArray();
     public bool HasExchanges => Exchanges.Any();
     public string LatestQuery => Exchanges.Last().Query;
     public SessionExchange[] RecentExchanges() => Exchanges.ToArray();

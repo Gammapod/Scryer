@@ -7,12 +7,14 @@ public static class ChatGptCompositionRequest
 {
     public static string Create(string model, string instructions, string inquiry,
         IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange>? history = null, string? startLabel = null,
-        bool includeGreeting = false)
+        bool includeGreeting = false, bool separateEvidence = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(model);
         var projected = evidence.Select((item, index) =>
             new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text });
-        var input = JsonSerializer.Serialize(includeGreeting
+        var input = JsonSerializer.Serialize(separateEvidence
+            ? (object)new { inquiry, history, start_label = startLabel, knowledge_evidence = SingleScryProtocol.Group(evidence, false, false), record_evidence = SingleScryProtocol.Group(evidence, true, false) }
+            : includeGreeting
             ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history, start_label = startLabel, evidence = projected }
             : new { inquiry, history, start_label = startLabel, evidence = projected });
         return JsonSerializer.Serialize(new

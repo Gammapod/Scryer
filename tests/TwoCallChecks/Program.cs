@@ -37,8 +37,16 @@ try
     shell.Execute("read r --decrypt key-never-echo");
     Check(text.ToString() == "synthetic retained payload\n", "READ exact decrypted output");
     shell.Execute("speculate question");
-    Check(speculate.Last.Length == 1 && speculate.Last[0].Heading.Contains("may be mistaken") &&
+    Check(speculate.Last.Length == 1 && speculate.Last[0].IsPrimaryRecord && speculate.Last[0].Heading.Contains("may be mistaken") &&
         !text.ToString().Contains("key-never-echo"), "READ successful labeled speculation without key");
+    var readRequest = ChatGptCompositionRequest.Create("mock", "untrusted", "question", speculate.Last,
+        separateEvidence: true);
+    using (var envelope = JsonDocument.Parse(readRequest))
+    using (var input = JsonDocument.Parse(envelope.RootElement.GetProperty("input")[0].GetProperty("content").GetString()!))
+        Check(input.RootElement.GetProperty("record_evidence").GetArrayLength() == 1 &&
+            input.RootElement.GetProperty("knowledge_evidence").GetArrayLength() == 0 &&
+            !readRequest.Contains("key-never-echo") && !readRequest.Contains("\\u0000record"),
+            "READ speculation projection places successful read in record group without handle or key");
     shell.Execute("preview-oracle");
     Check(pathsSeen.Single().Length == 0, "READ alone excluded from oracle");
     shell.Execute("scry unrelated");
@@ -92,7 +100,9 @@ Check(recentOutcome.Accepted && recentOutcome.Evidence.Single().Path == "private
     "RECENT no search match selects deduplicated record with provenance only");
 var recentJson = TwoCall.Input(recentComposer.Request!);
 Check(recentJson.Contains("\"origin\":\"recent\"") && !recentJson.Contains("private-path") &&
-    recentJson.Contains("may be mistaken"), "RECENT serialization labels origin without local path");
+    recentJson.Contains("may be mistaken") &&
+    JsonDocument.Parse(recentJson).RootElement.GetProperty("record_candidates").GetArrayLength() == 1,
+    "RECENT serialization labels origin without local path");
 var fullComposer = new RecentComposer(r => [r.Candidates.Last().Handle]);
 new ScryLookup(new FakeSearch(), fullComposer).LookupOutcomeLocal("followup", new(), [],
     [recentRecord, recentRecord with { Path = "different-path" }, recentRecord with { IsPrimaryRecord = false }], _ => { });
@@ -515,7 +525,7 @@ try
     var sqliteSnippetSelector = new FakeComposer();
     new ScryLookup(sqlite, sqliteSnippetSelector).LookupOutcome("First", new ScryOptions(Snippets: true), _ => { });
     Check(requestInput == TwoCall.Input(sqliteSnippetSelector.Request!), "SNIPPETS SQLite preview command exact equivalence");
-    Check(previewJson.RootElement.GetProperty("input").GetProperty("candidates").EnumerateArray()
+    Check(previewJson.RootElement.GetProperty("input").GetProperty("knowledge_candidates").EnumerateArray()
         .All(c => c.GetProperty("article_introduction").ValueKind == JsonValueKind.Null),
         "PREVIEW excludes introductions without changing normal selection");
     Check(actualSelector.Request!.Candidates.Any(c => c.Context is not null), "PREVIEW normal selection retains introductions");

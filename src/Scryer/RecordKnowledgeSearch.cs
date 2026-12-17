@@ -9,7 +9,7 @@ public sealed class RecordKnowledgeSearch(IKnowledgeSearch inner, Func<IReadOnly
 {
     public static LocalEvidence Evidence(PrimaryRecordSource record) =>
         new(new($"Primary source: {record.Name}", $"Primary source (may be mistaken); type: {record.Type}",
-            record.Payload, []), "\0record:" + record.Id) { IsPrimaryRecord = true };
+            record.Payload, []) { IsPrimaryRecord = true }, "\0record:" + record.Id) { IsPrimaryRecord = true };
 
     public void Validate() => inner.Validate();
 

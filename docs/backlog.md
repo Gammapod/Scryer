@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `f098492` — augury can now select recent research, even if there were no search results.
+**Latest commit:** `d190bcd` — recently read records available for augury.
 
 ## Now
 
@@ -21,9 +21,9 @@ then-current command behavior, independent session windows, record storage,
 provider projections and options. The first exploratory slice changes the recent
 context to the last ten nonempty player-entered commands and has been accepted.
 The augury slice offering new and recent scry evidence has been accepted.
-The next exploratory slice adds recently read records to scry selection and
-speculation context and awaits user review. Follow it with individually tested
-functional changes: separately projected knowledge and read records; apocrypha
+The recent-read slice has been accepted. The next exploratory slice separates
+knowledge and record evidence in provider requests and awaits user review.
+Follow it with individually tested functional changes: apocrypha
 gated on the latest qualifying factual scry with invocation-only knowledge
 neighbors; and retirement of `--one-call` and creative `--new-search`. Design a
 unified vault source catalog and graph with mixed knowledge/record endpoints and
@@ -325,8 +325,8 @@ states are not a claim of implemented transitions.
   with and without direction on live sessions; prior scry evidence now goes by
   default, while new search and custom opening remain optional. Review context
   size and evidence eligibility before broader use. The current speculation prompt
-  does not explicitly separate prior hypotheses from fact or prohibit invented
-  premises and unsupported attribution; it also lacks explicit insufficient-context
+  instructs the model not to treat prior hypotheses as fact, but does not explicitly
+  prohibit invented premises or unsupported attribution; it also lacks explicit insufficient-context
   and custom-opening instructions. Evaluate and resolve these gaps with the user.
   No-match or empty selection immediately invokes oracle instead of speculation;
   automatic speculation may follow insufficient-evidence scrys after color

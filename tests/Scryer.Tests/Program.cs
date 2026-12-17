@@ -245,6 +245,76 @@ Check(twoCallRouter.SelectTwoCall(twoCallRequest).SequenceEqual(["c1"]) &&
 Check(new[] { twoCallRouterHandler.Body, twoCallChatHandler.Body }.All(body =>
     body.Contains("origin") && body.Contains("recent") && body.Contains("search") && body.Contains("Recent excerpt")),
     "RECENT mocked providers serialize fresh and recent origins");
+var typedRecord = new KnowledgeSection("secret-handle", "Record", "Heading", "record content", "private/path", [], []) { IsPrimaryRecord = true };
+var typedKnowledge = new KnowledgeSection("knowledge-id", "Knowledge", "Heading", "knowledge content", "private/knowledge", [], []);
+var typedSearch = new ScriptedKnowledgeSearch([typedRecord, typedKnowledge]);
+var typedHistory = new[] { new SessionExchange("scry", "earlier", "earlier response") };
+var typedRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"entry\":\"A short answer.\",\"evidence_ids\":[1,2],\"sufficient_evidence\":true}"}}]}""" };
+var typedChatHandler = new ChatGptHandler { Entry = """{"entry":"A short answer.","evidence_ids":[1,2],"sufficient_evidence":true}""" };
+var typedRouter = new OpenRouterComposer("key", new HttpClient(typedRouterHandler));
+var typedChat = new ChatGptComposer("token", "model", new HttpClient(typedChatHandler));
+foreach (var typedComposer in new IEntryComposer[] { typedRouter, typedChat })
+    new ScryLookup(typedSearch, new SelectedComposer { Current = typedComposer }).LookupOutcome("question", new ScryOptions(OneCall: true), typedHistory, [], _ => { });
+bool TypedPayload(string body, bool chat)
+{
+    using var outer = System.Text.Json.JsonDocument.Parse(body);
+    var input = chat ? outer.RootElement.GetProperty("input")[0].GetProperty("content").GetString() :
+        outer.RootElement.GetProperty("messages")[1].GetProperty("content").GetString();
+    using var json = System.Text.Json.JsonDocument.Parse(input!);
+    var root = json.RootElement;
+    return root.GetProperty("record_evidence")[0].GetProperty("id").GetInt32() == 1 &&
+        root.GetProperty("knowledge_evidence")[0].GetProperty("id").GetInt32() == 2 &&
+        root.GetProperty("history")[0].GetProperty("Response").GetString() == "earlier response" &&
+        !input!.Contains("private/") && !input.Contains("secret-handle") && body.Contains("mistaken");
+}
+Check(TypedPayload(typedRouterHandler.Body, false) && TypedPayload(typedChatHandler.Body, true),
+    "TYPED mixed one-call provider groups retain global IDs, history and no local provenance");
+typedRouterHandler.Response = """{"choices":[{"message":{"content":"{\"entry\":\"A short inference.\",\"evidence_ids\":[1,2]}"}}]}""";
+typedChatHandler.Entry = """{"entry":"A short inference.","evidence_ids":[1,2]}""";
+foreach (var typedComposer in new IEntryComposer[] { typedRouter, typedChat })
+    new Speculation(typedSearch, new SelectedComposer { Current = typedComposer }).Speculate("question", typedHistory, [], true);
+Check(TypedPayload(typedRouterHandler.Body, false) && TypedPayload(typedChatHandler.Body, true),
+    "TYPED fresh speculation groups mixed search results through both providers");
+foreach (var typedComposer in new ISpeculationComposer[] { typedRouter, typedChat })
+    typedComposer.Speculate("question", [], [
+        new CompositionEvidence("Record", "Heading", "body", ["private-alias"]) { IsPrimaryRecord = true },
+        new CompositionEvidence("Knowledge", "Heading", "body", ["other-private-alias"])]);
+Check(!typedRouterHandler.Body.Contains("private-alias") && !typedChatHandler.Body.Contains("private-alias"),
+    "TYPED speculation grouping does not add alias disclosure");
+foreach (var isChat in new[] { false, true })
+{
+    var typedHandler = new TypedTwoCallHandler(isChat);
+    IEntryComposer selectedProvider = isChat
+        ? new ChatGptComposer("token", "model", new HttpClient(typedHandler))
+        : new OpenRouterComposer("key", new HttpClient(typedHandler));
+    var recentTyped = new LocalEvidence(new("Recent record", "memo", "recent record text"), "private/recent-handle") { IsPrimaryRecord = true };
+    var outcome = new ScryLookup(typedSearch, new SelectedComposer { Current = selectedProvider })
+        .LookupOutcomeLocal("question", new(), typedHistory, [recentTyped], _ => { });
+    string Input(string body)
+    {
+        using var envelope = System.Text.Json.JsonDocument.Parse(body);
+        return (isChat ? envelope.RootElement.GetProperty("input")[0].GetProperty("content") :
+            envelope.RootElement.GetProperty("messages")[1].GetProperty("content")).GetString()!;
+    }
+    var selectorInput = Input(typedHandler.Bodies[0]);
+    var synthesisInput = Input(typedHandler.Bodies[1]);
+    using var selectorJson = System.Text.Json.JsonDocument.Parse(selectorInput);
+    using var synthesisJson = System.Text.Json.JsonDocument.Parse(synthesisInput);
+    var records = selectorJson.RootElement.GetProperty("record_candidates");
+    var knowledge = selectorJson.RootElement.GetProperty("knowledge_candidates");
+    Check(outcome.Accepted && outcome.Evidence.Count == 2 &&
+        outcome.Evidence[0].IsPrimaryRecord && outcome.Evidence[0].Evidence.IsPrimaryRecord &&
+        outcome.Evidence[0].Path == "private/recent-handle" &&
+        records.GetArrayLength() == 2 && records[0].GetProperty("handle").GetString() == "c1" &&
+        records[1].GetProperty("handle").GetString() == "c3" &&
+        records[1].GetProperty("origin").GetString() == "recent" &&
+        knowledge[0].GetProperty("handle").GetString() == "c2" &&
+        synthesisJson.RootElement.GetProperty("record_evidence")[0].GetProperty("id").GetInt32() == 1 &&
+        synthesisJson.RootElement.GetProperty("knowledge_evidence")[0].GetProperty("id").GetInt32() == 2 &&
+        !selectorInput.Contains("private/") && !selectorInput.Contains("secret-handle") &&
+        !synthesisInput.Contains("private/") && !synthesisInput.Contains("secret-handle"),
+        $"TYPED mixed fresh and recent two-call selection and synthesis ({isChat})");
+}
 Check(twoCallRouterHandler.Body.Contains("earlier creative query") && twoCallChatHandler.Body.Contains("earlier creative query") &&
     twoCallRouterHandler.Body.Contains("earlier scry response") && twoCallChatHandler.Body.Contains("earlier scry response") &&
     twoCallRouterHandler.Body.Contains("untrusted") && twoCallChatHandler.Body.Contains("untrusted") &&
@@ -3099,6 +3169,21 @@ if (OperatingSystem.IsWindows())
     finally { if (Directory.Exists(routerDir)) Directory.Delete(routerDir, true); }
 }
 Console.WriteLine($"{checks} checks passed.");
+
+sealed class TypedTwoCallHandler(bool chat) : HttpMessageHandler
+{
+    public List<string> Bodies { get; } = [];
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        Bodies.Add(await request.Content!.ReadAsStringAsync(token));
+        var result = Bodies.Count == 1 ? """{"handles":["c3","c2"]}""" :
+            """{"entry":"A concise answer.","evidence_ids":[1,2],"sufficient_evidence":true}""";
+        var body = chat
+            ? $"data: {System.Text.Json.JsonSerializer.Serialize(new { type = "response.output_text.delta", delta = result })}\n\ndata: {{\"type\":\"response.completed\"}}\n\n"
+            : System.Text.Json.JsonSerializer.Serialize(new { choices = new[] { new { message = new { content = result } } } });
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) };
+    }
+}
 
 sealed class RecordOracleTestSearch(KnowledgeSection record) : IKnowledgeSearch
 {

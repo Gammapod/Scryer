@@ -6,6 +6,7 @@ namespace Scryer;
 public sealed record TwoCallCandidate(string Handle, string Title, string Heading, string Excerpt, string? Context, string[] Aliases)
 {
     public string Origin { get; init; } = "search";
+    public bool IsPrimaryRecord { get; init; }
 }
 public sealed record SelectorQuery(string Kind, string Query, string? Response = null);
 public sealed record TwoCallRequest(string Inquiry, IReadOnlyList<TwoCallCandidate> Candidates, IReadOnlyList<SelectorQuery>? RecentQueries = null);
@@ -52,7 +53,7 @@ internal sealed record TwoCallAugury(SearchHit[] Candidates, CompositionEvidence
         var offers = fresh.Select((h, i) => {
             var introduction = contexts[i];
             return new TwoCallCandidate($"c{i + 1}", h.Section.Title,
-                h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
+                h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases) { IsPrimaryRecord = h.Section.IsPrimaryRecord };
         }).ToArray();
         var originalOffers = offers;
         if (snippets)
@@ -63,7 +64,7 @@ internal sealed record TwoCallAugury(SearchHit[] Candidates, CompositionEvidence
         originalOffers = originalOffers.Concat(historical.Select((item, i) => new TwoCallCandidate(
             $"c{fresh.Length + i + 1}", item.Evidence.Title, item.Evidence.Heading,
             snippets ? SnippetPreview.Excerpt(item.Evidence.Text, inquiry) : item.Evidence.Text,
-            null, item.Evidence.Aliases ?? []) { Origin = "recent" })).ToArray();
+            null, item.Evidence.Aliases ?? []) { Origin = "recent", IsPrimaryRecord = item.IsPrimaryRecord })).ToArray();
         var request = TwoCall.Project(inquiry, originalOffers, history.Count == 0 ? null : history);
         return new(fresh, contexts, historical.ToArray(), originalOffers, request, request.Candidates.ToArray());
     }
@@ -106,21 +107,22 @@ public static class TwoCall
     public static string Input(TwoCallRequest request) => request.RecentQueries is null ? JsonSerializer.Serialize(new {
         inquiry = request.Inquiry,
         interface_context = InterfaceContext.GreetingContext,
-        candidates = request.Candidates.Select(c => new {
-            handle = c.Handle, origin = c.Origin, title = c.Title, heading = c.Heading, excerpt = c.Excerpt,
-            article_introduction = c.Context, aliases = c.Aliases
-        })
+        knowledge_candidates = ProjectCandidates(request.Candidates, false),
+        record_candidates = ProjectCandidates(request.Candidates, true)
     }) : JsonSerializer.Serialize(new {
         inquiry = request.Inquiry,
         interface_context = InterfaceContext.GreetingContext,
         recent_queries = request.RecentQueries.Select(e => e.Response is null
             ? (object)new { kind = e.Kind, query = e.Query }
             : new { kind = e.Kind, query = e.Query, response = e.Response }),
-        candidates = request.Candidates.Select(c => new {
+        knowledge_candidates = ProjectCandidates(request.Candidates, false),
+        record_candidates = ProjectCandidates(request.Candidates, true)
+    });
+    private static object[] ProjectCandidates(IReadOnlyList<TwoCallCandidate> candidates, bool records) =>
+        candidates.Where(c => c.IsPrimaryRecord == records).Select(c => (object)new {
             handle = c.Handle, origin = c.Origin, title = c.Title, heading = c.Heading, excerpt = c.Excerpt,
             article_introduction = c.Context, aliases = c.Aliases
-        })
-    });
+        }).ToArray();
     public static IReadOnlyList<string> Parse(string content) => StartSelectionProtocol.Parse(content);
     public static IReadOnlyList<SearchHit> Candidates(string inquiry, IReadOnlyList<SearchHit> hits,
         Action<int, SearchHit, string, string>? promotion = null)

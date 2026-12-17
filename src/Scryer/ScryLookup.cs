@@ -94,7 +94,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
 
     public ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, Action<string> trace, Action<string>? researchTrace = null)
-        => LookupOutcomeLocal(inquiry, options, history, pastEvidence.Select(e => new LocalEvidence(e, null)).ToArray(), trace, researchTrace);
+        => LookupOutcomeLocal(inquiry, options, history, pastEvidence.Select(e => new LocalEvidence(e, null) { IsPrimaryRecord = e.IsPrimaryRecord }).ToArray(), trace, researchTrace);
 
     public ValidatedScryOutcome LookupOutcomeLocal(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<LocalEvidence> pastEvidence, Action<string> trace, Action<string>? researchTrace = null)
@@ -146,8 +146,8 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         var budget = EdgeWalk.MaxContext - inquiry.Length - recent.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length);
         CompositionEvidence[] Combine(IReadOnlyList<CompositionEvidence> current, out CompositionEvidence[] originals)
         {
-            var seen = current.Select(e => (e.Title, e.Heading, e.Text)).ToHashSet();
-            var prior = pastEvidence.Select(e => e.Evidence).Where(e => seen.Add((e.Title, e.Heading, e.Text))).ToArray();
+            var seen = current.Select(e => (e.Title, e.Heading, e.Text, e.IsPrimaryRecord)).ToHashSet();
+            var prior = pastEvidence.Select(e => e.Evidence with { IsPrimaryRecord = e.IsPrimaryRecord }).Where(e => seen.Add((e.Title, e.Heading, e.Text, e.IsPrimaryRecord))).ToArray();
             originals = current.Concat(prior).ToArray();
             return ScryContext.Evidence(originals, budget);
         }
@@ -170,7 +170,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             trace($"state=assess candidates={hits.Length}");
             if (hits.Length == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "no_match" }); return new("No matching material was found in the experimental corpus.", false, null, true, []); }
             var originalEvidence = hits.Select(h => new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text,
-                options.Alias ? h.Section.Aliases : null)).ToArray();
+                options.Alias ? h.Section.Aliases : null) { IsPrimaryRecord = h.Section.IsPrimaryRecord }).ToArray();
             var combined = Combine(originalEvidence, out var combinedOriginals);
             var evidence = combined.Take(originalEvidence.Length).ToArray();
             if (historyTruncated || ScryContext.Changed(combinedOriginals, combined)) trace("context=truncated stage=synthesis");
@@ -216,10 +216,10 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         var localEvidence = new List<LocalEvidence>();
         foreach (var index in selectedIndexes)
         {
-            if (index >= candidates.Length) { localEvidence.Add(historical[index - candidates.Length]); continue; }
+            if (index >= candidates.Length) { var item = historical[index - candidates.Length]; localEvidence.Add(item with { Evidence = item.Evidence with { IsPrimaryRecord = item.IsPrimaryRecord } }); continue; }
             var hit = candidates[index];
             localEvidence.Add(new LocalEvidence(new CompositionEvidence(hit.Section.Title, hit.Section.Heading, hit.Section.Text,
-                hit.Section.Aliases), hit.Section.Path) { IsPrimaryRecord = hit.Section.IsPrimaryRecord });
+                hit.Section.Aliases) { IsPrimaryRecord = hit.Section.IsPrimaryRecord }, hit.Section.Path) { IsPrimaryRecord = hit.Section.IsPrimaryRecord });
         }
         foreach (var index in selectedIndexes.Where(index => index < candidates.Length))
         {
@@ -227,7 +227,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             var introduction = contexts[index];
             if (introduction is null || localEvidence.Any(e => e.Path == hit.Section.Path &&
                 e.Evidence.Text.Trim() == introduction.Text.Trim())) continue;
-            localEvidence.Add(new(introduction, hit.Section.Path) { IsPrimaryRecord = hit.Section.IsPrimaryRecord });
+            localEvidence.Add(new(introduction with { IsPrimaryRecord = hit.Section.IsPrimaryRecord }, hit.Section.Path) { IsPrimaryRecord = hit.Section.IsPrimaryRecord });
         }
         var originalSelectedEvidence = localEvidence.Select(e => e.Evidence).ToArray();
         var selectedEvidence = ScryContext.Evidence(originalSelectedEvidence, budget);
@@ -344,7 +344,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable scry composition.");
         try
         {
-            var input = JsonSerializer.Serialize(new { inquiry, interface_context = InterfaceContext.GreetingContext, history, evidence = evidence.Select(SingleScryProtocol.Project) });
+            var input = JsonSerializer.Serialize(new { inquiry, interface_context = InterfaceContext.GreetingContext, history, knowledge_evidence = SingleScryProtocol.Group(evidence, false), record_evidence = SingleScryProtocol.Group(evidence, true) });
             var body = new { model, provider = model == "openrouter/free"
                     ? (object)new { require_parameters = true } : new { require_parameters = true, allow_fallbacks = false },
                 messages = new[] { new { role = "system", content = SingleScryProtocol.Instructions(evidence) }, new { role = "user", content = input } },
@@ -483,7 +483,9 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         // Treat both inquiry and source text as data. This is not a semantic
         // grounding or prompt-injection guarantee.
         var projected = evidence.Select((item, index) => new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text });
-        var input = JsonSerializer.Serialize(task == "oracle"
+        var input = JsonSerializer.Serialize(task == "speculate"
+            ? (object)new { inquiry, history, start_label = startLabel, knowledge_evidence = SingleScryProtocol.Group(evidence, false, false), record_evidence = SingleScryProtocol.Group(evidence, true, false) }
+            : task == "oracle"
             ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history, start_label = startLabel, evidence = projected }
             : new { inquiry, history, start_label = startLabel, evidence = projected });
         var body = new
