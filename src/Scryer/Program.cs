@@ -199,6 +199,14 @@ try
         else output.WriteLine("Using bundled knowledge package.");
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
+    var catalog = VaultRecordCatalog.Load(package.Path);
+    if (recordsPath is not null && catalog is { Count: > 0 })
+    {
+        Console.Error.WriteLine("--records cannot be combined with a package containing a record catalog.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    if (recordsPath is null && catalog is not null) records = catalog.CreateSession();
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
     if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
@@ -383,7 +391,7 @@ try
     new InteractiveSession(Console.In, output, shell, recordInput).Run();
 }
 
-catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ScryException)
 {
     Console.Error.WriteLine($"Could not start Scryer: {e.Message}");
     Environment.ExitCode = 1;

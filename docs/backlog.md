@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `3acce62` — apocrypha focuses on the last scry and retrieves neighbors.
+**Latest commit:** `64aabeb` — deprecating some older experimental options.
 
 ## Now
 
@@ -21,16 +21,22 @@ then-current command behavior, independent session windows, record storage,
 provider projections and options. The first exploratory slice changes the recent
 context to the last ten nonempty player-entered commands and has been accepted.
 The augury slice offering new and recent scry evidence has been accepted.
-The recent-read, provider-grouping and apocrypha slices have been accepted.
-The next exploratory slice retires the public `--one-call` and creative
-`--new-search` options; it awaits user review. Design a
-unified vault source catalog and graph with mixed knowledge/record endpoints and
-sidecars, then a graph-only oracle whose record metadata projection depends on
-session access. The proposed limits and omission rules require synthetic review.
-These are agreed product direction, not implemented behavior. Record authoring,
-encryption and identity formats remain to be designed; vault changes require
-user authorization and author coordination. Offline checks do not establish
-model quality or confidentiality.
+The recent-read, provider-grouping, apocrypha and public option-retirement
+slices have been accepted. The user wants knowledge and records authored side
+by side in the vault, with one semantic graph and sidecars connecting both;
+the separate JSON record-store experiment is to be superseded, not retained as
+the intended authoring workflow. Encryption authoring is deferred. An isolated
+synthetic Markdown catalog and mixed-edge experiment has been accepted; it does
+not modify interactive behavior or canon. The current exploratory slice classifies
+records before indexing, warns and skips malformed or ambiguous frontmatter, and
+adds eligible plaintext Markdown records to a separate compiled-package catalog
+used by `scour` and `read`. It awaits user review. It does not yet implement
+Markdown encryption, construct mixed graphs, or reclassify existing/bundled
+packages. Follow with retirement of the JSON store and a graph-only
+oracle whose record metadata projection depends on session access. Identity,
+validation, disclosure and encryption still need design and review; vault
+changes require user authorization and author coordination. Offline checks do
+not establish model quality or confidentiality.
 
 **Security follow-up:** `Microsoft.Bcl.Cryptography` is directly pinned to
 10.0.16 for CVE-2026-128145; the application package audit reports no vulnerable

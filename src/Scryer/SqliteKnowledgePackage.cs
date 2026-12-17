@@ -151,6 +151,12 @@ public static class SqliteKnowledgePackage
             using var schema = db.CreateCommand();
             schema.CommandText = """
                 PRAGMA user_version = 5;
+                CREATE TABLE scryer_record_catalog (version INTEGER NOT NULL);
+                INSERT INTO scryer_record_catalog VALUES (1);
+                CREATE TABLE scryer_records (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL,
+                    sender TEXT NOT NULL, body TEXT NOT NULL
+                );
                 CREATE TABLE documents (
                     source_path TEXT PRIMARY KEY, record_id TEXT NOT NULL, markdown TEXT NOT NULL,
                     salience TEXT, invalid_salience INTEGER NOT NULL
@@ -182,6 +188,18 @@ public static class SqliteKnowledgePackage
                 CREATE VIRTUAL TABLE section_search USING fts5(title, heading, aliases, body, frontmatter, tokenize='porter unicode61');
                 """;
             schema.ExecuteNonQuery();
+            foreach (var record in corpus.Records ?? [])
+            {
+                if (!VaultRecordCatalog.TryInput(record, out var input)) continue;
+                using var insertRecord = db.CreateCommand();
+                insertRecord.CommandText = "INSERT INTO scryer_records VALUES ($id, $name, $type, $sender, $body)";
+                insertRecord.Parameters.AddWithValue("$id", input!.Id);
+                insertRecord.Parameters.AddWithValue("$name", input.Name);
+                insertRecord.Parameters.AddWithValue("$type", input.Type);
+                insertRecord.Parameters.AddWithValue("$sender", input.Sender);
+                insertRecord.Parameters.AddWithValue("$body", input.Payload);
+                insertRecord.ExecuteNonQuery();
+            }
             foreach (var document in corpus.Documents)
             {
                 using var insertDocument = db.CreateCommand();

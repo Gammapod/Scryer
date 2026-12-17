@@ -37,8 +37,9 @@ Self-contained C# source, with no provider calls or external packages. Include
 The application accepts `--records <json>` for opt-in loading. Explicit
 `scour <query>` returns metadata; `read <id> [--decrypt <key>]` writes the exact
 payload without framing or added newline, or `[unavailable]` on failure. Shell
-reads reject controls other than LF, format characters, Unicode line/paragraph
-separators, and malformed UTF-16 before opening. The input log redacts complete
+reads reject controls other than LF and paired CRLF, bare carriage returns,
+format characters, Unicode line/paragraph separators, and malformed UTF-16
+before opening. The input log redacts complete
 `read` commands, but terminals or external input capture can still echo keys;
 keys cannot contain whitespace in this command syntax. Successful opened
 records become candidates in subsequent scry searches. Recent successful reads

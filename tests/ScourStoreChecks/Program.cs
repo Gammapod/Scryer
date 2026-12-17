@@ -156,6 +156,140 @@ try
         Check(process.ExitCode == 0 && stdout.Result.Contains("hidden text\n") && !stderr.Result.Contains("secret-key")
             && !File.ReadAllText(Path.Combine(tempDir, "scryer-session.log")).Contains("secret-key"),
             "startup loads records and redacts read input from log");
+
+        File.WriteAllText(Path.Combine(vault, "record.md"),
+            "---\nscryer_kind: record\nid: rec.one\nname: Synthetic letter\ntype: letter\nsender: North\n---\nExact payload\n");
+        File.WriteAllText(Path.Combine(vault, "record-crlf.md"),
+            "---\r\nscryer_kind: record\r\nid: rec.crlf\r\nname: CRLF note\r\ntype: note\r\nsender: North\r\n---\r\n\r\nline\r\n");
+        File.WriteAllText(Path.Combine(vault, "invalid.md"),
+            "---\nscryer_kind: record\nid: rec.invalid\nname: Invalid\ntype: letter\n---\nsecret invalid\n");
+        File.WriteAllText(Path.Combine(vault, "protected.md"),
+            "---\nscryer_kind: record\nid: rec.protected\nname: Protected\ntype: letter\nsender: North\npassword: test\n---\nsecret protected\n");
+        var compiled = VaultCompiler.Compile(vault);
+        Check(compiled.Warnings.Count(w => w.Contains("record metadata invalid")) == 2,
+            "vault invalid and protected records warn");
+        var packagePath = Path.Combine(tempDir, "catalog.sqlite");
+        SqliteKnowledgePackage.Create(packagePath, compiled);
+        var catalog = VaultRecordCatalog.Load(packagePath)!;
+        var first = catalog.CreateSession();
+        Check(catalog.Count == 2 && first.Open("rec.one") is null && first.OpenedRecords().Count == 0,
+            "catalog requires offer and starts unopened");
+        var catalogSearch = new RecordKnowledgeSearch(new SqliteKnowledgeSearch(packagePath),
+            () => first.OpenedRecords().Select(r => new PrimaryRecordSource(r.Descriptor.Id,
+                r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray());
+        Check(catalogSearch.Search("payload").All(hit => !hit.Section.IsPrimaryRecord),
+            "catalog unopened record excluded from dowsing candidates");
+        var offer = first.Search("type:letter").Records.Single();
+        Check(offer.Id == "rec.one" && offer.Name == "Synthetic letter" && offer.Type == "letter" &&
+            offer.Sender == "North" && first.Open("rec.one") == "Exact payload\n",
+            "catalog exact authored metadata and body");
+        Check(catalogSearch.Search("payload").Any(hit => hit.Section.IsPrimaryRecord && hit.Section.Text == "Exact payload\n"),
+            "catalog opened record enters dowsing as primary source");
+        first.Search("type:note");
+        Check(first.Open("rec.crlf") == "\r\nline\r\n", "catalog preserves CRLF and leading blank lines");
+        var crlfOutput = new StringWriter();
+        var crlfShell = new Shell(crlfOutput, null, new StubLookup(), records: catalog.CreateSession());
+        crlfShell.Execute("scour type:note");
+        crlfOutput.GetStringBuilder().Clear();
+        crlfShell.Execute("read rec.crlf");
+        Check(crlfOutput.ToString() == "\r\nline\r\n", "shell displays catalog CRLF without added characters");
+        var bareCrSession = RecordStore.FromPlaintext([new("bare-cr", "note", "note", "North", "a\rb")]).CreateSession();
+        var bareCrShell = new Shell(new StringWriter(), null, new StubLookup(), records: bareCrSession);
+        bareCrShell.Execute("scour type:note");
+        bareCrShell.Execute("read bare-cr");
+        Check(!bareCrSession.IsOpen("bare-cr"), "shell rejects bare carriage return before open");
+        Check(catalog.CreateSession().Open("rec.one") is null && catalog.CreateSession().OpenedRecords().Count == 0,
+            "catalog new session isolated");
+        Check(compiled.Documents.All(d => !d.Markdown.Contains("Exact payload")) &&
+            compiled.Sections.All(s => !s.Text.Contains("Exact payload") && s.RecordId != "rec.one") &&
+            (compiled.Relationships ?? []).All(e => e.SubjectId != "rec.one" && e.ObjectId != "rec.one"),
+            "catalog record excluded from knowledge and graph");
+        var host = new ProcessStartInfo("dotnet") { WorkingDirectory = tempDir, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        host.ArgumentList.Add(typeof(Shell).Assembly.Location);
+        host.ArgumentList.Add("--knowledge");
+        host.ArgumentList.Add(packagePath);
+        using var hostProcess = Process.Start(host)!;
+        hostProcess.StandardInput.Write("read rec.one\nscour type:letter\nread rec.one\nexit\n");
+        hostProcess.StandardInput.Close();
+        var hostOut = hostProcess.StandardOutput.ReadToEndAsync();
+        var hostErr = hostProcess.StandardError.ReadToEndAsync();
+        hostProcess.WaitForExit();
+        Check(hostProcess.ExitCode == 0 && hostOut.Result.Contains("unavailable") &&
+            hostOut.Result.Contains("Synthetic letter") && hostOut.Result.Contains("Exact payload\n") &&
+            !hostOut.Result.Contains("secret invalid") && !hostOut.Result.Contains("secret protected"),
+            "host loads packaged catalog and reads only offered record");
+        var vaultHost = new ProcessStartInfo("dotnet") { WorkingDirectory = tempDir, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        vaultHost.ArgumentList.Add(typeof(Shell).Assembly.Location);
+        vaultHost.ArgumentList.Add("--vault");
+        vaultHost.ArgumentList.Add(vault);
+        using var vaultProcess = Process.Start(vaultHost)!;
+        vaultProcess.StandardInput.Write("scour type:letter\nread rec.one\nexit\n");
+        vaultProcess.StandardInput.Close();
+        var vaultOut = vaultProcess.StandardOutput.ReadToEndAsync();
+        var vaultErr = vaultProcess.StandardError.ReadToEndAsync();
+        vaultProcess.WaitForExit();
+        Check(vaultProcess.ExitCode == 0 && vaultOut.Result.Contains("Exact payload\n") && vaultErr.Result.Length == 0,
+            "host compiles vault records by default");
+        var conflict = new ProcessStartInfo("dotnet") { WorkingDirectory = tempDir, RedirectStandardInput = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        conflict.ArgumentList.Add(typeof(Shell).Assembly.Location);
+        foreach (var arg in new[] { "--knowledge", packagePath, "--records", path }) conflict.ArgumentList.Add(arg);
+        using var conflictProcess = Process.Start(conflict)!;
+        conflictProcess.StandardInput.Close();
+        var conflictOut = conflictProcess.StandardOutput.ReadToEndAsync();
+        var conflictErr = conflictProcess.StandardError.ReadToEndAsync();
+        conflictProcess.WaitForExit();
+        Check(conflictProcess.ExitCode != 0 && conflictErr.Result.Contains("cannot be combined"),
+            "legacy store conflicts with populated catalog");
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={packagePath};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "INSERT INTO scryer_records VALUES ('REC.ONE','Duplicate','letter','North','body');";
+            cmd.ExecuteNonQuery();
+        }
+        try { VaultRecordCatalog.Load(packagePath); throw new Exception("accepted ambiguous catalog IDs"); }
+        catch (ScryException) { }
+        Check(true, "catalog case-insensitive duplicate IDs fail closed");
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={packagePath};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DELETE FROM scryer_records WHERE id = 'REC.ONE';";
+            cmd.ExecuteNonQuery();
+        }
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={packagePath};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DROP TABLE scryer_records;";
+            cmd.ExecuteNonQuery();
+        }
+        try { VaultRecordCatalog.Load(packagePath); throw new Exception("accepted incomplete catalog"); }
+        catch (ScryException) { }
+        Check(true, "incomplete catalog fails closed");
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={packagePath};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "DROP TABLE scryer_record_catalog;";
+            cmd.ExecuteNonQuery();
+        }
+        Check(VaultRecordCatalog.Load(packagePath) is null, "legacy v5 does not infer records from knowledge");
+        foreach (var version in new[] { 1, 2, 3, 4 })
+        {
+            var legacyPath = Path.Combine(tempDir, $"legacy-{version}.sqlite");
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={legacyPath};Pooling=False"))
+            {
+                db.Open();
+                using var cmd = db.CreateCommand();
+                cmd.CommandText = $"PRAGMA user_version = {version}";
+                cmd.ExecuteNonQuery();
+            }
+            Check(VaultRecordCatalog.Load(legacyPath) is null, $"legacy v{version} catalog lookup returns none");
+        }
     }
     finally { Directory.Delete(tempDir, true); }
     Console.WriteLine("All synthetic offline checks passed.");

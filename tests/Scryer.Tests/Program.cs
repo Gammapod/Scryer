@@ -10,6 +10,130 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS: {name}");
 }
 
+var classificationRoot = Path.Combine(Path.GetTempPath(), "scry-classification-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(classificationRoot);
+var classificationPackage = classificationRoot + ".sqlite";
+try
+{
+    void WriteClassification(string name, string text) => File.WriteAllText(Path.Combine(classificationRoot, name), text);
+    const string recordBody = "\r\n# Hidden heading\r\nprivatebodytoken\r\n";
+    WriteClassification("private-record.md", "---\r\nid: private-id\r\nscryer_kind: record\r\nname: Synthetic note\r\ntype: memo\r\nsender: Synthetic sender\r\naliases: [secret-alias]\r\nnotes: privatepasswordtoken\r\n---\r\n" + recordBody);
+    WriteClassification("a.md", "---\nid: a\ntype: record\naliases: [secret-alias]\n---\n# A\npublictoken [[private-record#Hidden heading]] [[secret-alias]] [[b]]\n");
+    WriteClassification("b.md", "---\nid: b\nscryer_kind: knowledge\n---\n# B\npublic text\n");
+    WriteClassification("edges.relationships.yaml", """
+        version: 1
+        relationships:
+          - {subject: a, predicate: relates_to, object: private-id, sources: []}
+          - {subject: private-id, predicate: relates_to, object: b, sources: []}
+          - {subject: private-id, predicate: relates_to, object: private-id, sources: []}
+          - {subject: a, predicate: relates_to, object: b, sources: [{article: private-id, heading: Hidden heading}]}
+          - {subject: b, predicate: relates_to, object: a, sources: [{article: b, heading: B}]}
+        """);
+    var classified = VaultCompiler.Compile(classificationRoot);
+    Check(classified.Records is { Count: 1 } && classified.Records[0].Body == recordBody &&
+        classified.Records[0].Frontmatter.Contains("privatepasswordtoken") &&
+        classified.Documents.Count == 2 && classified.Sections.All(s => s.Path != "private-record.md"),
+        "CLASSIFICATION exact record body and metadata separated; type ignored");
+    Check(classified.Links is { Count: 1 } && classified.Links[0].TargetPath == "b.md" &&
+        classified.Relationships is { Count: 1 } && classified.Relationships[0].Sources.Single().ArticleId == "b",
+        "CLASSIFICATION wiki fallback and all mixed sidecar directions and source-only excluded");
+    var fallbackWarnings = new List<string>();
+    var fallbackLinks = LinkResolver.Resolve(
+        [new VaultDocument("private-id.md", "other", "")],
+        [new KnowledgeSection("other", "Other", "", "[[private-id]]", "private-id.md", [], [])],
+        fallbackWarnings, [new VaultRecord("different.md", "private-id", "", "")]);
+    Check(fallbackLinks.Count == 0, "CLASSIFICATION record ID blocks ambiguous knowledge wiki fallback");
+    SqliteKnowledgePackage.Create(classificationPackage, classified);
+    Check(VaultRecordCatalog.Load(classificationPackage)?.Count == 1,
+        "CLASSIFICATION valid record persists only in separate catalog");
+    using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={classificationPackage};Pooling=False"))
+    {
+        db.Open();
+        foreach (var table in new[] { "documents", "sections", "section_search", "topic_links", "semantic_relationships", "semantic_relationship_sources" })
+        {
+            using var command = db.CreateCommand();
+            command.CommandText = $"SELECT * FROM {table}";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                for (var i = 0; i < reader.FieldCount; i++)
+                {
+                    var value = reader.GetValue(i).ToString() ?? "";
+                    if (value.Contains("privatebodytoken") || value.Contains("privatepasswordtoken") || value == "private-id" || value == "private-record.md")
+                        throw new Exception("Record data in package table " + table);
+                }
+        }
+    }
+    Check(SqliteKnowledgePackage.Search(classificationPackage, "privatebodytoken").Count == 0 &&
+        !System.Text.Json.JsonSerializer.Serialize(SqliteKnowledgePackage.ReadGraph(classificationPackage)).Contains("private-record.md") &&
+        !System.Text.Json.JsonSerializer.Serialize(OfflineOraclePacket.FromPackage(classificationPackage, "q", ["a.md"])).Contains("private-id"),
+        "CLASSIFICATION package search graph and oracle exclude record inventory");
+    var articleUnavailable = false;
+    try { SqliteKnowledgePackage.ReadArticleBody(classificationPackage, "private-record.md"); }
+    catch (ScryException) { articleUnavailable = true; }
+    Check(articleUnavailable, "CLASSIFICATION record unavailable to knowledge full-article reads");
+    foreach (var bad in new[] {
+        "---\nscryer_kind: record\nscryer_kind: knowledge\n---\n",
+        "---\nscryer_kind: [record]\n---\n", "---\nscryer_kind: other\n---\n",
+        "---\nscryer_kind: [record\n---\n", "---\nscryer_kind: record\n",
+        "---\n- record\n---\n", "---\nscryer_kind: !!int record\n---\n",
+        "---\nbase: &base {scryer_kind: record}\n<<: *base\n---\n",
+        "---\nloop: &loop [*loop]\n---\n" })
+    {
+        WriteClassification("bad.md", bad + "\nquarantinesecrettoken");
+        var safe = VaultCompiler.Compile(classificationRoot);
+        Check(safe.Documents.Count == 2 && safe.Records?.Count == 1 &&
+            safe.Sections.All(s => s.Path != "bad.md") &&
+            safe.Warnings.Any(w => w.Contains("bad.md") && w.Contains("skipped")) &&
+            !string.Join("\n", safe.Warnings).Contains("quarantinesecrettoken") &&
+            !System.Text.Json.JsonSerializer.Serialize(safe.Relationships).Contains("quarantinesecrettoken"),
+            "CLASSIFICATION unsafe document quarantined without content diagnostics");
+        File.Delete(Path.Combine(classificationRoot, "bad.md"));
+    }
+    WriteClassification("bad.md", "---\nscryer_kind: [broken\n---\nquarantinesecrettoken");
+    WriteClassification("alias-target.md", "---\nid: alias-target\naliases: [bad]\n---\n# Alias\n");
+    WriteClassification("plain.md", "# Plain\n[[bad]]\n");
+    WriteClassification("scalar-alias.md", "---\nid: scalar-alias\nvalue: &x knowledge\nscryer_kind: *x\nother: *x\n---\n# Safe\n");
+    WriteClassification("quarantine.relationships.yaml", """
+        version: 1
+        relationships:
+          - {subject: a, predicate: relates_to, object: b, sources: [{article: quarantine-id, heading: quarantine-heading}]}
+        """);
+    var mixed = VaultCompiler.Compile(classificationRoot);
+    Check(mixed.Documents.Any(d => d.Path == "plain.md") && mixed.Documents.Any(d => d.Path == "scalar-alias.md") &&
+        mixed.Links!.All(l => l.AuthoredLink != "[[bad]]") && mixed.Sections.All(s => s.Path != "bad.md"),
+        "CLASSIFICATION scalar aliases and plain knowledge accepted; quarantined basename blocks fallback");
+    File.Delete(classificationPackage);
+    SqliteKnowledgePackage.Create(classificationPackage, mixed);
+    Check(SqliteKnowledgePackage.Search(classificationPackage, "quarantinesecrettoken").Count == 0 &&
+        !System.Text.Json.JsonSerializer.Serialize(SqliteKnowledgePackage.ReadGraph(classificationPackage)).Contains("quarantinesecrettoken") &&
+        !System.Text.Json.JsonSerializer.Serialize(mixed.Relationships).Contains("quarantine-id"),
+        "CLASSIFICATION quarantine absent from package search and graph");
+    File.Delete(Path.Combine(classificationRoot, "bad.md"));
+    WriteClassification("alias-record.md", "---\nid: alias-record\nkind: &k record\nscryer_kind: *k\n---\nalias record body\n");
+    var aliasRecord = VaultCompiler.Compile(classificationRoot);
+    Check(aliasRecord.Records!.Any(r => r.RecordId == "alias-record" && r.Body == "alias record body\n") &&
+        aliasRecord.Documents.All(d => d.Path != "alias-record.md") &&
+        aliasRecord.Sections.All(s => s.Path != "alias-record.md"),
+        "CLASSIFICATION scalar alias record marker remains outside knowledge");
+    File.Delete(Path.Combine(classificationRoot, "alias-record.md"));
+    foreach (var bad in new[] {
+        "---\nid: PRIVATE-ID\n---\n", "---\nscryer_kind: record\n---\n",
+        "---\nid: PRIVATE-ID\nscryer_kind: record\n---\n" })
+    {
+        WriteClassification("bad.md", bad);
+        var failed = false;
+        try { VaultCompiler.Compile(classificationRoot); }
+        catch (ScryException e) { failed = !e.Message.Contains("privatepasswordtoken"); }
+        Check(failed, "CLASSIFICATION record identity requirements and collisions still abort");
+        File.Delete(Path.Combine(classificationRoot, "bad.md"));
+    }
+}
+finally
+{
+    if (File.Exists(classificationPackage)) File.Delete(classificationPackage);
+    Directory.Delete(classificationRoot, true);
+}
+
 var recordEvidenceBoundary = new LocalEvidence(new("private record title", "private heading", "private payload"), "record-local-path")
     { IsPrimaryRecord = true };
 var recordTrailBoundary = OracleTrailPreview.Capture("user query", "validated", true, [recordEvidenceBoundary]);
@@ -2638,12 +2762,14 @@ try
     File.WriteAllText(Path.Combine(vaultDir, "duplicate.md"), "---\nid: sample.one\n---\n# Duplicate\nA star.");
     File.WriteAllText(Path.Combine(vaultDir, "ignored.txt"), "Not Markdown");
     var vault = VaultCompiler.Compile(vaultDir);
-    Check(vault.Documents.Count == 4 && vault.Documents.Single(d => d.Path == "nested/one.md").Markdown == note,
+    Check(vault.Warnings.Any(w => w.Contains("bad.md") && w.Contains("skipped")) &&
+        vault.Documents.All(d => d.Path != "bad.md") && vault.Sections.All(s => s.Path != "bad.md"),
+        "vault compiler quarantines malformed YAML before classification");
+    Check(vault.Documents.Count == 3 && vault.Documents.Single(d => d.Path == "nested/one.md").Markdown == note,
         "vault compiler includes nested Markdown and preserves complete source");
     Check(vault.Warnings.Any(w => w.Contains("duplicate id")) &&
-        vault.Warnings.Any(w => w.Contains("invalid YAML")) &&
         vault.Warnings.Any(w => w.Contains("provisional path")),
-        "vault compiler reports duplicate, malformed and missing IDs without dropping files");
+        "vault compiler reports duplicate and missing knowledge IDs without dropping files");
     Check(!vault.Sections.Any(s => s.Heading.Contains("Not a heading")) &&
         vault.Sections.Any(s => s.Heading == "(preamble)" && s.Text.Contains("Preamble word")),
         "vault compiler preserves preambles and ignores headings in fenced code");

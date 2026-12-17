@@ -20,9 +20,16 @@ Requires the .NET 10 SDK. From the repository root:
 dotnet run --project src/Scryer
 ```
 
-By default, startup compiles every `.md` file under `Contents` into a
-temporary SQLite package. Warnings do not block compilation; the temporary
-package is removed on normal exit, but may remain after forced termination.
+By default, startup classifies `.md` files under `Contents` and compiles knowledge
+into a temporary SQLite package. `scryer_kind: record` files with valid record
+metadata enter a separate plaintext record catalog in the package, not the
+knowledge index or graph, and are available through `scour` and `read`.
+Malformed or ambiguous frontmatter produces a warning and
+the affected file is skipped; the rest of the vault can compile. Record ID
+problems can still stop compilation. The temporary package is removed on normal exit,
+but may remain after forced termination.
+Startup reports a warning count and directs users to `--compile-vault` for details;
+those diagnostics can include local paths and authored link text.
 Relationship sidecars described below are also read; other non-Markdown files
 and filesystem reparse points are ignored.
 Packaged feedback builds instead use their embedded package by default; see
@@ -35,7 +42,7 @@ Options:
 | `--version` | Print the full application informational version and exit; cannot be combined with other options. |
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
-| `--records <path>` | Load a separate JSON record store for this session; no records are loaded by default. |
+| `--records <path>` | Transitional: load a separate JSON record store. Rejected when the selected package contains Markdown records; stores are not merged. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
 | `--dev-research-trace` | Emit sensitive development diagnostics to standard error; see the warning below. |
 | `--dev-selection-timing` | Emit content-free selection-stage timings to standard error. |
@@ -50,8 +57,11 @@ Logging is off by default. To record a session, launch with
 the previous log; review it before sharing.
 
 Startup fails if compilation fails rather than falling back to another corpus.
-Selected vault excerpts or full article bodies are sent to the composition
-provider. Full-vault compilation is not an access-control mechanism.
+Selected knowledge excerpts or full article bodies are sent to the composition
+provider. This exclusion applies to newly compiled packages, not existing or
+bundled packages: rebuild and review those before relying on it. Knowledge text
+and diagnostics may independently mention records. Compilation and local
+packages are not an access-control mechanism.
 
 The application version is declared in `src/Scryer/Scryer.csproj`, currently
 `0.5.0`. The interactive banner shows the assembly informational version
@@ -98,11 +108,33 @@ options, parser failures and lookup errors return control to the shell.
 
 ### Records
 
-`--records <path>` opts into a separate local version-1 JSON record store; it
-does not change the vault or compiled package. The format and local store-writing
-API are described in [the store README](../experiments/ScourStore/README.md).
-There is no interactive authoring command. Invalid or unavailable stores stop
-startup. Without a store, `scour` and `read` report unavailable.
+The draft design specifications use “record” in an older, broader sense for
+encyclopedia source material (for example A-06 and K-10). The current product
+distinguishes knowledge, which is synthesized, from diegetic records, which are
+read directly after the record protocol. The implemented prototype below follows
+that terminology; it does not make raw knowledge articles available through
+`scour` or `read`.
+
+Newly compiled vaults include a separate record catalog; `scour` and `read` use
+it automatically, including with `--vault`, `--knowledge` and bundled packages.
+Markdown records require `scryer_kind: record` and nonblank scalar `id`, `name`,
+`type` and `sender` frontmatter. The decoded text after frontmatter is the record
+body. Invalid display metadata produces a warning and the record is unavailable.
+There is no interactive authoring command.
+
+Markdown records are currently **plaintext and unlocked**. Encryption is not
+implemented for them. Records with any frontmatter key `key`, `password`,
+`encrypted`, `encryption`, `decrypt` or `locked` are warned about and omitted,
+regardless of value; other metadata is not interpreted as protection. The
+plaintext catalog is extractable from local packages and bundled executables.
+
+The older `--records <path>` JSON store remains a transitional option, not a
+requirement for Markdown records. It is rejected if the selected package
+contains a nonempty record catalog. Legacy packages without a catalog have no
+Markdown records available; they are not reclassified automatically and may
+contain previously compiled record text as knowledge. Rebuild and review them
+before relying on the new separation. The legacy format and writing API are
+described in [the store README](../experiments/ScourStore/README.md).
 
 `scour` accepts implicit or explicit `AND`, prefix words, quoted whole-word
 phrases, `-` exclusions, exact `type:` and `from:` filters (quote values with
@@ -117,8 +149,9 @@ in the store README. Results and their order are not relevance guarantees.
 encrypted record, a whitespace-free key. An incorrect key, unavailable ID or
 invalid payload returns control. The successful payload is written without a
 framing string or added newline; the next prompt may immediately follow it.
-Unsafe terminal control/format characters and malformed Unicode are rejected
-before opening. A successful open is remembered only for this session; there
+Unsafe terminal control/format characters, bare carriage returns and malformed
+Unicode are rejected before opening; LF and paired CRLF are accepted without
+normalization. A successful open is remembered only for this session; there
 is no save, reset command or persistence. The key may be visible to the
 terminal and external input capture. Session logging redacts read command input,
 but records displayed payloads and other output; review logs before sharing.
@@ -502,6 +535,23 @@ updates the active inquiry; a thrown lookup error does not.
 
 ## Offline development commands
 
+### Synthetic mixed Markdown graph
+
+`python -B experiments/UnifiedMarkdown/experiment.py` and
+`python -B -m unittest discover -s experiments/UnifiedMarkdown -p "test_*.py"`
+run a standalone synthetic catalog and mixed-source association experiment.
+It reads no vault, parses no real YAML sidecars and makes no provider calls.
+It does not change `scour`, `read`, compilation or oracle. Its narrow fixture
+format and limitations are in [the experiment README](../experiments/UnifiedMarkdown/README.md).
+The application now classifies record-marked Markdown before knowledge indexing;
+this isolated experiment is not the implementation of that behavior.
+
+`dotnet run --project experiments/UnifiedMarkdown/CatalogCheck` runs a separate
+synthetic check against the existing YAML, vault and sidecar compilers. It tests
+the production knowledge/record split and separately constructs an experimental
+mixed graph in memory. It does not change runtime behavior, build a package, or
+read a vault. Its mixed graph is not the production graph.
+
 ### Synthetic scour comparison
 
 `python experiments/ScourPrototype/scour.py locked` and the alternative `plain`
@@ -729,8 +779,10 @@ change scry or the vault. Metadata may expose authored content and this is not
 an access-control boundary.
 
 Compilation creates a new package and refuses to overwrite an existing file.
-It reports included files and metadata/link warnings. Missing IDs receive provisional
-path identities; duplicate IDs are reported but not resolved. Inspection prints
+It reports included knowledge files and metadata/link warnings. Knowledge without
+IDs receives provisional path identities; duplicate knowledge IDs are reported
+but not resolved. Records require an authored ID, and any collision involving a
+record aborts compilation. Inspection prints
 matching section metadata and scores, not a generated entry. Neither command
 requires a model connection.
 
@@ -746,9 +798,20 @@ changing the vault or calling a provider, and does not alter ranking or scry.
 The report can expose authored IDs, paths, headings, qualifiers and source
 metadata; it does not print section bodies and is not an access-control boundary.
 
-The inventory includes every Markdown file under the vault, including unreviewed
-content. It retains full Markdown and frontmatter, splits searchable fragments at
-headings, and records IDs, titles, headings, aliases, links and source paths.
+The inventory classifies Markdown files under the vault, including unreviewed
+content. Missing `scryer_kind` or `scryer_kind: knowledge` means knowledge;
+`scryer_kind: record` creates an in-memory record catalog entry retaining decoded
+body and frontmatter. Eligible records are persisted in a separate plaintext
+catalog for the record protocol. Knowledge indexing and the current graph exclude
+records and edges involving or sourced to them.
+Unknown or non-scalar kinds, malformed or unterminated frontmatter, and
+unsupported YAML constructs cause a warning and the file is skipped rather
+than defaulting to knowledge. Scalar YAML aliases are supported; collection
+aliases, cyclic aliases, merge keys and more than 128 aliases are skipped.
+Record ID collisions still abort compilation. Invalid record descriptors and
+unsupported protection metadata warn and make those records unavailable.
+Knowledge documents retain full Markdown and frontmatter, split searchable
+fragments at headings, and record IDs, titles, headings, aliases, links and paths.
 Original files are not changed; other non-Markdown files and filesystem reparse points
 are ignored. Packages may contain author-facing notes: review them before
 distribution or use with a provider. To use a package interactively:

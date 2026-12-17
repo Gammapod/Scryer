@@ -2,16 +2,20 @@ using System.Text.RegularExpressions;
 using Markdig;
 using Markdig.Syntax;
 using YamlDotNet.Core;
+using YamlDotNet.Core.Events;
 using YamlDotNet.RepresentationModel;
 
 namespace Scryer;
 
 public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false, bool ProvisionalId = false);
+public sealed record VaultRecord(string Path, string RecordId, string Body, string Frontmatter, bool ProvisionalId = false, IReadOnlyList<string>? Aliases = null);
 public sealed record VaultCompilation(IReadOnlyList<VaultDocument> Documents,
     IReadOnlyList<KnowledgeSection> Sections, IReadOnlyList<string> Warnings,
-    IReadOnlyList<ResolvedLink>? Links = null, IReadOnlyList<SemanticRelationship>? Relationships = null);
+    IReadOnlyList<ResolvedLink>? Links = null, IReadOnlyList<SemanticRelationship>? Relationships = null,
+    IReadOnlyList<VaultRecord>? Records = null);
 
-// Full-vault development inventory. Raw files are retained even if metadata is invalid.
+// Classification is fail-closed: malformed/ambiguous documents are quarantined.
+// Records remain separate from knowledge documents, sections and graphs.
 public static class VaultCompiler
 {
     private const string FrontmatterPattern = @"\A\uFEFF?---[ \t]*\r?\n(?<yaml>[\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)";
@@ -29,6 +33,8 @@ public static class VaultCompiler
     {
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Vault directory not found: {root}");
         var documents = new List<VaultDocument>();
+        var records = new List<VaultRecord>();
+        var quarantined = new List<VaultRecord>();
         var sections = new List<KnowledgeSection>();
         var warnings = new List<string>();
         var ids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -44,6 +50,7 @@ public static class VaultCompiler
             string? salience = null;
             var invalidSalience = false;
             string[] aliases = [];
+            var isRecord = false;
             var front = Regex.Match(markdown, FrontmatterPattern);
             if (front.Success)
             {
@@ -51,10 +58,35 @@ public static class VaultCompiler
                 body = markdown[front.Length..];
                 try
                 {
+                    // Only scalar aliases are supported. This permits ordinary metadata and
+                    // marker aliases without recursive graphs or exponential expansion.
+                    var scalarAnchors = new HashSet<AnchorName>();
+                    var parser = new Parser(new StringReader(frontmatter));
+                    var aliasCount = 0;
+                    while (parser.MoveNext())
+                    {
+                        if (parser.Current is NodeEvent node && !node.Anchor.IsEmpty)
+                        {
+                            scalarAnchors.Remove(node.Anchor);
+                            if (node is Scalar) scalarAnchors.Add(node.Anchor);
+                        }
+                        if (parser.Current is AnchorAlias alias &&
+                            (++aliasCount > 128 || !scalarAnchors.Contains(alias.Value)))
+                            throw new ScryException("Unsupported YAML alias");
+                    }
                     var yaml = new YamlStream();
                     yaml.Load(new StringReader(frontmatter));
-                    if (yaml.Documents.Count > 0 && yaml.Documents[0].RootNode is YamlMappingNode map)
+                    if (yaml.Documents.Count == 1 && yaml.Documents[0].RootNode is YamlMappingNode map)
                     {
+                        if (map.Children.Keys.Any(k => k is not YamlScalarNode key || key.Value == "<<"))
+                            throw new ScryException("Unsupported frontmatter key");
+                        if (map.Children.TryGetValue(new YamlScalarNode("scryer_kind"), out var kind))
+                        {
+                            if (kind is not YamlScalarNode kindScalar || kindScalar.Value is not ("record" or "knowledge") ||
+                                (!kindScalar.Tag.IsEmpty && kindScalar.Tag.Value != "tag:yaml.org,2002:str"))
+                                throw new ScryException("Invalid marker");
+                            isRecord = kindScalar.Value == "record";
+                        }
                         if (map.Children.TryGetValue(new YamlScalarNode("id"), out var idNode))
                         {
                             id = (idNode as YamlScalarNode)?.Value;
@@ -82,21 +114,39 @@ public static class VaultCompiler
                             !ValidDiscoverability(discoverabilityNode, out _))
                             warnings.Add($"{relative}: discoverability must be an integer from 1 to 5; using 3");
                     }
-                    else if (yaml.Documents.Count > 0)
-                        warnings.Add($"{relative}: frontmatter is not a mapping");
+                    else
+                        throw new ScryException("Frontmatter must be a single mapping");
                 }
-                catch (YamlException e) { warnings.Add($"{relative}: invalid YAML ({e.Message}); raw metadata retained"); }
+                catch (Exception e) when (e is YamlException or ArgumentException or ScryException)
+                {
+                    warnings.Add($"{relative}: invalid or ambiguous frontmatter; document skipped");
+                    quarantined.Add(new(relative, "", "", ""));
+                    continue;
+                }
             }
-            else if (Regex.IsMatch(markdown, @"\A\uFEFF?---[ \t]*\r?\n"))
-                warnings.Add($"{relative}: unterminated frontmatter; indexed as Markdown");
+            else if (Regex.IsMatch(markdown, @"\A\uFEFF?---[ \t]*(?:\r?\n|\r?$)"))
+            {
+                warnings.Add($"{relative}: unterminated frontmatter; document skipped");
+                quarantined.Add(new(relative, "", "", ""));
+                continue;
+            }
             var provisional = string.IsNullOrWhiteSpace(id);
+            if (isRecord && provisional)
+                throw new ScryException($"{relative}: record requires an authored id; compilation aborted.");
             if (provisional)
             {
                 id = $"path:{relative}";
                 warnings.Add($"{relative}: no usable id; using provisional path identity");
             }
             else if (!ids.TryAdd(id!, relative))
-                warnings.Add($"{relative}: duplicate id '{id}' also used by {ids[id!]}; identities are ambiguous");
+                warnings.Add($"{relative}: duplicate id also used by {ids[id!]}; identities are ambiguous");
+            if (isRecord)
+            {
+                if (!VaultRecordCatalog.TryInput(new(relative, id!, body, frontmatter, provisional, aliases), out _))
+                    warnings.Add($"{relative}: record metadata invalid or protection unsupported; record unavailable");
+                records.Add(new(relative, id!, body, frontmatter, provisional, aliases));
+                continue;
+            }
             documents.Add(new(relative, id!, markdown, salience, invalidSalience, provisional));
             var title = Path.GetFileNameWithoutExtension(path);
             var headings = Markdown.Parse(body).OfType<HeadingBlock>().ToArray();
@@ -111,10 +161,13 @@ public static class VaultCompiler
                 AddSection(sections, id!, title, heading, body[starts[i]..end], relative, aliases, frontmatter);
             }
         }
-        var links = LinkResolver.Resolve(documents, sections, warnings);
+        var recordIds = records.Select(r => r.RecordId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (recordIds.Count != records.Count || documents.Any(d => recordIds.Contains(d.RecordId)))
+            throw new ScryException("A record identity is duplicated; compilation aborted.");
+        var links = LinkResolver.Resolve(documents, sections, warnings, records.Concat(quarantined).ToArray());
         var authored = RelationshipCompiler.Compile(root, files, documents, sections, warnings);
         var relationships = RelationshipCompiler.IncludeWikiLinks(authored, links, documents, sections);
-        return new(documents, sections, warnings, links, relationships);
+        return new(documents, sections, warnings, links, relationships, records);
     }
 
     private static bool ValidDiscoverability(YamlNode node, out int value)

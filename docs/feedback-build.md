@@ -1,9 +1,14 @@
 # Feedback build prototype
 
-The build script compiles every Markdown file in the supplied vault and embeds
-the resulting SQLite package and prompts in a self-contained executable. The
-package contains complete notes, including frontmatter and author-facing content.
-Anyone receiving the executable can extract it; it is not encrypted.
+The build script classifies Markdown files in the supplied vault and embeds the
+newly compiled package and prompts in a self-contained executable. Eligible
+Markdown records are kept in a separate plaintext catalog and available through
+`scour` and `read`; they are excluded from knowledge indexing and the graph.
+The package contains complete knowledge notes, including frontmatter and
+author-facing content. Anyone receiving the executable can extract it; it is
+not encrypted. Previously built executables and existing packages are not
+reclassified and must be rebuilt and reviewed separately. Embedded record
+loading has not yet been verified in a published executable.
 
 Self-contained builds also include a .NET runtime. For
 [CVE-2026-128145](https://github.com/advisories/GHSA-jhxf-6qff-p2jg),

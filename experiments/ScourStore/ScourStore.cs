@@ -21,6 +21,18 @@ public sealed class RecordStore
     private const int Iterations = 210_000;
 
     private RecordStore(Stored[] records) => this.records = records;
+    public int Count => records.Length;
+
+    public static RecordStore FromPlaintext(IEnumerable<RecordInput> inputs)
+    {
+        var entries = inputs.Select(input =>
+        {
+            if (input.Key is not null) throw new InvalidDataException("Plaintext catalog cannot contain keys");
+            return new Stored(input.Id, input.Name, input.Type, input.Sender, input.Payload, null, null, null, null);
+        }).ToArray();
+        Validate(entries);
+        return new(entries);
+    }
 
     public static void Write(string path, IEnumerable<RecordInput> inputs)
     {

@@ -9,7 +9,7 @@ public sealed record ResolvedLink(int SourceSectionIndex, string AuthoredLink,
 public static class LinkResolver
 {
     public static IReadOnlyList<ResolvedLink> Resolve(IReadOnlyList<VaultDocument> documents,
-        IReadOnlyList<KnowledgeSection> sections, List<string> warnings)
+        IReadOnlyList<KnowledgeSection> sections, List<string> warnings, IReadOnlyList<VaultRecord>? records = null)
     {
         var paths = documents.Select(d => d.Path).ToArray();
         var result = new List<ResolvedLink>();
@@ -23,6 +23,20 @@ public static class LinkResolver
                 var split = target.Split('#', 2);
                 var name = split[0].Trim();
                 var heading = split.Length == 2 ? split[1].Trim() : null;
+                // Do not fall back to a knowledge alias when the authored target
+                // could name a record, even if a knowledge name also matches.
+                var recordTarget = name.Length > 0 && (records ?? []).Any(r =>
+                    name.Contains('/')
+                        ? SamePath(r.Path, Normalize(name)) ||
+                          SamePath(r.Path, Normalize((Path.GetDirectoryName(section.Path)?.Replace('\\', '/') ?? "") + "/" + name))
+                        : (!r.ProvisionalId && string.Equals(r.RecordId, name, StringComparison.OrdinalIgnoreCase)) ||
+                          string.Equals(Path.GetFileNameWithoutExtension(r.Path), StripExtension(name), StringComparison.OrdinalIgnoreCase) ||
+                          (r.Aliases ?? []).Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase)));
+                if (recordTarget)
+                {
+                    warnings.Add($"{section.Path}: unresolved link {authored}");
+                    continue;
+                }
                 string[] candidates;
                 if (name.Length == 0) candidates = [section.Path];
                 else if (name.Contains('/'))

@@ -189,13 +189,57 @@ composing without latest anchor`.
 
 ## Inquiry workflow and evidence
 
+### UNIFIED-SPIKE — Isolated mixed Markdown graph
+`experiments/UnifiedMarkdown` uses embedded synthetic strings only; it does not
+read a vault or change the application. Its provisional, deliberately narrow
+parser treats `scryer_kind: record` as a record, missing kind as knowledge,
+and `type` as ordinary metadata. It retains the body separately and exactly
+as a string. A case-insensitive shared identity catalog resolves synthetic
+structured sidecar-shaped associations across both kinds, rejecting invalid or
+ambiguous identities and unresolved endpoints or sources. It does not parse
+real YAML sidecars or establish a production format, access boundary, encryption,
+provider behavior or narrative truth. Application compilation now classifies
+record-marked Markdown separately as described under KB-01.
+
+**Tests:** Run `python -B -m unittest discover -s experiments/UnifiedMarkdown -p
+"test_*.py"`: `test_mixed_graph_and_metadata`, `test_exact_bodies`,
+`test_invalid_metadata_fails_closed`,
+`test_duplicate_cross_kind_and_missing_endpoints_or_sources`,
+`test_invalid_sidecar_is_not_partially_compiled`, and
+`test_command_rejects_external_inputs`. These synthetic checks test
+only the isolated parser and in-memory graph.
+
+### UNIFIED-CATALOG-CHECK — Synthetic real-compiler projection
+`experiments/UnifiedMarkdown/CatalogCheck` creates and deletes only synthetic
+temporary files, uses the application's YAML, Markdown and sidecar compiler,
+and checks the application's in-memory record/knowledge split. It separately
+constructs an experimental mixed graph; the current production graph excludes
+records. The check does not change runtime compilation, build a package or
+invoke providers. Its mixed-graph source-heading resolution tests reference
+validity only, not authorization or truth.
+
+**Tests:** Run `dotnet run --project experiments/UnifiedMarkdown/CatalogCheck`:
+`CATALOG production separation and independently constructed mixed experiment`,
+`CATALOG invalid kinds identities and frontmatter rejected`,
+`CATALOG record source heading validation`, and
+`CATALOG unresolved sidecar rejected`. These use temporary synthetic files and
+do not establish runtime access control or provider behavior.
+
 ### RECORD-CMD — Interactive scour and read
-An opt-in separate record store supports deterministic `scour` and `read`.
+Newly compiled packages carry eligible Markdown records in a separate plaintext
+catalog. Startup opens it for deterministic `scour` and `read` without a JSON
+store. The catalog uses the v5 package plus a separate version-1 marker;
+supported older packages without the catalog have no Markdown record store.
+An incomplete catalog fails rather than falling back. A transitional opt-in JSON
+store remains, but is rejected if the package catalog is nonempty. Stores are
+not merged. Markdown records with unsupported protection-key metadata are omitted
+with a warning; the compiler does not implement encryption for them.
 Scour shows at most ten metadata-only descriptors and remembers offered IDs.
 Plaintext bodies are searchable immediately; encrypted bodies become searchable
 only after a successful session open. Read accepts an offered ID and optional
 key, writes a valid payload without adding characters or framing, and opens it only
-after terminal-safety validation. Wrong keys and invalid requests return control.
+after terminal-safety validation. LF and paired CRLF are accepted without
+normalization; bare carriage returns are rejected. Wrong keys and invalid requests return control.
 Open state is in memory only. The session log redacts read inputs, but can record
 payload output; terminal echo and external capture are outside its control.
 This is not a security guarantee.
@@ -219,6 +263,21 @@ evidence separately from knowledge.
 `failed key is not echoed`, `disabled records do not leak key`,
 `startup loads records and redacts read input from log` in
 `tests/ScourStoreChecks`. These are synthetic offline checks, not a security audit.
+Additional checks in that project: `vault invalid and protected records warn`;
+`catalog requires offer and starts unopened`; `catalog exact authored metadata and body`;
+`catalog unopened record excluded from dowsing candidates`;
+`catalog opened record enters dowsing as primary source`;
+`catalog preserves CRLF and leading blank lines`;
+`shell displays catalog CRLF without added characters`;
+`shell rejects bare carriage return before open`;
+`catalog new session isolated`; `catalog record excluded from knowledge and graph`;
+`host loads packaged catalog and reads only offered record`;
+`host compiles vault records by default`; `legacy store conflicts with populated catalog`;
+`catalog case-insensitive duplicate IDs fail closed`; `incomplete catalog fails closed`;
+`legacy v5 does not infer records from knowledge`; and `legacy v1 catalog lookup returns none`
+through `legacy v4 catalog lookup returns none`. These version checks do not test
+full legacy-package startup. Embedded catalog loading in a
+published executable has **no dedicated test**.
 `TwoCallChecks` checks `READ exact decrypted output`, `READ augury selects recent
 record on search miss`, `READ failed reread does not refresh ordering`,
 `READ reread refreshes and deduplicates recency`, `READ separate sessions isolated`,
@@ -916,15 +975,42 @@ navigation rejects missing package without creating it`; `NAV-06 package
 navigation validates version before empty search`; `NAV-06 package navigation
 rejects malformed schema before empty search`.
 
-### KB-01 — Vault compilation preserves discovered Markdown
-The compiler discovers Markdown recursively, retains original Markdown, and
-reports missing/duplicate IDs and malformed metadata without dropping those
-files. Relationship sidecars are additionally read as described in KB-08;
-other non-Markdown files and filesystem reparse points are excluded.
+### KB-01 — Vault compilation classifies before knowledge indexing
+The compiler discovers Markdown recursively. Missing `scryer_kind` or scalar
+`knowledge` classifies knowledge; scalar `record` creates a separate in-memory
+record catalog entry with decoded body and frontmatter, before sections or
+links are constructed. Records require authored IDs; collisions involving
+records fail compilation. Malformed or non-mapping frontmatter, unterminated
+frontmatter and unsupported or non-scalar kinds warn and skip the affected
+document rather than classifying it as knowledge. Scalar YAML aliases are
+supported; collection or cyclic aliases, merge keys and more than 128 aliases
+warn and skip. Quarantined paths and basenames block wiki-link fallback, but
+unreadable metadata cannot supply reliable IDs or aliases.
+Knowledge without IDs gets provisional identities; knowledge-only duplicates
+remain warnings. Newly compiled packages store eligible plaintext records in a
+separate catalog, excluding them from knowledge indexing and record-linked or
+record-sourced graph edges. Existing and bundled packages are
+not reclassified. Knowledge text and diagnostics may independently mention
+records; local packages and this projection are not a secrecy guarantee.
+Sidecars are read as described in KB-08; other non-Markdown files and filesystem
+reparse points are excluded. Valid catalog entries are available through the
+record commands described under RECORD-CMD.
 
 **Tests:** `vault compiler includes nested Markdown and preserves complete
-source`; `vault compiler reports duplicate, malformed and missing IDs without
-dropping files`; `vault package retains the original Markdown and frontmatter`.
+source`; `vault compiler quarantines malformed YAML before classification`;
+`vault compiler reports duplicate and missing knowledge IDs without dropping
+files`; `vault package retains the original Markdown and frontmatter`;
+`CLASSIFICATION exact record body and metadata separated; type ignored`;
+`CLASSIFICATION wiki fallback and all mixed sidecar directions and source-only excluded`;
+`CLASSIFICATION record ID blocks ambiguous knowledge wiki fallback`;
+`CLASSIFICATION valid record persists only in separate catalog`;
+`CLASSIFICATION package search graph and oracle exclude record inventory`;
+`CLASSIFICATION record unavailable to knowledge full-article reads`;
+`CLASSIFICATION unsafe document quarantined without content diagnostics`;
+`CLASSIFICATION scalar aliases and plain knowledge accepted; quarantined basename blocks fallback`;
+`CLASSIFICATION quarantine absent from package search and graph`;
+`CLASSIFICATION scalar alias record marker remains outside knowledge`;
+`CLASSIFICATION record identity requirements and collisions still abort`.
 Reparse-point exclusion has **no dedicated test**.
 
 ### KB-02 — Compiler preserves useful structure

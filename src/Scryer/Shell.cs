@@ -576,9 +576,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     {
         try { _ = new System.Text.UTF8Encoding(false, true).GetByteCount(text); }
         catch (System.Text.EncoderFallbackException) { return false; }
+        if (allowLf)
+            for (var i = 0; i < text.Length; i++)
+                if (text[i] == '\r' && (i + 1 == text.Length || text[i + 1] != '\n')) return false;
         foreach (var rune in text.EnumerateRunes())
         {
             if (allowLf && rune.Value == '\n') continue;
+            if (allowLf && rune.Value == '\r') continue; // Only CRLF passed the check above.
             var category = System.Text.Rune.GetUnicodeCategory(rune);
             if (category is System.Globalization.UnicodeCategory.Control or System.Globalization.UnicodeCategory.Format
                 or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator
