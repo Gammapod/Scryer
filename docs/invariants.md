@@ -282,12 +282,12 @@ Vault metadata warnings do not currently block package creation.
 **Test:** `SW-02 search validation failure stops workflow`.
 
 ### SW-03 — Composition context is bounded
-Composition uses at most three provider-selected sections plus their available
-deduplicated introductions, alongside deduplicated evidence from validated scrys
-and recent exchanges in the command window. Prior evidence may support the
-answer; generated history is explicitly not source evidence. The selector
-receives recent queries and scry responses as described under FLAT-01. Session evidence retained for a successful scry is
-only its newly selected evidence, avoiding recirculation. Each evidence item is
+Default composition uses at most three provider-selected candidates plus their
+available deduplicated introductions, and recent exchanges in the command
+window. Previously selected evidence may be selected again, but unselected prior
+evidence is not supplied to two-call synthesis. Reselected evidence is retained
+again in the current command. One-call still appends deduplicated prior evidence.
+Generated history is explicitly not source evidence. Each evidence item is
 capped at 24,000 UTF-16 characters; inquiry, history fields and evidence share
 an 80,000-character budget, excluding serialization and instructions. History
 kind, query and response are separately capped at 32, 2,000 and 3,000 characters;
@@ -296,8 +296,8 @@ These bounds and prompt instructions do not prove grounding or an access policy.
 
 **Tests:** `TwoCallChecks` checks introduction deduplication and truncated
 evidence, `SESSION factual recent mixed history`, `SESSION factual evidence
-window excludes recirculated old evidence`, `SESSION deduplicates prior evidence
-without capturing it`, `SESSION factual aggregate budget includes history`, and
+window excludes recirculated old evidence`, `SESSION offers deduplicated prior
+evidence without composing unselected items`, `SESSION factual aggregate budget includes history`, and
 `SESSION factual prompt separates history`; `CTX many exchanges retain entries
 while aggregate truncation is traced`; `CTX more than eight short exchanges do not
 falsely report truncation`; `SW-07 SQLite scry composes from ranked bounded package evidence`.
@@ -427,10 +427,15 @@ up to 50 ranked hits, promotes up to four hits from additional distinct article
 paths with a title or alias matching consecutive inquiry words ignoring case
 (with a word longer than one character), then fills to 20 in rank order.
 The selector sees handles, titles, headings, aliases, leading 500-character
-excerpts and available introductions, plus the kind and query from recent
+excerpts and available introductions, plus recent validated-scry evidence
+from the command window as separately labeled candidates. Exact duplicates with
+the same local provenance, kind, text and aliases collapse; distinct provenance
+or source kinds remain separate. Recent evidence is offered after fresh candidates
+even when fresh search has no hits. The normal trace reports fresh and recent
+candidate counts without source text. The selector also sees the kind and query from recent
 exchanges in the command window, plus the responses of scry exchanges regardless of sufficiency,
 including recorded no-match and validation-failure messages. It does not receive
-creative responses or previous evidence. This history is untrusted context, not
+creative responses as conversation. This history is untrusted context, not
 evidence. It may choose zero to three distinct
 offered handles. The application rejects invalid selections. Selected
 sections and deduplicated introductions become synthesis and session evidence,
@@ -450,13 +455,17 @@ Copy validation also compares a truncated source prefix without its synthetic
 marker, but never removes an authored marker. Truncation
 avoids splitting surrogate pairs. Missing introductions are
 allowed; SQLite uses a nonempty preceding H1, not a preamble or selected H1.
-No match makes no selection or synthesis call; empty selection makes no synthesis
-call. Either invokes automatic oracle when the graph and provider are available.
-The internal `TwoCallAugury` boundary prepares the existing offers and validates
-selected handles; it does not offer prior session evidence as candidates or
-change provider request serialization.
+No candidates from either source makes no selection or synthesis call; empty
+selection makes no synthesis call. Either invokes automatic oracle when the graph
+and provider are available. The internal `TwoCallAugury` boundary prepares offers
+and validates selected handles. No local source paths enter the provider request.
 
 **Tests:** `FLAT-01 default scry selects then synthesizes without an edge walk`;
+`TwoCallChecks` checks `RECENT no search match selects deduplicated record with provenance only`,
+`RECENT serialization labels origin without local path`, `RECENT beyond fresh cap retains distinct provenance and source marker`,
+`RECENT identical fresh and recent evidence shares one offer`, `RECENT invalid handle fails before synthesis`,
+`RECENT shell forwards retained record on search miss`, and `RECENT reselected evidence expires after ten-command window`;
+`RECENT mocked providers serialize fresh and recent origins` in `Scryer.Tests`;
 `TwoCallChecks` check `FLAT-01 selector instructions use prompt resource`
 verifies that `scry-selection.md` supplies the selector instructions;
 `FLAT-02 invalid selection fails before synthesis`;
@@ -549,11 +558,11 @@ Selection is prepared once before the trace and reused for the later apocrypha
 check; its errors are reported after the speculation check. The trace does not
 change the decisions.
 
-**Tests:** `EARLY-ORACLE no-match before unlock without color`;
+**Tests:** `EARLY-ORACLE search miss and empty selection before unlock without color`;
 `EARLY-ORACLE empty selection before gate but invalid and rejected do not call oracle`;
 `COLOR-02 fourth validated scry including insufficient does not enter color`;
 `COLOR-03 later sufficient scry enters color without rolling`;
-`EARLY-ORACLE no-match after unlock without color`;
+`EARLY-ORACLE search miss and empty selection after unlock without color`;
 `COLOR-05 insufficient scry after unlock rolls and can speculate`;
 `EARLY-ORACLE empty selection after unlock while rejection enters color`;
 `EARLY-ORACLE both early stops increase rising chance and reuse inquiry`;

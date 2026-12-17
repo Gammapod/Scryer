@@ -42,7 +42,7 @@ Check(PromptFiles.Read("scry-factual.md").Contains("Primary source", StringCompa
     "RECORD-SEARCH factual instructions distinguish fallible primary sources");
 var recordOracle = new TestOracle();
 var recordOracleShell = new Shell(new StringWriter(), null,
-    new ScryLookup(new RecordOracleTestSearch(primarySection), new ExperimentalComposer()),
+    new ScryLookup(new RecordOracleTestSearch(primarySection), new ExperimentalComposer { EmptyUnmatched = true }),
     oraclePreview: (q, paths) => OfflineOraclePacket.FromGraph(q, paths,
         [new("fallback", "galaxy.orr")], []),
     oracle: recordOracle,
@@ -230,7 +230,8 @@ foreach (var choices in new[] { new[] { "c1", "c1" }, new[] { "c2" }, new[] { "c
     Check(rejected && invalidComposer.SingleCalls == 0, "FLAT-02 invalid selection fails before synthesis");
 }
 var twoCallRequest = new TwoCallRequest("question",
-    [new("c1", "Title", "Heading", "Excerpt", "Introduction", ["Shared alias"])],
+    [new("c1", "Title", "Heading", "Excerpt", "Introduction", ["Shared alias"]),
+     new TwoCallCandidate("c2", "Recent title", "Heading", "Recent excerpt", null, []) { Origin = "recent" }],
     [new("apocrypha", "earlier creative query"), new("scry", "earlier scry query", "earlier scry response")]);
 var twoCallRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"handles\":[\"c1\"]}"}}]}""" };
 var twoCallChatHandler = new ChatGptHandler { Entry = """{"handles":["c1"]}""" };
@@ -241,6 +242,9 @@ Check(twoCallRouter.SelectTwoCall(twoCallRequest).SequenceEqual(["c1"]) &&
     twoCallRouterHandler.Body.Contains("Shared alias") && twoCallChatHandler.Body.Contains("Shared alias") &&
     twoCallRouterHandler.Body.Contains("Introduction") && twoCallChatHandler.Body.Contains("Excerpt"),
     "FLAT-03 both provider mocks receive candidate context and aliases");
+Check(new[] { twoCallRouterHandler.Body, twoCallChatHandler.Body }.All(body =>
+    body.Contains("origin") && body.Contains("recent") && body.Contains("search") && body.Contains("Recent excerpt")),
+    "RECENT mocked providers serialize fresh and recent origins");
 Check(twoCallRouterHandler.Body.Contains("earlier creative query") && twoCallChatHandler.Body.Contains("earlier creative query") &&
     twoCallRouterHandler.Body.Contains("earlier scry response") && twoCallChatHandler.Body.Contains("earlier scry response") &&
     twoCallRouterHandler.Body.Contains("untrusted") && twoCallChatHandler.Body.Contains("untrusted") &&
@@ -686,9 +690,11 @@ try
     var colorShell = new Shell(colorOutput, null, new ScryLookup(selectionSearch, colorComposer), colorSpeculation,
         colorRoll: () => { colorRolls++; return 0; }, oraclePreview: EarlyPacket, oracle: colorOracle);
     colorShell.Execute("scry Beacon");
+    colorComposer.Empty = true;
     colorShell.Execute("scry zzzxxyynonexistent");
+    colorComposer.Empty = false;
     Check(colorRolls == 0 && colorOracle.Calls == 1 && colorSpeculation.Calls == 0 && !colorOutput.ToString().Contains("state=color"),
-        "EARLY-ORACLE no-match before unlock without color");
+        "EARLY-ORACLE search miss and empty selection before unlock without color");
     colorComposer.Sufficient = true;
     for (var i = 0; i < 3; i++) colorShell.Execute("scry Beacon");
     Check(!colorOutput.ToString().Contains("state=color") && colorRolls == 0,
@@ -696,9 +702,11 @@ try
     colorShell.Execute("scry Beacon");
     Check(colorOutput.ToString().Contains("state=color") && colorRolls == 0 && colorSpeculation.Calls == 0,
         "COLOR-03 later sufficient scry enters color without rolling");
+    colorComposer.Empty = true;
     colorShell.Execute("scry zzzxxyynonexistent");
+    colorComposer.Empty = false;
     Check(colorRolls == 0 && colorOracle.Calls == 2 && colorSpeculation.Calls == 0,
-        "EARLY-ORACLE no-match after unlock without color");
+        "EARLY-ORACLE search miss and empty selection after unlock without color");
     colorComposer.Sufficient = false;
     colorShell.Execute("scry Beacon");
     Check(colorRolls == 1 && colorSpeculation.Calls == 1,
@@ -740,8 +748,8 @@ try
     for (var i = 0; i < 4; i++) earlyShell.Execute("scry Beacon");
     earlyComposer.Sufficient = false;
     earlyShell.Execute("scry Beacon");
-    earlyShell.Execute("scry zzzxxyynonexistent");
     earlyComposer.Empty = true;
+    earlyShell.Execute("scry zzzxxyynonexistent");
     earlyShell.Execute("scry Beacon");
     earlyComposer.Empty = false;
     earlyShell.Execute("scry Beacon");
@@ -758,14 +766,18 @@ try
     for (var i = 0; i < 4; i++) oracleChanceShell.Execute("scry Beacon");
     oracleChanceShell.Execute("oracle explicit"); // Explicit oracle: unchanged.
     oracleChanceShell.Execute("scry Beacon"); // Show starting state.
+    oracleChanceComposer.Empty = true;
     oracleChanceShell.Execute("scry zzzxxyynonexistent"); // Failed automatic oracle still counts.
+    oracleChanceComposer.Empty = false;
     oracleChanceShell.Execute("scry Beacon"); // Show increased state.
     var oracleChanceTrace = oracleChanceOutput.ToString();
     Check(oracleChanceRolls == 0 && oracleChanceTrace.Contains("state=color speculation=5% apocrypha=5%") &&
         oracleChanceTrace.Contains("state=color speculation=10% apocrypha=5%") &&
         oracleChanceTrace.Split("state=color").Length == 3,
         "EARLY-ORACLE failed automatic invocation after unlock increments without rolls");
+    oracleChanceComposer.Empty = true;
     for (var i = 0; i < 22; i++) oracleChanceShell.Execute("scry zzzxxyynonexistent");
+    oracleChanceComposer.Empty = false;
     oracleChanceShell.Execute("scry Beacon");
     Check(oracleChanceOutput.ToString().Contains("state=color speculation=100% apocrypha=5%") && oracleChanceRolls == 0,
         "EARLY-ORACLE increment caps at 100 percent");
@@ -1718,10 +1730,10 @@ var trace = new List<string>();
 var answer = realLookup.Lookup("what is a lipend", trace.Add, _ => { });
 Check(answer == "A concise answer." && composer.Inquiry == "what is a lipend" &&
     composer.Evidence.Count > 0 && composer.Evidence.Count <= 3 &&
-    trace.Count == 5 && trace[0] == "state=search" &&
+    trace.Count == 6 && trace[0] == "state=search" &&
     trace[1].StartsWith("state=assess candidates=") &&
-    trace[2].StartsWith("state=select-starts") &&
-    trace[3].StartsWith("state=compose prompt=scry-one-call") && trace[4] == "state=validate" &&
+    trace[2] == "candidates search=2 recent=0" && trace[3].StartsWith("state=select-starts") &&
+    trace[4].StartsWith("state=compose prompt=scry-one-call") && trace[5] == "state=validate" &&
     !trace.Any(line => composer.Evidence.Any(item => line.Contains(item.Text))),
     "F-04 K-05 K-13: synthesis receives bounded selected evidence");
 composer.Calls = 0;
@@ -1729,7 +1741,7 @@ trace.Clear();
 answer = realLookup.Lookup("what is a dragon", trace.Add, _ => { });
 Check(composer.Calls == 0 && answer.Contains("experimental corpus"),
     "F-07 K-13: no match does not invoke composition or claim nonexistence");
-Check(trace.SequenceEqual(["state=search", "state=assess candidates=0"]),
+Check(trace.SequenceEqual(["state=search", "state=assess candidates=0", "candidates search=0 recent=0"]),
     "SW-05 no-match trace");
 var rejectedCompilation = new ScryLookup(new FailingKnowledgeSearch(), composer);
 trace.Clear();
@@ -3197,11 +3209,12 @@ sealed class ScriptedStartSelector(Func<StartSelectionRequest, IReadOnlyList<str
 
 sealed class ExperimentalComposer : IEntryComposer, ISingleScryComposer, ITwoCallSelector
 {
+    public bool EmptyUnmatched { get; init; }
     public int SingleCalls { get; private set; }
     public int SelectCalls { get; private set; }
     public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
     public IReadOnlyList<CompositionEvidence> WalkEvidence { get; private set; } = [];
-    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) { SelectCalls++; return [request.Candidates[0].Handle]; }
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) { SelectCalls++; return EmptyUnmatched && request.Inquiry == "unmatched" ? [] : [request.Candidates[0].Handle]; }
     public IReadOnlyList<string> Select(StartSelectionRequest request) { SelectCalls++; return [request.Candidates[0].Handle]; }
     public EdgeWalkResponse Decide(EdgeWalkRequest request) { WalkEvidence = request.Evidence; return new(null, "A short answer.", [1], true); }
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
@@ -3399,7 +3412,7 @@ sealed class AutoSqliteEvidenceSearch : IKnowledgeSearch
 sealed class AutoApoScryComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer
 {
     public bool Sufficient { get; set; } = true;
-    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => request.Candidates.Take(3).Select(c => c.Handle).ToArray();
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => request.Candidates.Where(c => c.Origin == "search").Take(3).Select(c => c.Handle).ToArray();
     public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence) => new("A synthetic answer.", [1], Sufficient);
     public IReadOnlyList<string> Select(StartSelectionRequest request) => request.Candidates.Select(c => c.Handle).ToArray();
     public EdgeWalkResponse Decide(EdgeWalkRequest request) => new(null, "A synthetic answer.", [1], Sufficient);

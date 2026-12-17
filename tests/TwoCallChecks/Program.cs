@@ -1,6 +1,52 @@
 using Scryer;
 using System.Text.Json;
 
+var recentRecord = new LocalEvidence(new("Primary source: note", "Primary source (may be mistaken); type: memo", "retained body"), "private-path")
+    { IsPrimaryRecord = true };
+var recentOther = new LocalEvidence(new("other", "heading", "unselected body"), "other-path");
+var recentComposer = new RecentComposer(r => [r.Candidates.Last().Handle]);
+var recentTrace = new List<string>();
+var recentOutcome = new ScryLookup(new EmptySearch(), recentComposer).LookupOutcomeLocal("followup", new(), [],
+    [recentOther, recentRecord, recentRecord], recentTrace.Add);
+Check(recentOutcome.Accepted && recentOutcome.Evidence.Single().Path == "private-path" &&
+    recentOutcome.Evidence.Single().IsPrimaryRecord && recentComposer.Evidence.Single().Text == "retained body" &&
+    recentComposer.Request!.Candidates.Count == 2 && recentTrace.Contains("candidates search=0 recent=2"),
+    "RECENT no search match selects deduplicated record with provenance only");
+var recentJson = TwoCall.Input(recentComposer.Request!);
+Check(recentJson.Contains("\"origin\":\"recent\"") && !recentJson.Contains("private-path") &&
+    recentJson.Contains("may be mistaken"), "RECENT serialization labels origin without local path");
+var fullComposer = new RecentComposer(r => [r.Candidates.Last().Handle]);
+new ScryLookup(new FakeSearch(), fullComposer).LookupOutcomeLocal("followup", new(), [],
+    [recentRecord, recentRecord with { Path = "different-path" }, recentRecord with { IsPrimaryRecord = false }], _ => { });
+Check(fullComposer.Request!.Candidates.Count == 23 && fullComposer.Request.Candidates.Take(20).All(c => c.Origin == "search") &&
+    fullComposer.Request.Candidates.Skip(20).All(c => c.Origin == "recent"),
+    "RECENT beyond fresh cap retains distinct provenance and source marker");
+var duplicateOrigins = new RecentComposer(r => [r.Candidates[0].Handle]);
+new ScryLookup(new SessionSearch(), duplicateOrigins).LookupOutcomeLocal("x", new(), [],
+    [new(new("x", "section", "source x", []), "x.md")], _ => { });
+Check(duplicateOrigins.Request!.Candidates.Count == 1 && duplicateOrigins.Request.Candidates[0].Origin == "search",
+    "RECENT identical fresh and recent evidence shares one offer");
+var invalidRecent = new RecentComposer(_ => ["c2"]);
+try
+{
+    new ScryLookup(new EmptySearch(), invalidRecent).LookupOutcomeLocal("q", new(), [], [recentRecord], _ => { });
+    throw new Exception("unoffered historical handle accepted");
+}
+catch (ScryException) { Check(invalidRecent.Evidence.Count == 0, "RECENT invalid handle fails before synthesis"); }
+var shellRecentComposer = new RecentComposer(r => [r.Candidates.Last().Handle]);
+var shellRecentOutput = new StringWriter();
+var shellRecent = new Shell(shellRecentOutput, null, new ScryLookup(new RecentShellSearch(), shellRecentComposer), colorRoll: () => 99);
+shellRecent.Execute("scry first");
+shellRecent.Execute("scry missing");
+Check(shellRecentComposer.Request!.Candidates.Single().Origin == "recent" &&
+    shellRecentComposer.Evidence.Single().Heading.Contains("type: memo") &&
+    shellRecentOutput.ToString().Contains("candidates search=0 recent=1"),
+    "RECENT shell forwards retained record on search miss");
+for (var i = 0; i < 9; i++) shellRecent.Execute("help");
+var beforeExpiry = shellRecentComposer.Request;
+shellRecent.Execute("scry missing");
+Check(ReferenceEquals(beforeExpiry, shellRecentComposer.Request), "RECENT reselected evidence expires after ten-command window");
+
 // FLAT-01: the editable selector resource supplies the provider instruction.
 Check(TwoCall.Instructions == PromptFiles.Read("scry-selection.md").TrimEnd('\r', '\n'),
     "FLAT-01 selector instructions use prompt resource");
@@ -173,8 +219,8 @@ foreach (var snippets in new[] { false, true })
         historyComposer.Request.RecentQueries[^1].Kind == "apocrypha" &&
         serialized.Contains("private-response-2") && serialized.Contains("private-response-8") &&
         serialized.Contains("private-response-1\"") && !serialized.Contains("private-response-9") &&
-        !serialized.Contains("private-evidence") &&
-        !serialized.Contains("secret prior text"), $"selector scry responses and mixed queries snippets={snippets}");
+        serialized.Contains("private-evidence") &&
+        serialized.Contains("secret prior text"), $"selector scry responses and mixed queries snippets={snippets}");
     Check(historyEvents.Any(e => e.Contains("selector_request") && e.Contains("query-9")),
         $"selector diagnostic includes exact recent queries snippets={snippets}");
 }
@@ -268,7 +314,8 @@ Check(offers[0].Aliases.SequenceEqual(new[] { "Alias" }), "candidate aliases");
 Check(result.Evidence.Count == 2 && result.Evidence.All(e => e.Path == "0.md"), "local evidence and introduction provenance");
 Check(result.Evidence[0].Evidence.Aliases!.SequenceEqual(new[] { "Alias" }), "evidence aliases");
 Check(traces.Count >= 4 && traces[0] == "state=search" && traces[1].StartsWith("state=assess candidates=") &&
-    traces[2].StartsWith("state=select-starts") && traces.Any(t => t.StartsWith("state=compose")), "separate traces");
+    traces.Contains("candidates search=20 recent=0") && traces.Any(t => t.StartsWith("state=select-starts")) &&
+    traces.Any(t => t.StartsWith("state=compose")), "separate traces");
 var multiSearch = new MultiSearch();
 // PREVIEW-01 / START-01: opt-in selection matches the preview projection,
 // while synthesis retains the complete selected section and introduction.
@@ -658,9 +705,10 @@ var duplicateComposer = new SessionComposer();
 var duplicateLookup = new ScryLookup(new SessionSearch(), duplicateComposer);
 var prior = new CompositionEvidence("old", "section", "prior source");
 var duplicateOutcome = duplicateLookup.LookupOutcome("x", new(), [], [prior, prior], _ => { });
-Check(duplicateComposer.Calls[0].Evidence.Count(e => e.Text == "prior source") == 1 &&
+Check(duplicateComposer.Selections[0].Candidates.Count(c => c.Excerpt == "prior source") == 1 &&
+    duplicateComposer.Calls[0].Evidence.All(e => e.Text != "prior source") &&
     duplicateOutcome.Evidence.Count == 1 && duplicateOutcome.Evidence[0].Evidence.Text == "source x",
-    "SESSION deduplicates prior evidence without capturing it");
+    "SESSION offers deduplicated prior evidence without composing unselected items");
 Check(SingleScryProtocol.Instructions([]).Contains("not source evidence"), "SESSION factual prompt separates history");
 var largeComposer = new SessionComposer();
 var largeHistory = Enumerable.Range(0, 12).Select(i => new SessionExchange("speculate", new string('q', 5000), new string('r', 6000))).ToArray();
@@ -687,7 +735,7 @@ foreach (var oneCall in new[] { false, true })
     var priorTrace = new List<string>();
     new ScryLookup(new SessionSearch(), new SessionComposer()).LookupOutcome("x", new ScryOptions(OneCall: oneCall),
         [], [new("old", "section", new string('p', 25000))], priorTrace.Add);
-    Check(priorTrace.Contains("context=truncated stage=synthesis"),
+    Check(priorTrace.Contains(oneCall ? "context=truncated stage=synthesis" : "context=truncated stage=selection"),
         "SESSION prior evidence truncation traced");
 }
 try
@@ -719,6 +767,24 @@ sealed class SessionSearch : IKnowledgeSearch
 {
     public IReadOnlyList<SearchHit> Search(string inquiry) =>
         [new(new KnowledgeSection(inquiry, inquiry, "section", "source " + inquiry, inquiry + ".md", [], []), 1, [])];
+}
+
+sealed class RecentComposer(Func<TwoCallRequest, IReadOnlyList<string>> select) : IEntryComposer, ITwoCallSelector, ISingleScryComposer
+{
+    public TwoCallRequest? Request { get; private set; }
+    public IReadOnlyList<CompositionEvidence> Evidence { get; private set; } = [];
+    public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) { Request = request; return select(request); }
+    public SingleScryResponse ComposeScry(string inquiry, IReadOnlyList<CompositionEvidence> evidence)
+    { Evidence = evidence.ToArray(); return new("A synthesized answer.", [1], true); }
+    public IReadOnlyList<string> Select(StartSelectionRequest request) => [];
+    public EdgeWalkResponse Decide(EdgeWalkRequest request) => throw new NotImplementedException();
+}
+
+sealed class RecentShellSearch : IKnowledgeSearch
+{
+    public IReadOnlyList<SearchHit> Search(string inquiry) => inquiry == "first"
+        ? [new(new KnowledgeSection("id", "Primary source: memo", "Primary source (may be mistaken); type: memo",
+            "record payload", "private-local-path", [], []) { IsPrimaryRecord = true }, 1, [])] : [];
 }
 
 sealed class SessionComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer

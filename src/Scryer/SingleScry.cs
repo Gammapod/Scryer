@@ -15,6 +15,11 @@ public interface ISessionScryLookup
     ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
         IReadOnlyList<CompositionEvidence> pastEvidence, Action<string> trace, Action<string>? researchTrace = null);
 }
+public interface ILocalSessionScryLookup
+{
+    ValidatedScryOutcome LookupOutcomeLocal(string inquiry, ScryOptions options, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<LocalEvidence> pastEvidence, Action<string> trace, Action<string>? researchTrace = null);
+}
 public interface IOptionsScryLookup
 {
     ValidatedScryOutcome LookupOutcome(string inquiry, ScryOptions options, Action<string> trace, Action<string>? researchTrace = null);

@@ -133,8 +133,9 @@ entered by the user is still sent unchanged even if it contains those details.
 Local packages, encrypted stores and this projection are not access control
 against a person controlling the files or process.
 
-`oracle` bypasses parsing. It also runs automatically after a scry with no search
-candidates or an empty selection, visibly marked `[ORACLE] (automatic)`. It sends the structured pathway,
+`oracle` bypasses parsing. It also runs automatically after a two-call scry with
+no candidates from either source or an empty selection, visibly marked `[ORACLE] (automatic)`.
+One-call still triggers it on an empty fresh search. It sends the structured pathway,
 observations, one-hop supporting graph and source previews also shown by
 `preview-oracle`. A supplied query overrides the latest recorded query in the
 command window; without either it asks literally `What is Orr?`. Missing or ambiguous fallback,
@@ -268,16 +269,26 @@ from distinct additional article paths whose title or alias matches consecutive
 inquiry words case-insensitively, then fills to 20 in rank order. A matching
 name must contain a word longer than one character. This is not a relevance guarantee.
 
+The selector also receives previously selected validated-scry evidence still in
+the command window as `recent` candidates, after the fresh `search` candidates.
+Exact duplicates with the same local provenance and source kind are collapsed;
+distinct sources remain separate. A reselected item is retained in the current
+command's evidence. Its local path and record marker stay local. Recent candidates
+are supplied even when fresh search finds nothing; the normal trace reports
+`candidates search=... recent=...`. This does not yet add a record immediately
+after `read`: it must first have been selected by a scry.
+
 The selector receives the kind and query from recent exchanges in the command window,
 including creative exchanges, plus responses from all scry exchanges in that
 window, whether sufficient, insufficient, no-match or validation-failure.
-It does not receive creative responses or prior evidence. This history is
+It does not receive creative responses as conversational history. This history is
 untrusted context, not evidence. It also receives request-local handles,
 titles, headings, aliases, leading section excerpts of up to 500 UTF-16 characters, and available article
 introductions. Excerpts are prefixes, not query-centered snippets, and avoid
 splitting a surrogate pair. For SQLite, an introduction is the nonempty
 preceding H1 section, not a preamble; a selected H1 has no introduction.
-The model may select zero to three distinct offered handles. No candidates skip
+The model may select zero to three distinct offered handles. No candidates from
+either source skip
 selection and synthesis; empty selection skips synthesis. Both immediately invoke
 automatic oracle after recording the scry, using the exact triggering inquiry and
 the same graph report and selected provider as explicit oracle. This does not enter
@@ -291,14 +302,11 @@ preserves the scry and returns control.
 Invalid selections and provider
 failures fail without fallback.
 
-Selected sections and available introductions are sent to synthesis, together
-with recent exchanges and deduplicated evidence from validated scrys in the
-command window. Prior evidence may
-support factual answers; the prompt says generated history is not source evidence.
-That instruction does not guarantee semantic compliance. Only newly selected
-evidence is retained for the current scry, so prior evidence is not refreshed in
-the evidence window. Search does not receive session history; selection receives
-only the history described above.
+Selected sections and available introductions are sent to synthesis with recent
+exchanges. Previously selected evidence reaches synthesis only if selected again
+in this augury. Generated conversation is not source evidence by instruction,
+which does not guarantee semantic compliance. Search itself does not receive
+session history.
 For selected sections and introductions,
 duplicate introductions for the same path and text are suppressed. Their local
 paths are retained for session evidence, not sent to the provider. Aliases are
@@ -370,7 +378,7 @@ is not displayed as part of the encyclopedia entry or saved to session history.
 
 The normal trace groups the search under `DOWSING`, provider selection under
 `AUGURY`, and the response under `SCRY`. Labels follow actual stages: a
-no-match skips selection, and `--one-call` has no augury. A `SCRY` response
+no candidates from search or history skip selection, and `--one-call` has no augury. A `SCRY` response
 heading can also introduce a no-match or empty-selection message; it does not
 assert synthesis occurred. The trace reports `state=assess candidates=...` even for no match,
 then `state=select-starts` when candidates exist and
@@ -414,6 +422,8 @@ is one synthesis call, not a guarantee of one network request: provider model
 catalog or credential operations and the usual automatic color behavior can
 add requests. No-match scrys make no synthesis call. This mode can miss useful
 sections outside the top three.
+Unlike two-call scry, it neither offers recent evidence for selection nor uses it
+to continue after an empty fresh search.
 
 `scry --alias <inquiry>` includes parsed authored aliases in one-call
 synthesis. In default two-call mode aliases are included regardless of this flag.

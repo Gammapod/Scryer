@@ -266,7 +266,20 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 IReadOnlyList<SearchHit>? rankedHits = null;
                 try
                 {
-                    if (lookup is ISessionScryLookup sessionLookup)
+                    if (lookup is ILocalSessionScryLookup localSessionLookup)
+                    {
+                        var outcome = localSessionLookup.LookupOutcomeLocal(argument, scryOptions, context.RecentExchanges(),
+                            context.SelectedEvidence.SelectMany(items => items).ToArray(), LookupTrace, researchTrace);
+                        result = outcome.Text;
+                        sufficientEvidence = outcome.SufficientEvidence;
+                        noMatch = outcome.NoMatch;
+                        emptySelection = outcome.EmptySelection;
+                        accepted = outcome.Accepted;
+                        rankedHits = outcome.RankedHits;
+                        usedLocalEvidence = outcome.Evidence.ToArray();
+                        usedEvidence = usedLocalEvidence.Select(e => e.Evidence).ToArray();
+                    }
+                    else if (lookup is ISessionScryLookup sessionLookup)
                     {
                         var recent = context.RecentExchanges();
                         var past = context.PastEvidence();

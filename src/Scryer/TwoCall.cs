@@ -3,7 +3,10 @@ using System.Text.RegularExpressions;
 
 namespace Scryer;
 
-public sealed record TwoCallCandidate(string Handle, string Title, string Heading, string Excerpt, string? Context, string[] Aliases);
+public sealed record TwoCallCandidate(string Handle, string Title, string Heading, string Excerpt, string? Context, string[] Aliases)
+{
+    public string Origin { get; init; } = "search";
+}
 public sealed record SelectorQuery(string Kind, string Query, string? Response = null);
 public sealed record TwoCallRequest(string Inquiry, IReadOnlyList<TwoCallCandidate> Candidates, IReadOnlyList<SelectorQuery>? RecentQueries = null);
 public interface ITwoCallSelector
@@ -11,18 +14,42 @@ public interface ITwoCallSelector
     IReadOnlyList<string> SelectTwoCall(TwoCallRequest request);
 }
 
-internal sealed record TwoCallAugury(SearchHit[] Candidates, CompositionEvidence?[] Contexts,
+internal sealed record TwoCallAugury(SearchHit[] Candidates, CompositionEvidence?[] Contexts, LocalEvidence[] Historical,
     TwoCallCandidate[] OriginalOffers, TwoCallRequest? Request, TwoCallCandidate[] Offers)
 {
     public static TwoCallAugury Prepare(string inquiry, IReadOnlyList<SearchHit> ranked, IKnowledgeSearch search,
-        bool snippets, IReadOnlyList<SessionExchange> history, Action<string> trace, Action<object>? researchTrace)
+        bool snippets, IReadOnlyList<SessionExchange> history, IReadOnlyList<LocalEvidence> pastEvidence, Action<string> trace, Action<object>? researchTrace)
     {
-        var candidates = TwoCall.Candidates(inquiry, ranked, researchTrace is null ? null : (rank, hit, kind, matched) =>
-            researchTrace(new { @event = "promotion", rank, path = hit.Section.Path, kind, matched })).ToArray();
-        trace($"state=assess candidates={candidates.Length}");
-        if (candidates.Length == 0) return new(candidates, [], [], null, []);
-        var contexts = candidates.Select(h => search.GetArticleContext(h.Section)).ToArray();
-        var offers = candidates.Select((h, i) => {
+        var candidates = new List<SearchHit>();
+        foreach (var hit in TwoCall.Candidates(inquiry, ranked, researchTrace is null ? null : (rank, hit, kind, matched) =>
+            researchTrace(new { @event = "promotion", rank, path = hit.Section.Path, kind, matched })))
+            if (!candidates.Any(existing => existing.Section.Path == hit.Section.Path &&
+                existing.Section.IsPrimaryRecord == hit.Section.IsPrimaryRecord &&
+                existing.Section.RecordId == hit.Section.RecordId && existing.Section.Frontmatter == hit.Section.Frontmatter &&
+                existing.Section.Title == hit.Section.Title && existing.Section.Heading == hit.Section.Heading &&
+                existing.Section.Text == hit.Section.Text && existing.Section.Aliases.SequenceEqual(hit.Section.Aliases) &&
+                existing.Section.Links.SequenceEqual(hit.Section.Links)))
+                candidates.Add(hit);
+        var fresh = candidates.ToArray();
+        // Exact duplicates only: provenance, record status and aliases all participate.
+        var historical = new List<LocalEvidence>();
+        foreach (var item in pastEvidence)
+            if (!(item.Path is not null && fresh.Any(h => h.Section.Path == item.Path &&
+                h.Section.IsPrimaryRecord == item.IsPrimaryRecord &&
+                h.Section.Title == item.Evidence.Title && h.Section.Heading == item.Evidence.Heading &&
+                h.Section.Text == item.Evidence.Text && item.Evidence.Aliases is not null &&
+                h.Section.Aliases.SequenceEqual(item.Evidence.Aliases))) &&
+                !historical.Any(e => e.Path == item.Path && e.IsPrimaryRecord == item.IsPrimaryRecord &&
+                e.Evidence.Title == item.Evidence.Title && e.Evidence.Heading == item.Evidence.Heading &&
+                e.Evidence.Text == item.Evidence.Text &&
+                (e.Evidence.Aliases is null ? item.Evidence.Aliases is null :
+                    item.Evidence.Aliases is not null && e.Evidence.Aliases.SequenceEqual(item.Evidence.Aliases))))
+                historical.Add(item);
+        trace($"state=assess candidates={fresh.Length + historical.Count}");
+        trace($"candidates search={fresh.Length} recent={historical.Count}");
+        if (fresh.Length + historical.Count == 0) return new(fresh, [], [], [], null, []);
+        var contexts = fresh.Select(h => search.GetArticleContext(h.Section)).ToArray();
+        var offers = fresh.Select((h, i) => {
             var introduction = contexts[i];
             return new TwoCallCandidate($"c{i + 1}", h.Section.Title,
                 h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
@@ -30,11 +57,15 @@ internal sealed record TwoCallAugury(SearchHit[] Candidates, CompositionEvidence
         var originalOffers = offers;
         if (snippets)
         {
-            var prepared = SnippetPreview.Prepare(inquiry, candidates);
+            var prepared = SnippetPreview.Prepare(inquiry, fresh);
             originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
         }
+        originalOffers = originalOffers.Concat(historical.Select((item, i) => new TwoCallCandidate(
+            $"c{fresh.Length + i + 1}", item.Evidence.Title, item.Evidence.Heading,
+            snippets ? SnippetPreview.Excerpt(item.Evidence.Text, inquiry) : item.Evidence.Text,
+            null, item.Evidence.Aliases ?? []) { Origin = "recent" })).ToArray();
         var request = TwoCall.Project(inquiry, originalOffers, history.Count == 0 ? null : history);
-        return new(candidates, contexts, originalOffers, request, request.Candidates.ToArray());
+        return new(fresh, contexts, historical.ToArray(), originalOffers, request, request.Candidates.ToArray());
     }
 
     public void ValidateSelection(IReadOnlyList<string> selected)
@@ -76,7 +107,7 @@ public static class TwoCall
         inquiry = request.Inquiry,
         interface_context = InterfaceContext.GreetingContext,
         candidates = request.Candidates.Select(c => new {
-            handle = c.Handle, title = c.Title, heading = c.Heading, excerpt = c.Excerpt,
+            handle = c.Handle, origin = c.Origin, title = c.Title, heading = c.Heading, excerpt = c.Excerpt,
             article_introduction = c.Context, aliases = c.Aliases
         })
     }) : JsonSerializer.Serialize(new {
@@ -86,7 +117,7 @@ public static class TwoCall
             ? (object)new { kind = e.Kind, query = e.Query }
             : new { kind = e.Kind, query = e.Query, response = e.Response }),
         candidates = request.Candidates.Select(c => new {
-            handle = c.Handle, title = c.Title, heading = c.Heading, excerpt = c.Excerpt,
+            handle = c.Handle, origin = c.Origin, title = c.Title, heading = c.Heading, excerpt = c.Excerpt,
             article_introduction = c.Context, aliases = c.Aliases
         })
     });
