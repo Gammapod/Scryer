@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `0e8f845` — standardized, 10-command history window.
+**Latest commit:** `f098492` — augury can now select recent research, even if there were no search results.
 
 ## Now
 
@@ -20,10 +20,10 @@ broader product-intent reference. Ideas below are not all approved designs.
 then-current command behavior, independent session windows, record storage,
 provider projections and options. The first exploratory slice changes the recent
 context to the last ten nonempty player-entered commands and has been accepted.
-The next exploratory slice offers augury new and recent scry evidence and awaits
-user review; it does not yet add recently read records independently.
-Follow it with individually tested functional changes: recent read evidence and
-separately projected knowledge and read records; apocrypha
+The augury slice offering new and recent scry evidence has been accepted.
+The next exploratory slice adds recently read records to scry selection and
+speculation context and awaits user review. Follow it with individually tested
+functional changes: separately projected knowledge and read records; apocrypha
 gated on the latest qualifying factual scry with invocation-only knowledge
 neighbors; and retirement of `--one-call` and creative `--new-search`. Design a
 unified vault source catalog and graph with mixed knowledge/record endpoints and

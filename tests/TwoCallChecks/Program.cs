@@ -1,5 +1,83 @@
 using Scryer;
 using System.Text.Json;
+using ScourStore;
+
+var readViews = new SessionContext();
+readViews.BeginTurn();
+readViews.RecordRead(RecordKnowledgeSearch.Evidence(new("fixture", "note", "memo", "body")));
+Check(readViews.AuguryEvidence().Length == 1 && readViews.SpeculationEvidence().Length == 1 &&
+    readViews.SelectedEvidence.Count == 0 && readViews.PastEvidence().Length == 0 && readViews.Trail.Count == 0,
+    "READ recent views exclude selected scry and oracle trail");
+
+var recordFile = Path.Combine(Path.GetTempPath(), $"recent-read-{Guid.NewGuid()}.json");
+try
+{
+    RecordStore.Write(recordFile, [
+        new("r", "sealed", "memo", "sender", "synthetic retained payload\n", "key-never-echo"),
+        new("u", "unsafe", "memo", "sender", "unsafe\u001bbody"),
+        new("t", "second", "memo", "sender", "second payload\n")
+    ]);
+    var store = RecordStore.Load(recordFile);
+    var session = store.CreateSession();
+    var selector = new RecentComposer(r => [r.Candidates.Last().Handle]);
+    var speculate = new ReadSpeculation();
+    var text = new StringWriter();
+    var pathsSeen = new List<string[]>();
+    var shell = new Shell(text, null, new ScryLookup(new RecordKnowledgeSearch(new EmptySearch(),
+        () => session.OpenedRecords().Select(r => new PrimaryRecordSource(r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray()), selector),
+        speculate, colorRoll: () => 99, records: session,
+        oraclePreview: (q, paths) => { pathsSeen.Add(paths.ToArray()); return OfflineOraclePacket.FromGraph(q, [], [], []); });
+    shell.Execute("read r --decrypt key-never-echo");
+    shell.Execute("scour type:memo");
+    shell.Execute("read r --decrypt wrong-key");
+    shell.Execute("read u");
+    shell.Execute("speculate question");
+    Check(speculate.Last.Length == 0 && !session.IsOpen("u"), "READ failed unoffered wrong key and unsafe excluded from speculation");
+    text.GetStringBuilder().Clear();
+    shell.Execute("read r --decrypt key-never-echo");
+    Check(text.ToString() == "synthetic retained payload\n", "READ exact decrypted output");
+    shell.Execute("speculate question");
+    Check(speculate.Last.Length == 1 && speculate.Last[0].Heading.Contains("may be mistaken") &&
+        !text.ToString().Contains("key-never-echo"), "READ successful labeled speculation without key");
+    shell.Execute("preview-oracle");
+    Check(pathsSeen.Single().Length == 0, "READ alone excluded from oracle");
+    shell.Execute("scry unrelated");
+    Check(selector.Request!.Candidates.Single().Origin == "recent" && selector.Evidence.Single().Text.Contains("retained payload") &&
+        !TwoCall.Input(selector.Request).Contains("key-never-echo"), "READ augury selects recent record on search miss");
+    shell.Execute("preview-oracle");
+    Check(pathsSeen.Last().Length == 0, "READ selected primary record excluded from oracle paths");
+    var isolatedSpec = new ReadSpeculation();
+    var isolated = new Shell(new StringWriter(), null, new StubLookup(), isolatedSpec, records: store.CreateSession());
+    isolated.Execute("speculate question");
+    Check(isolatedSpec.Last.Length == 0, "READ separate sessions isolated");
+    var orderSpec = new ReadSpeculation();
+    var orderShell = new Shell(new StringWriter(), null, new StubLookup(), orderSpec, records: store.CreateSession());
+    orderShell.Execute("scour type:memo");
+    orderShell.Execute("read r --decrypt key-never-echo");
+    orderShell.Execute("read t");
+    orderShell.Execute("read r --decrypt wrong-key");
+    orderShell.Execute("speculate question");
+    Check(orderSpec.Last.Select(e => e.Title).SequenceEqual(["Primary source: sealed", "Primary source: second"]),
+        "READ failed reread does not refresh ordering");
+    orderShell.Execute("read r --decrypt key-never-echo");
+    orderShell.Execute("speculate question");
+    Check(orderSpec.Last.Select(e => e.Title).SequenceEqual(["Primary source: second", "Primary source: sealed"]),
+        "READ successful reread moves record to newest position");
+    var expirySession = store.CreateSession();
+    var expirySpec = new ReadSpeculation();
+    var readExpiryShell = new Shell(new StringWriter(), null, new StubLookup(), expirySpec, records: expirySession);
+    readExpiryShell.Execute("scour type:memo");
+    readExpiryShell.Execute("read r --decrypt key-never-echo");
+    for (var i = 0; i < 8; i++) readExpiryShell.Execute("help");
+    readExpiryShell.Execute("read r --decrypt key-never-echo");
+    readExpiryShell.Execute("speculate question");
+    Check(expirySpec.Last.Length == 1, "READ reread refreshes and deduplicates recency");
+    for (var i = 0; i < 9; i++) readExpiryShell.Execute("help");
+    readExpiryShell.Execute("speculate question");
+    Check(expirySpec.Last.Length == 0 && expirySession.IsOpen("r") &&
+        expirySession.Search("retained").Records.Any(r => r.Id == "r"), "READ expires independently of accessed search state");
+}
+finally { File.Delete(recordFile); }
 
 var recentRecord = new LocalEvidence(new("Primary source: note", "Primary source (may be mistaken); type: memo", "retained body"), "private-path")
     { IsPrimaryRecord = true };
@@ -767,6 +845,17 @@ sealed class SessionSearch : IKnowledgeSearch
 {
     public IReadOnlyList<SearchHit> Search(string inquiry) =>
         [new(new KnowledgeSection(inquiry, inquiry, "section", "source " + inquiry, inquiry + ".md", [], []), 1, [])];
+}
+
+sealed class ReadSpeculation : ISpeculation
+{
+    public CompositionEvidence[] Last = [];
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
+    {
+        Last = pastEvidence.ToArray();
+        return "synthetic conjecture";
+    }
 }
 
 sealed class RecentComposer(Func<TwoCallRequest, IReadOnlyList<string>> select) : IEntryComposer, ITwoCallSelector, ISingleScryComposer

@@ -145,7 +145,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 var body = records.Open(readArgs[0], readArgs.Length == 3 ? readArgs[2] : null,
                     text => SafeRecordText(text, true));
                 if (body is null) output.WriteLine("[unavailable]");
-                else output.Write(body);
+                else
+                {
+                    output.Write(body);
+                    var opened = records.OpenedRecords().First(r => r.Descriptor.Id == readArgs[0]);
+                    context.RecordRead(RecordKnowledgeSearch.Evidence(new(opened.Descriptor.Id, opened.Descriptor.Name,
+                        opened.Descriptor.Type, opened.Payload)));
+                }
                 break;
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
@@ -269,7 +275,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     if (lookup is ILocalSessionScryLookup localSessionLookup)
                     {
                         var outcome = localSessionLookup.LookupOutcomeLocal(argument, scryOptions, context.RecentExchanges(),
-                            context.SelectedEvidence.SelectMany(items => items).ToArray(), LookupTrace, researchTrace);
+                            scryOptions.OneCall ? context.SelectedEvidence.SelectMany(items => items).ToArray() :
+                                context.AuguryEvidence(), LookupTrace, researchTrace);
                         result = outcome.Text;
                         sufficientEvidence = outcome.SufficientEvidence;
                         noMatch = outcome.NoMatch;
@@ -421,7 +428,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 try
                 {
                     var recent = context.RecentExchanges();
-                    var past = context.PastEvidence();
+                    var past = context.SpeculationEvidence();
                     if (request.Name == "apocrypha")
                     {
                         past = selectedApocrypha ?? SelectApocryphaEvidence();

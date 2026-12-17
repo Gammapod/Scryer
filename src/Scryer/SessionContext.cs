@@ -24,6 +24,11 @@ internal sealed class SessionContext
         Exchanges.Select(e => (e.Kind, e.Query)).ToArray();
     public IReadOnlyList<string> ToldResponses => Exchanges.Select(e => e.Response).ToArray();
     public IReadOnlyList<IReadOnlyList<LocalEvidence>> SelectedEvidence => turns.SelectMany(t => t.Evidence).ToArray();
+    // Keep read evidence independent of validated scry evidence and refresh it on reread.
+    public IReadOnlyList<LocalEvidence> RecentReads => turns.SelectMany(t => t.Reads)
+        .Reverse().DistinctBy(item => item.Path, StringComparer.Ordinal).Reverse().ToArray();
+    public LocalEvidence[] AuguryEvidence() => SelectedEvidence.SelectMany(items => items).Concat(RecentReads).ToArray();
+    public CompositionEvidence[] SpeculationEvidence() => PastEvidence().Concat(RecentReads.Select(item => item.Evidence)).ToArray();
     public bool HasExchanges => Exchanges.Any();
     public string LatestQuery => Exchanges.Last().Query;
     public SessionExchange[] RecentExchanges() => Exchanges.ToArray();
@@ -32,11 +37,13 @@ internal sealed class SessionContext
     public void RecordExchange(string kind, string query, string response) =>
         Current.Exchanges.Add(new(kind, query, response));
     public void RecordEvidence(IReadOnlyList<LocalEvidence> selected) => Current.Evidence.Add(selected);
+    public void RecordRead(LocalEvidence item) => Current.Reads.Add(item);
 
     private sealed class Turn
     {
         public List<SessionExchange> Exchanges { get; } = [];
         public List<IReadOnlyList<LocalEvidence>> Evidence { get; } = [];
+        public List<LocalEvidence> Reads { get; } = [];
         public List<OracleTrailPreview.ScryRecord> Trail { get; } = [];
     }
 }

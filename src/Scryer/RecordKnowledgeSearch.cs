@@ -7,6 +7,10 @@ public sealed record PrimaryRecordSource(string Id, string Name, string Type, st
 // The supplied view contains only records opened in this session.
 public sealed class RecordKnowledgeSearch(IKnowledgeSearch inner, Func<IReadOnlyList<PrimaryRecordSource>> opened) : IKnowledgeSearch
 {
+    public static LocalEvidence Evidence(PrimaryRecordSource record) =>
+        new(new($"Primary source: {record.Name}", $"Primary source (may be mistaken); type: {record.Type}",
+            record.Payload, []), "\0record:" + record.Id) { IsPrimaryRecord = true };
+
     public void Validate() => inner.Validate();
 
     public IReadOnlyList<SearchHit> Search(string inquiry)

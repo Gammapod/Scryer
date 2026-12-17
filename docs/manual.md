@@ -133,6 +133,15 @@ entered by the user is still sent unchanged even if it contains those details.
 Local packages, encrypted stores and this projection are not access control
 against a person controlling the files or process.
 
+A successful `read` also places the record in recent context for two-call scry
+selection and speculation. A successful reread refreshes its position; a failed
+read does not. The recent entry expires with its command window, independently
+of the session-long opened state. Recent reads are sent as labeled primary-source
+evidence, not yet in a separate provider payload group. `--one-call` does not
+receive this recent-read context. A read alone does not add an oracle anchor or
+apocrypha evidence; a record selected by a later scry follows the current
+selected-evidence policies.
+
 `oracle` bypasses parsing. It also runs automatically after a two-call scry with
 no candidates from either source or an empty selection, visibly marked `[ORACLE] (automatic)`.
 One-call still triggers it on an empty fresh search. It sends the structured pathway,
@@ -183,9 +192,8 @@ See [provider setup](provider-setup.md) for credential removal and revocation.
 Recent context is scoped to the last ten nonempty player-entered commands,
 including the current command. Help and failed commands count; blank input does
 not. Automatic commands share their triggering command's slot. Exchanges,
-validated-scry evidence and the oracle trail expire with their command; accessed
-record state and color counters remain for the session. A successful read does
-not yet independently add its payload to recent evidence.
+validated-scry evidence, recent reads and the oracle trail expire with their
+command; accessed record state and color counters remain for the session.
 
 Speculation uses the selected composition provider and sends it recent
 inquiries and generated responses in that window, including earlier hypotheses and
@@ -195,7 +203,7 @@ required within the command window, and its query is reused for the request. Suc
 creative exchanges retain that query, including automatic invocations.
 An explicit question overrides it. By default, the request includes the projected sections or full
 article bodies actually sent to the scry composer for validated scrys in that
-window, not all search results. Both
+window, along with recently read records, not all search results. Both
 sufficient and insufficient accepted entries count; no-match and rejected
 entries do not. Identical title, heading and text items are
 deduplicated; overlapping but different excerpts are not. The former
@@ -269,14 +277,14 @@ from distinct additional article paths whose title or alias matches consecutive
 inquiry words case-insensitively, then fills to 20 in rank order. A matching
 name must contain a word longer than one character. This is not a relevance guarantee.
 
-The selector also receives previously selected validated-scry evidence still in
-the command window as `recent` candidates, after the fresh `search` candidates.
+The selector also receives previously selected validated-scry evidence and
+recently read records still in the command window as `recent` candidates, after
+the fresh `search` candidates.
 Exact duplicates with the same local provenance and source kind are collapsed;
 distinct sources remain separate. A reselected item is retained in the current
 command's evidence. Its local path and record marker stay local. Recent candidates
 are supplied even when fresh search finds nothing; the normal trace reports
-`candidates search=... recent=...`. This does not yet add a record immediately
-after `read`: it must first have been selected by a scry.
+`candidates search=... recent=...`.
 
 The selector receives the kind and query from recent exchanges in the command window,
 including creative exchanges, plus responses from all scry exchanges in that

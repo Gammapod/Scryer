@@ -75,7 +75,7 @@ Missing-inquiry handling has **no dedicated test**.
 ### CMD-04 — Speculation uses recent exchanges and evidence
 The experimental command has a visible mode heading; it uses the user's optional
 `--start-label` inline opening, and sends recent exchanges and deduplicated
-projected evidence from validated scrys in the ten-command window to the selected composer
+projected evidence from validated scrys and recently read records in the ten-command window to the selected composer
 by default. `--past-searches` is
 retired and rejected; `--new-search` requires a question and adds up to three
 projected results. An undirected request requires a previous exchange and uses
@@ -101,6 +101,10 @@ speculation preserves original question and receives past evidence`; `custom
 speculation opening shares the response line`; `missing speculation opening rejected`;
 `SESSION questionless creative commands reuse latest query across modes`; `OpenRouter speculation sends
 history and question`; `ChatGPT speculation request includes session history`.
+`TwoCallChecks` checks `READ successful labeled speculation without key`,
+`READ failed unoffered wrong key and unsafe excluded from speculation`,
+`READ successful reread moves record to newest position`, and
+`READ expires independently of accessed search state`.
 Live speculation quality and history isolation in a full mixed session are
 **untested**.
 
@@ -158,6 +162,13 @@ Open state is in memory only. The session log redacts read inputs, but can recor
 payload output; terminal echo and external capture are outside its control.
 This is not a security guarantee.
 
+A safe successful read additionally records a labeled primary source in the
+ten-command recent-read view; a successful reread refreshes its position. Failed
+reads do not add or refresh an entry. The recent view is separate from accessed
+state, selected-scry evidence, oracle trail and apocrypha evidence. Two-call
+augury may offer it and speculation receives it; one-call does not receive this
+new read projection. This does not yet provide separate provider payload groups.
+
 **Tests:** `encrypted body not plaintext on disk`, `open requires offered id`,
 `prefix and hidden encrypted body`, `phrase`, `conjunction exclusion`,
 `fields offer encrypted record`, `wrong key fails`, `decrypt and open`,
@@ -170,6 +181,13 @@ This is not a security guarantee.
 `failed key is not echoed`, `disabled records do not leak key`,
 `startup loads records and redacts read input from log` in
 `tests/ScourStoreChecks`. These are synthetic offline checks, not a security audit.
+`TwoCallChecks` checks `READ exact decrypted output`, `READ augury selects recent
+record on search miss`, `READ failed reread does not refresh ordering`,
+`READ reread refreshes and deduplicates recency`, `READ separate sessions isolated`,
+`READ alone excluded from oracle`, and `READ selected primary record excluded from
+oracle paths`. `READ recent views exclude selected scry and oracle trail` checks
+the internal separation used by apocrypha and oracle; it does not establish
+model behavior.
 
 ### RECORD-BOUNDARY — Opened primary sources and oracle projection
 Opened records can be added to article search as separately marked primary
@@ -427,7 +445,8 @@ up to 50 ranked hits, promotes up to four hits from additional distinct article
 paths with a title or alias matching consecutive inquiry words ignoring case
 (with a word longer than one character), then fills to 20 in rank order.
 The selector sees handles, titles, headings, aliases, leading 500-character
-excerpts and available introductions, plus recent validated-scry evidence
+excerpts and available introductions, plus recent validated-scry evidence and
+recently read records
 from the command window as separately labeled candidates. Exact duplicates with
 the same local provenance, kind, text and aliases collapse; distinct provenance
 or source kinds remain separate. Recent evidence is offered after fresh candidates

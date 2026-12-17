@@ -41,9 +41,11 @@ reads reject controls other than LF, format characters, Unicode line/paragraph
 separators, and malformed UTF-16 before opening. The input log redacts complete
 `read` commands, but terminals or external input capture can still echo keys;
 keys cannot contain whitespace in this command syntax. Successful opened
-records become candidates in subsequent scry searches, which may send selected
-content to the configured provider; scour and read themselves make no provider
-calls.
+records become candidates in subsequent scry searches. Recent successful reads
+also become candidates for two-call augury and evidence for speculation during
+the ten-command window. These workflows may send record content to the configured
+provider; scour and read themselves make no provider calls. A failed read does
+not refresh that window, and expiration does not revoke opened state.
 
 Search uses implicit AND or explicit `AND`, `-` exclusions, word prefixes,
 quoted contiguous word phrases, exact `type:` and `from:` fields (quoted values
