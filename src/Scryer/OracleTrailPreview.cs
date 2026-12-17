@@ -3,7 +3,7 @@ namespace Scryer;
 // Bounded research provenance and supporting graph projection.
 public static class OracleTrailPreview
 {
-    public const int MaxRows = 10000, MaxNodes = 40, MaxEdges = 80, MaxStops = 8, MaxItems = 16;
+    public const int MaxRows = 10000, MaxNodes = 40, MaxEdges = 80, MaxStops = 10, MaxItems = 16;
     public sealed record SelectedItem(string? Path, string Title, string Heading, bool MetadataTruncated);
     public sealed record ScryRecord(string Query, bool QueryTruncated, string Outcome, bool? SufficientEvidence,
         IReadOnlyList<SelectedItem> Evidence, bool ItemsOmitted);

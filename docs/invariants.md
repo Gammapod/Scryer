@@ -74,9 +74,8 @@ Missing-inquiry handling has **no dedicated test**.
 
 ### CMD-04 — Speculation uses recent exchanges and evidence
 The experimental command has a visible mode heading; it uses the user's optional
-`--start-label` inline opening, and sends up to eight
-recent scry/speculation/apocrypha exchanges and deduplicated projected evidence
-from the last eight validated scrys (a separate window) to the selected composer
+`--start-label` inline opening, and sends recent exchanges and deduplicated
+projected evidence from validated scrys in the ten-command window to the selected composer
 by default. `--past-searches` is
 retired and rejected; `--new-search` requires a question and adds up to three
 projected results. An undirected request requires a previous exchange and uses
@@ -95,8 +94,8 @@ speculation searches and projects evidence`; `past evidence can be supplied
 without a new search`; `speculation options pass prior scry evidence and request
 new search`; `speculation defaults to recent scry evidence without new search`;
 `speculation deduplicates identical past evidence`; `retired past-searches
-option is rejected`; `SESSION speculation uses last eight validated scrys independently of exchange history`;
-`SESSION validated evidence survives creative exchanges no-match and rejected entry`; `new
+option is rejected`; `SESSION speculation uses evidence from the shared command window`;
+`SESSION evidence expires with its command despite creative exchanges and failed scries`; `new
 search requires a query`; `unknown speculation options are rejected`; `inferred
 speculation preserves original question and receives past evidence`; `custom
 speculation opening shares the response line`; `missing speculation opening rejected`;
@@ -107,9 +106,9 @@ Live speculation quality and history isolation in a full mixed session are
 
 ### APO-01 — Explicit apocrypha uses creative session context
 `apocrypha [question] [--new-search] [--start-label <label>]` bypasses semantic
-parsing and shares speculation's last-eight exchange window, optional bounded
-fresh search, deduplication, validation and failure recovery. Within the separate
-last-eight-validated-scry evidence window, it requires evidence from the latest
+parsing and shares speculation's command window, optional bounded
+fresh search, deduplication, validation and failure recovery. Within the
+window it requires evidence from the latest
 validated scry; earlier evidence is included when its article is the same as, or
 has a direct semantic relationship in either direction to, a latest-evidence
 article. Identities and edges remain local and graph failure stops composition.
@@ -256,17 +255,22 @@ serialization and mocked provider checks, not live evaluation.
 
 ### CTX-01 — Distinct session context views
 The session context owner exposes labeled views of recent investigation prompts,
-told responses and locally selected validated-scry evidence. Exchange projections
-retain their original ordering and kinds; the evidence window remains independent
-and retains local provenance until task-specific projection. These internal views
-do not themselves grant evidence status to responses or change provider payloads,
-budgets, deduplication or failure handling.
+told responses and locally selected validated-scry evidence. These and the oracle
+trail use the last ten nonempty player-entered commands, including the current
+command. Failed commands and help count; blank inputs do not. Automatic invocations
+share their triggering command's slot. Entries retain ordering, kinds and local
+provenance until task-specific projection. The window does not reset session-long
+record access or color state and does not grant evidence status to responses.
 
 **Tests:** `TwoCallChecks` checks `CTX-01 new context has independent empty views`,
 `CTX-01 trail recording leaves exchange and evidence windows unchanged`,
 `CTX-01 mixed prompts and told responses retain
-pairing and order`, `CTX-01 evidence batches retain independent window and local
-provenance`, and `CTX-01 selector preserves absent empty and withheld context`.
+pairing and order`, `CTX-01 evidence batches retain command window and local
+provenance`, `CTX automatic exchanges and evidence share one of ten turns`,
+`CTX eviction removes all projections and reports omitted trail`,
+`CTX failure counts and expired inquiry is unavailable`, `CTX blank input does not
+evict questionless inquiry`, and `CTX-01 selector preserves absent empty and
+withheld context`.
 The latter characterizes selector serialization; CMD-04, APO-01, SW-03 and FLAT-01 trace
 the existing mixed-session, provenance, budget and provider-boundary checks.
 These checks do not establish semantic grounding.
@@ -279,21 +283,24 @@ Vault metadata warnings do not currently block package creation.
 
 ### SW-03 — Composition context is bounded
 Composition uses at most three provider-selected sections plus their available
-deduplicated introductions, alongside deduplicated evidence from the last eight
-validated scrys and up to eight recent exchanges. Prior evidence may support the
+deduplicated introductions, alongside deduplicated evidence from validated scrys
+and recent exchanges in the command window. Prior evidence may support the
 answer; generated history is explicitly not source evidence. The selector
 receives recent queries and scry responses as described under FLAT-01. Session evidence retained for a successful scry is
 only its newly selected evidence, avoiding recirculation. Each evidence item is
 capped at 24,000 UTF-16 characters; inquiry, history fields and evidence share
 an 80,000-character budget, excluding serialization and instructions. History
-kind, query and response are separately capped at 32, 2,000 and 3,000 characters.
+kind, query and response are separately capped at 32, 2,000 and 3,000 characters;
+history is additionally capped at 60,000 characters within the aggregate budget.
 These bounds and prompt instructions do not prove grounding or an access policy.
 
 **Tests:** `TwoCallChecks` checks introduction deduplication and truncated
 evidence, `SESSION factual recent mixed history`, `SESSION factual evidence
 window excludes recirculated old evidence`, `SESSION deduplicates prior evidence
 without capturing it`, `SESSION factual aggregate budget includes history`, and
-`SESSION factual prompt separates history`; `SW-07 SQLite scry composes from ranked bounded package evidence`.
+`SESSION factual prompt separates history`; `CTX many exchanges retain entries
+while aggregate truncation is traced`; `CTX more than eight short exchanges do not
+falsely report truncation`; `SW-07 SQLite scry composes from ranked bounded package evidence`.
 Mixed-mode semantic isolation and live grounding remain untested.
 
 ### SW-04 — Composition uses the editorial research prompt
@@ -420,8 +427,8 @@ up to 50 ranked hits, promotes up to four hits from additional distinct article
 paths with a title or alias matching consecutive inquiry words ignoring case
 (with a word longer than one character), then fills to 20 in rank order.
 The selector sees handles, titles, headings, aliases, leading 500-character
-excerpts and available introductions, plus the kind and query from up to eight
-recent exchanges, plus the responses of scry exchanges regardless of sufficiency,
+excerpts and available introductions, plus the kind and query from recent
+exchanges in the command window, plus the responses of scry exchanges regardless of sufficiency,
 including recorded no-match and validation-failure messages. It does not receive
 creative responses or previous evidence. This history is untrusted context, not
 evidence. It may choose zero to three distinct
@@ -433,7 +440,7 @@ There is no access policy or live relevance, compatibility or grounding proof.
 
 Inquiry is capped at 2,000 UTF-16 characters, titles and headings at 256,
 introductions at 4,000, and total candidate and synthesis contexts separately at
-80,000; selection includes recent history fields and synthesis includes history
+80,000; selection includes recent history fields capped at 60,000 characters, and synthesis includes history
 in its budget. Selector history kind, query and response are capped at 32, 2,000
 and 3,000 characters. Fields and evidence are truncated with visible markers, with budgets
 shared among items and then fields; unused space is redistributed. Aliases are
@@ -570,8 +577,8 @@ These are offline scripted checks, not an evaluation of model judgments.
 ### COLOR-02 — Evidence-gated automatic apocrypha
 After the speculation check in unlocked color, the current scry must be validated and have
 evidence and the deduplicated evidence selected for no-argument apocrypha must
-contain more than four items. Selection uses the last eight validated scrys,
-independent of the exchange-history window. An eligible check uses an independent 5%
+contain more than four items. Selection uses validated scrys in the command
+window. An eligible check uses an independent 5%
 chance, rising five percentage points per failed roll to 100%; successful
 apocrypha resets it, while failed generation does not. The normal no-argument
 command performs no fresh search, and failures preserve the scry and return
@@ -707,7 +714,7 @@ This is an illustrative experiment, not a product or access policy.
 `ORACLE packet standalone command is synthetic and rejects unknown scenarios`.
 
 The explicit interactive `preview-oracle` separately resolves retained local
-evidence paths from the last eight accepted evidence windows against the current
+evidence paths from accepted scrys in the command window against the current
 v5 package. IDs must be unique case-insensitively and edge paths and IDs must
 agree exactly. When no usable anchors remain, the explicit ID `galaxy.orr` is
 resolved case-insensitively and must be unique; short IDs and suffixes are not
@@ -720,13 +727,13 @@ Package failure is reported; this is not an access-control boundary.
 **Tests:** `ORACLE fallback resolves explicit real-format identity`;
 `ORACLE local graph resolves paths and endpoint identities without guessing`;
 `ORACLE local preview bounds fields and reports package failures`;
-`ORACLE interactive preview uses retained eight evidence windows and compiled package`.
+`ORACLE interactive preview uses command-window evidence and compiled package`.
 
 The experimental trail object is shared by the interactive preview and explicit
 oracle without altering the exchange and validated-evidence windows. At
 recording time it associates query, outcome, sufficiency and selected evidence
-metadata, never ranked hits, retaining the last eight scry attempts independently
-of creative turns. No-match, empty-selection, rejected and failed attempts have
+metadata, never ranked hits, retaining scry attempts in the command window.
+No-match, empty-selection, rejected and failed attempts have
 no selected evidence; validated empty remains distinct. Legacy adapters preserve
 their existing approximation of acceptance. Capture caps queries at 2,000,
 title/heading at 256, local path at 1,024 UTF-16 units and items at 16; flags

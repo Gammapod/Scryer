@@ -78,7 +78,7 @@ support may render the box and bullet poorly.
 | `read <id> [--decrypt <key>]` | Open a previously offered record and write its payload without an added newline. No model call. |
 | `scry [--one-call\|--snippets] [--alias] <inquiry>` | Search and answer; `--one-call` skips selection, `--snippets` changes selector excerpts, and `--alias` adds aliases in one-call mode. |
 | `scry --help` | Print scry usage. No model call. |
-| `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from up to eight recent exchanges and evidence from the last eight validated scrys, optionally including new search evidence and a custom opening. |
+| `speculate [question] [--new-search] [--start-label <label>]` | Generate conjecture from recent exchanges and validated-scry evidence in the command window, optionally including new search evidence and a custom opening. |
 | `apocrypha [question] [--new-search] [--start-label <label>]` | Generate a hypothetical anecdote using recent exchanges and relationship-filtered scry evidence, optionally with new search and a custom opening. |
 | `oracle [query]` | Explicitly ask the selected provider where the bounded graph suggests an answer might be found. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
@@ -136,8 +136,8 @@ against a person controlling the files or process.
 `oracle` bypasses parsing. It also runs automatically after a scry with no search
 candidates or an empty selection, visibly marked `[ORACLE] (automatic)`. It sends the structured pathway,
 observations, one-hop supporting graph and source previews also shown by
-`preview-oracle`. A supplied query overrides the latest recorded query;
-without either it asks literally `What is Orr?`. Missing or ambiguous fallback,
+`preview-oracle`. A supplied query overrides the latest recorded query in the
+command window; without either it asks literally `What is Orr?`. Missing or ambiguous fallback,
 package errors, invalid options and queries over 2,000 UTF-16 units stop before
 composition. Empty relationships are allowed. Successful responses (up to 3,000
 characters) are recorded as oracle exchanges, not evidence. Failure returns control
@@ -179,15 +179,22 @@ another provider does not change the selection until setup succeeds. An explicit
 provider model startup option overrides the saved selection for that launch.
 See [provider setup](provider-setup.md) for credential removal and revocation.
 
-Speculation uses the selected composition provider and sends it up to eight
-recent inquiries and generated responses, including earlier hypotheses and
+Recent context is scoped to the last ten nonempty player-entered commands,
+including the current command. Help and failed commands count; blank input does
+not. Automatic commands share their triggering command's slot. Exchanges,
+validated-scry evidence and the oracle trail expire with their command; accessed
+record state and color counters remain for the session. A successful read does
+not yet independently add its payload to recent evidence.
+
+Speculation uses the selected composition provider and sends it recent
+inquiries and generated responses in that window, including earlier hypotheses and
 apocrypha, whether
 or not session logging is enabled. With no question a previous exchange is
-required, and its query is reused for the request. Successful questionless
+required within the command window, and its query is reused for the request. Successful questionless
 creative exchanges retain that query, including automatic invocations.
 An explicit question overrides it. By default, the request includes the projected sections or full
-article bodies actually sent to the scry composer for the last eight validated
-scrys, independently of the exchange window, not all search results. Both
+article bodies actually sent to the scry composer for validated scrys in that
+window, not all search results. Both
 sufficient and insufficient accepted entries count; no-match and rejected
 entries do not. Identical title, heading and text items are
 deduplicated; overlapping but different excerpts are not. The former
@@ -208,7 +215,7 @@ evidence, and does not enable a new search. Subsequent factual scrys can receive
 speculation as history, but are instructed not to use it as source evidence.
 
 `apocrypha` is an explicit command that bypasses intent parsing; it may also be
-invoked automatically during color as described below. It uses the same eight-exchange history
+invoked automatically during color as described below. It uses the same command-window history
 as `speculate`, but includes only the most recent validated scry's evidence and
 evidence from the same article or directly connected articles among the earlier
 validated scrys in the evidence window. Either relationship direction counts;
@@ -261,7 +268,7 @@ from distinct additional article paths whose title or alias matches consecutive
 inquiry words case-insensitively, then fills to 20 in rank order. A matching
 name must contain a word longer than one character. This is not a relevance guarantee.
 
-The selector receives the kind and query from up to eight recent exchanges,
+The selector receives the kind and query from recent exchanges in the command window,
 including creative exchanges, plus responses from all scry exchanges in that
 window, whether sufficient, insufficient, no-match or validation-failure.
 It does not receive creative responses or prior evidence. This history is
@@ -285,8 +292,8 @@ Invalid selections and provider
 failures fail without fallback.
 
 Selected sections and available introductions are sent to synthesis, together
-with up to eight recent exchanges and deduplicated evidence from the last eight
-validated scrys, using separate windows as in speculation. Prior evidence may
+with recent exchanges and deduplicated evidence from validated scrys in the
+command window. Prior evidence may
 support factual answers; the prompt says generated history is not source evidence.
 That instruction does not guarantee semantic compliance. Only newly selected
 evidence is retained for the current scry, so prior evidence is not refreshed in
@@ -302,7 +309,9 @@ includes recent history fields in its budget, with kind, query and scry response
 capped at 32, 2,000 and 3,000 characters. Synthesis
 shares this budget across inquiry, history fields and evidence, excluding
 instructions and serialization. History kind, query and response are limited to
-32, 2,000 and 3,000 characters respectively. Evidence items are limited to
+32, 2,000 and 3,000 characters respectively. Selector and synthesis history
+each have a further 60,000-character cap within their respective aggregate
+budgets, so the full command window may be truncated. Evidence items are limited to
 24,000 characters. Oversized fields are truncated
 with a `[truncated]` marker; aliases are limited to 4,000 characters each and
 16 entries including an omission marker. Budgets are shared deterministically among items and then fields,
@@ -622,7 +631,7 @@ this is not a general-purpose input or disclosure policy.
 
 In an interactive session, `preview-oracle` explicitly prints a structured report
 using local paths retained from
-the last eight accepted scry evidence windows. It reads the current v5 compiled
+validated scry evidence in the last ten player-entered commands. It reads the current v5 compiled
 package, not the vault, and makes no provider call or generated answer. It never
 runs automatically and does not affect speculation. Uniquely resolved IDs are
 selected in retained evidence order; if none are usable, the explicit ID
@@ -640,8 +649,8 @@ is important: queries, excerpts and graph identities and predicates may reveal
 setting information. Review output before sharing; this is not an access boundary
 or a relevance judgment.
 
-The indented JSON report first shows up to eight recent scry attempts in
-investigation order, independent of intervening creative exchanges. At recording
+The indented JSON report first shows recent scry attempts in the command window in
+investigation order. At recording
 time each stop associates its query, outcome, sufficiency when available, and
 selected article/section metadata; it does not use ranked search hits as evidence.
 Outcomes distinguish validated (including a validated empty evidence set),

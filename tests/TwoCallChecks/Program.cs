@@ -26,28 +26,79 @@ var batches = Enumerable.Range(0, 10).Select(i => i == 7
     ? Array.Empty<LocalEvidence>()
     : new[] { new LocalEvidence(new CompositionEvidence($"title-{i}", "heading", $"text-{i}"),
         i == 8 ? null : $"path-{i}.md") }).ToArray();
-foreach (var batch in batches) sessionContext.RecordEvidence(batch);
-foreach (var exchange in exchanges) sessionContext.RecordExchange(exchange.Kind, exchange.Query, exchange.Response);
-var expectedExchanges = exchanges.TakeLast(8).ToArray();
-var expectedBatches = batches.TakeLast(8).ToArray();
+for (var i = 0; i < exchanges.Length; i++)
+{
+    sessionContext.BeginTurn();
+    sessionContext.RecordExchange(exchanges[i].Kind, exchanges[i].Query, exchanges[i].Response);
+    if (i < batches.Length) sessionContext.RecordEvidence(batches[i]);
+}
+var expectedExchanges = exchanges.TakeLast(10).ToArray();
+var expectedBatches = batches.Skip(1).ToArray();
 Check(sessionContext.InvestigationPrompts.SequenceEqual(expectedExchanges.Select(e => (e.Kind, e.Query))) &&
     sessionContext.ToldResponses.SequenceEqual(expectedExchanges.Select(e => e.Response)) &&
     sessionContext.RecentExchanges().SequenceEqual(expectedExchanges) &&
     sessionContext.LatestQuery == "query-10" && sessionContext.HasExchanges,
     "CTX-01 mixed prompts and told responses retain pairing and order");
-Check(sessionContext.SelectedEvidence.Count == 8 &&
+Check(sessionContext.SelectedEvidence.Count == 9 &&
     sessionContext.SelectedEvidence.Zip(expectedBatches).All(pair => pair.First.SequenceEqual(pair.Second)) &&
-    sessionContext.SelectedEvidence[5].Count == 0 &&
-    sessionContext.SelectedEvidence[6][0].Path is null &&
-    sessionContext.SelectedEvidence[7][0].Path == "path-9.md" &&
+    sessionContext.SelectedEvidence[6].Count == 0 &&
+    sessionContext.SelectedEvidence[7][0].Path is null &&
+    sessionContext.SelectedEvidence[8][0].Path == "path-9.md" &&
     sessionContext.PastEvidence().SequenceEqual(expectedBatches.SelectMany(batch => batch).Select(item => item.Evidence)),
-    "CTX-01 evidence batches retain independent window and local provenance");
+    "CTX-01 evidence batches retain command window and local provenance");
 var priorProjection = sessionContext.RecentExchanges();
 sessionContext.RecordTrail("trail-only", "failure", null, []);
 Check(sessionContext.RecentExchanges().SequenceEqual(priorProjection) &&
-    sessionContext.SelectedEvidence.Count == 8 && sessionContext.Trail.Count == 1 &&
+    sessionContext.SelectedEvidence.Count == 9 && sessionContext.Trail.Count == 1 &&
     !sessionContext.TrailOmitted,
     "CTX-01 trail recording leaves exchange and evidence windows unchanged");
+var window = new SessionContext();
+window.BeginTurn();
+window.RecordExchange("scry", "first", "answer");
+window.RecordExchange("speculate", "first", "automatic");
+window.RecordEvidence([new(new("t", "h", "e"), "p")]);
+window.RecordTrail("first", "validated", true, []);
+for (var i = 0; i < 9; i++) window.BeginTurn();
+Check(window.RecentExchanges().Length == 2 && window.Trail.Count == 1 && !window.TrailOmitted,
+    "CTX automatic exchanges and evidence share one of ten turns");
+window.BeginTurn();
+Check(!window.HasExchanges && window.PastEvidence().Length == 0 && window.Trail.Count == 0 && window.TrailOmitted,
+    "CTX eviction removes all projections and reports omitted trail");
+var turnComposer = new SessionComposer();
+var turnOut = new StringWriter();
+var turnShell = new Shell(turnOut, null, new ScryLookup(new SessionSearch(), turnComposer), new TopicSpeculation(), colorRoll: () => 99);
+turnShell.Execute("scry first");
+for (var i = 0; i < 8; i++) turnShell.Execute("help");
+turnShell.Execute("   ");
+turnShell.Execute("scry --bad");
+turnShell.Execute(" ");
+turnShell.Execute("speculate");
+Check(turnOut.ToString().Contains("No active inquiry"), "CTX failure counts and expired inquiry is unavailable");
+var blankOut = new StringWriter();
+var blankShell = new Shell(blankOut, null, new StubLookup(), new TopicSpeculation());
+blankShell.Execute("scry first");
+for (var i = 0; i < 8; i++) blankShell.Execute("help");
+blankShell.Execute(" ");
+blankShell.Execute("speculate");
+Check(!blankOut.ToString().Contains("No active inquiry"), "CTX blank input does not evict questionless inquiry");
+var many = Enumerable.Range(0, 24).Select(i => new SessionExchange("scry", new string('q', 2000), new string('r', 3000))).ToArray();
+var manyTrace = new List<string>();
+var manyComposer = new SessionComposer();
+new ScryLookup(new SessionSearch(), manyComposer).LookupOutcome("x", new(), many, [], manyTrace.Add);
+Check(manyComposer.Selections[0].RecentQueries!.Count == 24 && manyComposer.Calls[0].History.Count == 24 &&
+    manyTrace.Contains("context=truncated stage=selection") && manyTrace.Contains("context=truncated stage=synthesis") &&
+    manyComposer.Calls[0].History.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length) <= 60000,
+    "CTX many exchanges retain entries while aggregate truncation is traced");
+var shortTrace = new List<string>();
+var shortComposer = new SessionComposer();
+var shortHistory = Enumerable.Range(0, 12).Select(i => new SessionExchange("scry", $"q{i}", "answer")).ToArray();
+new ScryLookup(new SessionSearch(), shortComposer).LookupOutcome("x", new(), shortHistory, [], shortTrace.Add);
+Check(shortComposer.Selections[0].RecentQueries!.Count == 12 && shortComposer.Calls[0].History.Count == 12 &&
+    !shortTrace.Any(t => t.StartsWith("context=truncated", StringComparison.Ordinal)),
+    "CTX more than eight short exchanges do not falsely report truncation");
+var tenStops = Enumerable.Range(0, 10).Select(i => OracleTrailPreview.Capture($"q{i}", "failure", null, [])).ToArray();
+var tenReport = OracleTrailPreview.BuildRecords(tenStops, false, [], []);
+Check(tenReport.Stops.Count == 10 && !tenReport.EarlierStopsOmitted, "CTX oracle trail retains ten stops without omission");
 // FLAT-01: absent history differs from an empty window; an empty scry response is retained.
 var absentHistory = TwoCall.Input(TwoCall.Project("q", [], null));
 var emptyHistory = TwoCall.Input(TwoCall.Project("q", [], []));
@@ -117,11 +168,11 @@ foreach (var snippets in new[] { false, true })
     new ScryLookup(search, historyComposer).LookupOutcome("current", new ScryOptions(Snippets: snippets),
         selectorHistory, [new CompositionEvidence("private-evidence", "h", "secret prior text")], _ => { }, historyEvents.Add);
     var serialized = TwoCall.Input(historyComposer.Request!);
-    Check(historyComposer.Request!.RecentQueries!.Count == 8 &&
-        historyComposer.Request.RecentQueries[0].Query == "query-2" &&
+    Check(historyComposer.Request!.RecentQueries!.Count == 10 &&
+        historyComposer.Request.RecentQueries[0].Query == "query-0" &&
         historyComposer.Request.RecentQueries[^1].Kind == "apocrypha" &&
         serialized.Contains("private-response-2") && serialized.Contains("private-response-8") &&
-        !serialized.Contains("private-response-1\"") && !serialized.Contains("private-response-9") &&
+        serialized.Contains("private-response-1\"") && !serialized.Contains("private-response-9") &&
         !serialized.Contains("private-evidence") &&
         !serialized.Contains("secret prior text"), $"selector scry responses and mixed queries snippets={snippets}");
     Check(historyEvents.Any(e => e.Contains("selector_request") && e.Contains("query-9")),
@@ -584,7 +635,7 @@ for (var i = 0; i < 9; i++) sessionShell.Execute($"scry q{i}");
 sessionShell.Execute("speculate a hypothesis");
 sessionShell.Execute("scry --one-call final");
 var sessionCall = sessionComposer.Calls[^1];
-Check(sessionCall.History.Count == 8 && sessionCall.History.Any(e => e.Kind == "speculate") &&
+Check(sessionCall.History.Count == 9 && sessionCall.History.Any(e => e.Kind == "speculate") &&
     sessionCall.History.All(e => e.Query != "q0"), "SESSION factual recent mixed history");
 Check(sessionCall.Evidence.Any(e => e.Text == "source q1") &&
     sessionCall.Evidence.All(e => e.Text != "source q0") &&
@@ -616,7 +667,7 @@ var largeHistory = Enumerable.Range(0, 12).Select(i => new SessionExchange("spec
 var largePast = Enumerable.Range(0, 8).Select(i => new CompositionEvidence($"old {i}", "heading", new string('s', 24000))).ToArray();
 new ScryLookup(new SessionSearch(), largeComposer).LookupOutcome("x", new(), largeHistory, largePast, _ => { });
 var largeCall = largeComposer.Calls[0];
-Check(largeCall.History.Count == 8 && largeCall.Evidence.Sum(e => e.Title.Length + e.Heading.Length + e.Text.Length +
+Check(largeCall.History.Count == 12 && largeCall.Evidence.Sum(e => e.Title.Length + e.Heading.Length + e.Text.Length +
     (e.Aliases?.Sum(a => a.Length) ?? 0)) + largeCall.History.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length) + 1 <= 80000,
     "SESSION factual aggregate budget includes history");
 foreach (var oneCall in new[] { false, true })

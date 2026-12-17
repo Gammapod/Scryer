@@ -61,6 +61,12 @@ internal static class ScryContext
         var shares = Shares(sizes, budget);
         return fields.Select((s, i) => Cut(s, shares[i])).ToArray();
     }
+    public static SessionExchange[] History(SessionExchange[] history, int budget)
+    {
+        var fields = history.SelectMany(e => new[] { e.Kind, e.Query, e.Response }).ToArray();
+        var fitted = Fit(fields, Math.Max(0, budget));
+        return history.Select((_, i) => new SessionExchange(fitted[i * 3], fitted[i * 3 + 1], fitted[i * 3 + 2])).ToArray();
+    }
     public static TwoCallCandidate[] Candidates(TwoCallCandidate[] candidates, int budget)
     {
         var prepared = candidates.Select(c => c with {

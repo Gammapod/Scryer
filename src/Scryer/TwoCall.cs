@@ -64,8 +64,11 @@ public static class TwoCall
             if (length > 0 && char.IsHighSurrogate(value[length - 1]) && char.IsLowSurrogate(value[length])) length--;
             return value[..length] + marker;
         }
-        var recent = history?.TakeLast(8).Select(e => new SelectorQuery(Limit(e.Kind, 32), Limit(e.Query, 2000),
-            e.Kind == "scry" ? Limit(e.Response, 3000) : null)).ToArray();
+        var limited = history?.Select(e => new SessionExchange(Limit(e.Kind, 32), Limit(e.Query, 2000),
+            e.Kind == "scry" ? Limit(e.Response, 3000) : "")).ToArray();
+        var fitted = limited is null ? null : ScryContext.History(limited, Math.Min(60000, EdgeWalk.MaxContext - inquiry.Length));
+        var recent = fitted?.Select((e, i) => new SelectorQuery(e.Kind, e.Query,
+            history![i].Kind == "scry" ? e.Response : null)).ToArray();
         var remaining = EdgeWalk.MaxContext - inquiry.Length - (recent?.Sum(e => e.Kind.Length + e.Query.Length + (e.Response?.Length ?? 0)) ?? 0);
         return new(inquiry, ScryContext.Candidates(candidates, remaining), recent);
     }

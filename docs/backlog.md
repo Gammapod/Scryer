@@ -12,14 +12,15 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `003f059` — record searching - working prototype.
+**Latest commit:** `a282e84` — refactor session and augury boundaries.
 
 ## Now
 
-**Session and source policy refactor.** The architectural checkpoint preserves
-current command behavior, existing independent session windows, record storage,
-provider projections and options. Follow it with individually tested functional
-changes: a ten-player-command context window; augury selection from new and
+**Session and source policy refactor.** The architectural checkpoint preserved
+then-current command behavior, independent session windows, record storage,
+provider projections and options. The first exploratory slice changes the recent
+context to the last ten nonempty player-entered commands; it awaits user review.
+Follow it with individually tested functional changes: augury selection from new and
 recent evidence; separately projected knowledge and read records; apocrypha
 gated on the latest qualifying factual scry with invocation-only knowledge
 neighbors; and retirement of `--one-call` and creative `--new-search`. Design a

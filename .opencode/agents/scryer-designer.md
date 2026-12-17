@@ -4,6 +4,8 @@ mode: all
 permissions:
   - { action: "*", resource: "*", effect: deny }
   - { action: read, resource: "*", effect: deny }
+  - { action: read, resource: "scryer-session.log", effect: allow }
+  - { action: read, resource: "README.md", effect: allow }
   - { action: read, resource: "docs", effect: allow }
   - { action: read, resource: "docs/**", effect: allow }
   - { action: read, resource: "Contents", effect: allow }

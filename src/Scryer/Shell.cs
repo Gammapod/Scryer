@@ -60,6 +60,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         var options = relatedTopics;
         relatedTopics = [];
         input = input.Trim();
+        if (input.Length == 0) return true;
+        context.BeginTurn();
         if (options.Length > 0 && input.Length > 0 && input.All(c => c is >= '0' and <= '9'))
         {
             if (!int.TryParse(input, out var choice) || choice < 1 || choice > options.Length)
@@ -69,7 +71,6 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             }
             return Run(new("scry", options[choice - 1]), 0, literalInquiry: true);
         }
-        if (input.Length == 0) return true;
         var split = -1;
         for (var i = 0; i < input.Length; i++)
             if (char.IsWhiteSpace(input[i])) { split = i; break; }

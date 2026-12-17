@@ -136,8 +136,9 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             if (length > 0 && char.IsHighSurrogate(value[length - 1]) && char.IsLowSurrogate(value[length])) length--;
             return value[..length] + marker;
         }
-        var recent = history.TakeLast(8).Select(e => new SessionExchange(Limit(e.Kind, 32), Limit(e.Query, 2000), Limit(e.Response, 3000))).ToArray();
-        var historyTruncated = !history.TakeLast(8).SequenceEqual(recent);
+        var recent = ScryContext.History(history.Select(e => new SessionExchange(Limit(e.Kind, 32), Limit(e.Query, 2000), Limit(e.Response, 3000))).ToArray(),
+            Math.Min(60000, EdgeWalk.MaxContext - inquiry.Length));
+        var historyTruncated = !history.SequenceEqual(recent);
         var budget = EdgeWalk.MaxContext - inquiry.Length - recent.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length);
         CompositionEvidence[] Combine(IReadOnlyList<CompositionEvidence> current, out CompositionEvidence[] originals)
         {
@@ -194,8 +195,8 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         var (candidates, contexts, originalOffers, preparedRequest, offers) = preparation;
         if (candidates.Length == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "no_match" }); return new("No matching material was found in the experimental corpus.", false, null, true, []); }
         var request = preparedRequest!;
-        var selectorHistoryChanged = history.Count > 8 || (history.Count > 0 && !history.TakeLast(8)
-            .Select(e => new SelectorQuery(e.Kind, e.Query, e.Kind == "scry" ? e.Response : null)).SequenceEqual(request.RecentQueries!));
+        var selectorHistoryChanged = history.Count > 0 && !history
+            .Select(e => new SelectorQuery(e.Kind, e.Query, e.Kind == "scry" ? e.Response : null)).SequenceEqual(request.RecentQueries!);
         if (selectorHistoryChanged || ScryContext.Changed(originalOffers, offers)) trace("context=truncated stage=selection");
         trace($"state=select-starts candidates={offers.Length}");
         var selector = composer as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider.");

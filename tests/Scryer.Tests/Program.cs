@@ -643,9 +643,9 @@ try
         });
     for (var i = 0; i < 9; i++) previewShell.Execute("scry Beacon");
     previewShell.Execute("preview-oracle");
-    Check(previewPaths.Count == 8 && previewOutput.ToString().Contains("WARNING: OFFLINE") &&
+    Check(previewPaths.Count == 9 && previewOutput.ToString().Contains("WARNING: OFFLINE") &&
         previewOutput.ToString().Contains("\"AnchorSource\":\"session\""),
-        "ORACLE interactive preview uses retained eight evidence windows and compiled package");
+        "ORACLE interactive preview uses command-window evidence and compiled package");
     var retainedSpec = new RecordingSpeculation();
     var retainedApo = new RecordingApocrypha();
     var retainedComposer = new SelectingWalkComposer();
@@ -658,9 +658,9 @@ try
     retainedShell.Execute("scry Beacon");
     retainedShell.Execute("apocrypha");
     retainedShell.Execute("speculate");
-    Check(retainedApo.Calls == 1 && retainedApo.PastEvidence.Count > 0 && retainedSpec.PastEvidence.Count > 0 &&
+    Check(retainedApo.Calls == 0 && retainedSpec.PastEvidence.Count == 0 &&
         retainedSpec.History.Count == 8,
-        "SESSION validated evidence survives creative exchanges no-match and rejected entry");
+        "SESSION evidence expires with its command despite creative exchanges and failed scries");
     var colorSpeculation = new RecordingSpeculation();
     var colorOracle = new TestOracle();
     OfflineOraclePacket.Packet EarlyPacket(string query, IReadOnlyList<string> paths) =>
@@ -1806,10 +1806,10 @@ for (var i = 1; i <= 9; i++)
     windowShell.Execute("speculate");
 }
 windowShell.Execute("speculate");
-Check(windowSpeculation.History.Count == 8 && windowSpeculation.PastEvidence.Count == 8 &&
+Check(windowSpeculation.History.Count == 9 && windowSpeculation.PastEvidence.Count == 4 &&
     windowSpeculation.PastEvidence.All(e => e.Text != "evidence topic1") &&
     windowSpeculation.PastEvidence.Any(e => e.Text == "evidence topic9"),
-    "SESSION speculation uses last eight validated scrys independently of exchange history");
+    "SESSION speculation uses evidence from the shared command window");
 // Automatic speculation changes history but does not evict validated scry evidence.
 foreach (var shift in new[] { false, true })
 {
