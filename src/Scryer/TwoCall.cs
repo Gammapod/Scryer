@@ -11,6 +11,44 @@ public interface ITwoCallSelector
     IReadOnlyList<string> SelectTwoCall(TwoCallRequest request);
 }
 
+internal sealed record TwoCallAugury(SearchHit[] Candidates, CompositionEvidence?[] Contexts,
+    TwoCallCandidate[] OriginalOffers, TwoCallRequest? Request, TwoCallCandidate[] Offers)
+{
+    public static TwoCallAugury Prepare(string inquiry, IReadOnlyList<SearchHit> ranked, IKnowledgeSearch search,
+        bool snippets, IReadOnlyList<SessionExchange> history, Action<string> trace, Action<object>? researchTrace)
+    {
+        var candidates = TwoCall.Candidates(inquiry, ranked, researchTrace is null ? null : (rank, hit, kind, matched) =>
+            researchTrace(new { @event = "promotion", rank, path = hit.Section.Path, kind, matched })).ToArray();
+        trace($"state=assess candidates={candidates.Length}");
+        if (candidates.Length == 0) return new(candidates, [], [], null, []);
+        var contexts = candidates.Select(h => search.GetArticleContext(h.Section)).ToArray();
+        var offers = candidates.Select((h, i) => {
+            var introduction = contexts[i];
+            return new TwoCallCandidate($"c{i + 1}", h.Section.Title,
+                h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
+        }).ToArray();
+        var originalOffers = offers;
+        if (snippets)
+        {
+            var prepared = SnippetPreview.Prepare(inquiry, candidates);
+            originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
+        }
+        var request = TwoCall.Project(inquiry, originalOffers, history.Count == 0 ? null : history);
+        return new(candidates, contexts, originalOffers, request, request.Candidates.ToArray());
+    }
+
+    public void ValidateSelection(IReadOnlyList<string> selected)
+    {
+        if (selected is null || selected.Count > ScryWorkflow.EvidenceLimit ||
+            selected.Any(choice => choice is null || !Offers.Any(o => o.Handle == choice)) ||
+            selected.Distinct(StringComparer.Ordinal).Count() != selected.Count)
+            throw new ScryException("Two-call selection returned unavailable or duplicate handles.");
+    }
+
+    public int[] SelectedIndexes(IReadOnlyList<string> selected) =>
+        selected.Select(choice => Array.FindIndex(Offers, o => o.Handle == choice)).ToArray();
+}
+
 public static class TwoCall
 {
     public const int CandidateLimit = 20, ExcerptLimit = 500, ContextLimit = 4000;

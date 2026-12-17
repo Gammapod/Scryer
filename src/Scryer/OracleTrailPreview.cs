@@ -41,9 +41,10 @@ public static class OracleTrailPreview
         var q = Limit(query, 2000, out var queryTruncated);
         var selected = items.Take(MaxItems).Select(item =>
         {
-            var title = Limit(item.IsPrimaryRecord ? "" : item.Evidence.Title, 256, out var titleTruncated);
-            var heading = Limit(item.IsPrimaryRecord ? "" : item.Evidence.Heading, 256, out var headingTruncated);
-            var path = !item.IsPrimaryRecord && item.Path is { Length: <= 1024 } ? item.Path : null;
+            var isRecord = LocalSource.Kind(item) == LocalSourceKind.Record;
+            var title = Limit(isRecord ? "" : item.Evidence.Title, 256, out var titleTruncated);
+            var heading = Limit(isRecord ? "" : item.Evidence.Heading, 256, out var headingTruncated);
+            var path = !isRecord && item.Path is { Length: <= 1024 } ? item.Path : null;
             return new SelectedItem(path, title, heading, titleTruncated || headingTruncated || (item.Path is not null && path is null));
         }).ToArray();
         return new(q, queryTruncated, outcome, sufficient, selected, items.Count > MaxItems);

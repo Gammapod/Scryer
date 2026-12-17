@@ -12,9 +12,24 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `a977077` — record runtime upgrade follow-up.
+**Latest commit:** `003f059` — record searching - working prototype.
 
 ## Now
+
+**Session and source policy refactor.** The architectural checkpoint preserves
+current command behavior, existing independent session windows, record storage,
+provider projections and options. Follow it with individually tested functional
+changes: a ten-player-command context window; augury selection from new and
+recent evidence; separately projected knowledge and read records; apocrypha
+gated on the latest qualifying factual scry with invocation-only knowledge
+neighbors; and retirement of `--one-call` and creative `--new-search`. Design a
+unified vault source catalog and graph with mixed knowledge/record endpoints and
+sidecars, then a graph-only oracle whose record metadata projection depends on
+session access. The proposed limits and omission rules require synthetic review.
+These are agreed product direction, not implemented behavior. Record authoring,
+encryption and identity formats remain to be designed; vault changes require
+user authorization and author coordination. Offline checks do not establish
+model quality or confidentiality.
 
 **Security follow-up:** `Microsoft.Bcl.Cryptography` is directly pinned to
 10.0.16 for CVE-2026-128145; the application package audit reports no vulnerable

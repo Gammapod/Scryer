@@ -15,6 +15,11 @@ using (var greetingInput = JsonDocument.Parse(TwoCall.Input(new("What does that 
 
 // CTX-01: independently window prompts/responses and accepted local evidence.
 var sessionContext = new SessionContext();
+Check(!sessionContext.HasExchanges && sessionContext.InvestigationPrompts.Count == 0 &&
+    sessionContext.ToldResponses.Count == 0 && sessionContext.RecentExchanges().Length == 0 &&
+    sessionContext.SelectedEvidence.Count == 0 && sessionContext.PastEvidence().Length == 0 &&
+    sessionContext.Trail.Count == 0 && !sessionContext.TrailOmitted,
+    "CTX-01 new context has independent empty views");
 var exchanges = Enumerable.Range(0, 11).Select(i => new SessionExchange(
     new[] { "scry", "speculate", "apocrypha" }[i % 3], $"query-{i}", $"response-{i}")).ToArray();
 var batches = Enumerable.Range(0, 10).Select(i => i == 7
@@ -37,6 +42,12 @@ Check(sessionContext.SelectedEvidence.Count == 8 &&
     sessionContext.SelectedEvidence[7][0].Path == "path-9.md" &&
     sessionContext.PastEvidence().SequenceEqual(expectedBatches.SelectMany(batch => batch).Select(item => item.Evidence)),
     "CTX-01 evidence batches retain independent window and local provenance");
+var priorProjection = sessionContext.RecentExchanges();
+sessionContext.RecordTrail("trail-only", "failure", null, []);
+Check(sessionContext.RecentExchanges().SequenceEqual(priorProjection) &&
+    sessionContext.SelectedEvidence.Count == 8 && sessionContext.Trail.Count == 1 &&
+    !sessionContext.TrailOmitted,
+    "CTX-01 trail recording leaves exchange and evidence windows unchanged");
 // FLAT-01: absent history differs from an empty window; an empty scry response is retained.
 var absentHistory = TwoCall.Input(TwoCall.Project("q", [], null));
 var emptyHistory = TwoCall.Input(TwoCall.Project("q", [], []));

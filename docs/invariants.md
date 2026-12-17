@@ -192,6 +192,10 @@ These mechanical projections are not a general secrecy or model-quality guarante
 `projection includes only opened payloads`, `projection session isolation`,
 `related topics exclude primary records`, and `oracle and preview exclude primary
 record paths` in `tests/ScourStoreChecks` check adjacent boundaries.
+The internal `LocalSource` classification maps the existing record marker to
+knowledge or record for local projection; it does not introduce a unified vault
+catalog, graph identities, or a new provider field. The same boundary checks
+above trace this mapping through record search and oracle projections.
 
 ### SCOUR-01 — Isolated synthetic search comparison
 `experiments/ScourPrototype` compares searchable synthetic plaintext bodies
@@ -258,7 +262,9 @@ and retains local provenance until task-specific projection. These internal view
 do not themselves grant evidence status to responses or change provider payloads,
 budgets, deduplication or failure handling.
 
-**Tests:** `TwoCallChecks` checks `CTX-01 mixed prompts and told responses retain
+**Tests:** `TwoCallChecks` checks `CTX-01 new context has independent empty views`,
+`CTX-01 trail recording leaves exchange and evidence windows unchanged`,
+`CTX-01 mixed prompts and told responses retain
 pairing and order`, `CTX-01 evidence batches retain independent window and local
 provenance`, and `CTX-01 selector preserves absent empty and withheld context`.
 The latter characterizes selector serialization; CMD-04, APO-01, SW-03 and FLAT-01 trace
@@ -439,6 +445,9 @@ avoids splitting surrogate pairs. Missing introductions are
 allowed; SQLite uses a nonempty preceding H1, not a preamble or selected H1.
 No match makes no selection or synthesis call; empty selection makes no synthesis
 call. Either invokes automatic oracle when the graph and provider are available.
+The internal `TwoCallAugury` boundary prepares the existing offers and validates
+selected handles; it does not offer prior session evidence as candidates or
+change provider request serialization.
 
 **Tests:** `FLAT-01 default scry selects then synthesizes without an edge walk`;
 `TwoCallChecks` check `FLAT-01 selector instructions use prompt resource`

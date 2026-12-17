@@ -4,7 +4,7 @@ namespace Scryer;
 // distinct; the public adapter contracts still receive the original projections.
 internal sealed class SessionContext
 {
-    private readonly List<SessionExchange> exchanges = [];
+    private readonly List<RecordedExchange> exchanges = [];
     private readonly List<IReadOnlyList<LocalEvidence>> evidence = [];
     private readonly List<OracleTrailPreview.ScryRecord> trail = [];
     public IReadOnlyList<OracleTrailPreview.ScryRecord> Trail => trail;
@@ -23,12 +23,8 @@ internal sealed class SessionContext
 
     public bool HasExchanges => exchanges.Count > 0;
     public string LatestQuery => exchanges[^1].Query;
-    public SessionExchange[] RecentExchanges()
-    {
-        var prompts = InvestigationPrompts;
-        var responses = ToldResponses;
-        return prompts.Select((p, i) => new SessionExchange(p.Kind, p.Query, responses[i])).ToArray();
-    }
+    public SessionExchange[] RecentExchanges() =>
+        exchanges.TakeLast(8).Select(e => new SessionExchange(e.Kind, e.Query, e.Response)).ToArray();
     public CompositionEvidence[] PastEvidence() =>
         evidence.SelectMany(items => items).Select(item => item.Evidence).ToArray();
     public void RecordExchange(string kind, string query, string response) =>
@@ -38,4 +34,6 @@ internal sealed class SessionContext
         evidence.Add(selected);
         if (evidence.Count > 8) evidence.RemoveAt(0);
     }
+
+    private sealed record RecordedExchange(string Kind, string Query, string Response);
 }

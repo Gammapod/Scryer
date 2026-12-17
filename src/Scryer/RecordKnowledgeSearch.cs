@@ -28,7 +28,7 @@ public sealed class RecordKnowledgeSearch(IKnowledgeSearch inner, Func<IReadOnly
     }
 
     public CompositionEvidence? GetArticleContext(KnowledgeSection section) =>
-        section.IsPrimaryRecord ? null : inner.GetArticleContext(section);
+        LocalSource.Kind(section) == LocalSourceKind.Record ? null : inner.GetArticleContext(section);
 
     public CompositionEvidence GetArticle(string path) => inner.GetArticle(path);
 }

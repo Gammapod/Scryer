@@ -190,28 +190,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         trace("state=search");
         var ranked = search.Search(inquiry);
         TraceRankings(ranked);
-        var preparation = Timed<(SearchHit[] candidates, CompositionEvidence?[] contexts, TwoCallCandidate[] originalOffers,
-            TwoCallRequest? request, TwoCallCandidate[] offers)>("preparation", () => {
-            var candidates = TwoCall.Candidates(inquiry, ranked, researchTrace is null ? null : (rank, hit, kind, matched) =>
-                researchTrace(new { @event = "promotion", rank, path = hit.Section.Path, kind, matched })).ToArray();
-            trace($"state=assess candidates={candidates.Length}");
-            if (candidates.Length == 0) return (candidates, [], [], null, []);
-            var contexts = candidates.Select(h => search.GetArticleContext(h.Section)).ToArray();
-            var offers = candidates.Select((h, i) => {
-                var introduction = contexts[i];
-                return new TwoCallCandidate($"c{i + 1}", h.Section.Title,
-                    h.Section.Heading, h.Section.Text, introduction?.Text, h.Section.Aliases);
-            }).ToArray();
-            var originalOffers = offers;
-            if (options.Snippets)
-            {
-                var prepared = SnippetPreview.Prepare(inquiry, candidates);
-                originalOffers = originalOffers.Select((offer, i) => offer with { Excerpt = prepared.Snippets[i].Text, Context = null }).ToArray();
-            }
-            var request = TwoCall.Project(inquiry, originalOffers, history.Count == 0 ? null : history);
-            offers = request.Candidates.ToArray();
-            return (candidates, contexts, originalOffers, request, offers);
-        });
+        var preparation = Timed("preparation", () => TwoCallAugury.Prepare(inquiry, ranked, search, options.Snippets, history, trace, researchTrace));
         var (candidates, contexts, originalOffers, preparedRequest, offers) = preparation;
         if (candidates.Length == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "no_match" }); return new("No matching material was found in the experimental corpus.", false, null, true, []); }
         var request = preparedRequest!;
@@ -223,15 +202,12 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         researchTrace?.Invoke(new { @event = "selector_request", mode = options.Snippets ? "snippets" : "prefix", instructions = TwoCall.Instructions, input = TwoCall.Input(request), schema = TwoCall.Schema });
         var selected = Timed("selection", () => selector.SelectTwoCall(request));
         Timed("validation", () => {
-            if (selected is null || selected.Count > ScryWorkflow.EvidenceLimit ||
-                selected.Any(choice => choice is null || !offers.Any(o => o.Handle == choice)) ||
-                selected.Distinct(StringComparer.Ordinal).Count() != selected.Count)
-                throw new ScryException("Two-call selection returned unavailable or duplicate handles.");
+            preparation.ValidateSelection(selected);
             return true;
         });
         researchTrace?.Invoke(new { @event = "selected", handles = selected });
         if (selected.Count == 0) { researchTrace?.Invoke(new { @event = "stop", reason = "empty_selection" }); return new("No suitable starting material was selected for this inquiry.", false, null, false, [], EmptySelection: true); }
-        var selectedIndexes = selected.Select(choice => Array.FindIndex(offers, o => o.Handle == choice)).ToArray();
+        var selectedIndexes = preparation.SelectedIndexes(selected);
         var selectedHits = selectedIndexes.Select(index => candidates[index]).ToArray();
         var localEvidence = selectedHits.Select(h => new LocalEvidence(
             new CompositionEvidence(h.Section.Title, h.Section.Heading, h.Section.Text, h.Section.Aliases), h.Section.Path) { IsPrimaryRecord = h.Section.IsPrimaryRecord }).ToList();
