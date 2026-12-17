@@ -87,7 +87,6 @@ if (DevelopmentCommands.TryRun(args, Console.Out, Console.Error, out var develop
 }
 
 string? packagePath = null;
-string? recordsPath = null;
 var vaultPath = "Contents";
 var vaultSelected = false;
 var logEnabled = false;
@@ -101,9 +100,6 @@ for (var i = 0; i < args.Length; i++)
 {
     if (args[i] == "--knowledge" && i + 1 < args.Length && packagePath is null)
         packagePath = args[++i];
-    else if (args[i] == "--records" && i + 1 < args.Length && recordsPath is null &&
-             !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-'))
-        recordsPath = args[++i];
     else if (args[i] == "--vault" && i + 1 < args.Length && !vaultSelected)
     {
         vaultPath = args[++i];
@@ -129,7 +125,7 @@ for (var i = 0; i < args.Length; i++)
         allowPaid = true;
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--records <json>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
@@ -165,17 +161,6 @@ var terminal = Console.Out;
 KnowledgePackageLease? package = null;
 try
 {
-    ScourStore.RecordSession? records = null;
-    if (recordsPath is not null)
-    {
-        try { records = ScourStore.RecordStore.Load(recordsPath).CreateSession(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or ArgumentException or NotSupportedException)
-        {
-            Console.Error.WriteLine("Could not load record store.");
-            Environment.ExitCode = 1;
-            return;
-        }
-    }
     if (logEnabled)
     {
         // The explicit flag authorizes replacing the fixed session log.
@@ -200,13 +185,7 @@ try
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
     var catalog = VaultRecordCatalog.Load(package.Path);
-    if (recordsPath is not null && catalog is { Count: > 0 })
-    {
-        Console.Error.WriteLine("--records cannot be combined with a package containing a record catalog.");
-        Environment.ExitCode = 1;
-        return;
-    }
-    if (recordsPath is null && catalog is not null) records = catalog.CreateSession();
+    var records = catalog?.CreateSession();
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
     if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
     using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };

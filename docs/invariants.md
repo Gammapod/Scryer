@@ -230,16 +230,17 @@ Newly compiled packages carry eligible Markdown records in a separate plaintext
 catalog. Startup opens it for deterministic `scour` and `read` without a JSON
 store. The catalog uses the v5 package plus a separate version-1 marker;
 supported older packages without the catalog have no Markdown record store.
-An incomplete catalog fails rather than falling back. A transitional opt-in JSON
-store remains, but is rejected if the package catalog is nonempty. Stores are
-not merged. Markdown records with unsupported protection-key metadata are omitted
+An incomplete catalog fails rather than falling back. The separate JSON runtime
+store and `--records` are retired; startup rejects the option and uses only the
+package catalog. Markdown records with unsupported protection-key metadata are omitted
 with a warning; the compiler does not implement encryption for them.
 Scour shows at most ten metadata-only descriptors and remembers offered IDs.
-Plaintext bodies are searchable immediately; encrypted bodies become searchable
-only after a successful session open. Read accepts an offered ID and optional
-key, writes a valid payload without adding characters or framing, and opens it only
-after terminal-safety validation. LF and paired CRLF are accepted without
-normalization; bare carriage returns are rejected. Wrong keys and invalid requests return control.
+Markdown bodies are searchable immediately. Read accepts an offered ID; its
+optional `--decrypt` syntax remains, but production implements no decryption and
+a key makes a plaintext read unavailable. It writes a valid payload without
+adding characters or framing, and opens it only after terminal-safety validation.
+LF and paired CRLF are accepted without normalization; bare carriage returns
+are rejected. Invalid requests return control.
 Open state is in memory only. The session log redacts read inputs, but can record
 payload output; terminal echo and external capture are outside its control.
 This is not a security guarantee.
@@ -252,7 +253,12 @@ augury may offer it, speculation receives it, and oracle can use it as a graph
 anchor. Scry and speculation provider projections place record
 evidence separately from knowledge.
 
-**Tests:** `encrypted body not plaintext on disk`, `open requires offered id`,
+**Tests:** `production record catalog exposes no JSON store loading or writing`,
+`retired records option rejected before startup`, and
+`retired records option rejected with populated catalog` in
+`tests/ScourStoreChecks` exercise the runtime retirement boundary. The following
+named checks exercise the isolated JSON experiment or plaintext shell fixtures,
+not Markdown encryption: `encrypted body not plaintext on disk`, `open requires offered id`,
 `prefix and hidden encrypted body`, `phrase`, `conjunction exclusion`,
 `fields offer encrypted record`, `wrong key fails`, `decrypt and open`,
 `opened body becomes searchable`, `session isolation`, `exact payload preserved`,
@@ -261,29 +267,36 @@ evidence separately from knowledge.
 `unsafe metadata and inaccessible IDs rejected before offering`,
 `unsafe disk metadata rejected before search or read`, `shell cannot read unoffered`,
 `shell metadata only`, `shell exact payload output`, `unsafe payload rejected before open`,
-`failed key is not echoed`, `disabled records do not leak key`,
-`startup loads records and redacts read input from log` in
+`failed key is not echoed`, `disabled records do not leak key` in
 `tests/ScourStoreChecks`. These are synthetic offline checks, not a security audit.
-Additional checks in that project: `vault invalid and protected records warn`;
+Additional checks in that project: `production catalog phrase conjunction exclusion and field filters`;
+`production catalog ranking deduplicates terms and breaks ties by id`;
+`production catalog cap offers only returned records`;
+`production catalog offer and open state are session isolated`;
+`production catalog rejects invalid search syntax`;
+`production catalog rejects unsafe metadata and duplicate IDs`;
+`vault invalid and protected records warn`;
 `catalog requires offer and starts unopened`; `catalog exact authored metadata and body`;
 `catalog unopened record excluded from dowsing candidates`;
 `catalog opened record enters dowsing as primary source`;
 `catalog preserves CRLF and leading blank lines`;
 `shell displays catalog CRLF without added characters`;
 `shell rejects bare carriage return before open`;
-`catalog new session isolated`; `catalog record excluded from knowledge and graph`;
+`catalog new session isolated`; `catalog record excluded from knowledge and graph`
+(the knowledge-only graph);
 `host loads packaged catalog and reads only offered record`;
-`host compiles vault records by default`; `legacy store conflicts with populated catalog`;
+`host compiles vault records and redacts read input`;
 `catalog case-insensitive duplicate IDs fail closed`; `incomplete catalog fails closed`;
 `legacy v5 does not infer records from knowledge`; and `legacy v1 catalog lookup returns none`
 through `legacy v4 catalog lookup returns none`. These version checks do not test
 full legacy-package startup. Embedded catalog loading in a
 published executable has **no dedicated test**.
-`TwoCallChecks` checks `READ exact decrypted output`, `READ augury selects recent
+`TwoCallChecks` includes `READ exact plaintext output`, `READ augury selects recent
 record on search miss`, `READ failed reread does not refresh ordering`,
 `READ reread refreshes and deduplicates recency`, `READ separate sessions isolated`,
-`READ alone excluded from oracle`, and `READ selected primary record excluded from
-oracle paths` exercise legacy callback projections, not the mixed graph path.
+`READ alone is oracle graph evidence`, and `READ selected primary record reaches
+graph resolver`. The last two check evidence passed to a graph callback, not the
+mixed graph projection.
 `READ recent views exclude selected scry and oracle trail` checks internal view
 separation; it does not establish model behavior.
 
@@ -305,8 +318,8 @@ These mechanical projections are not a general secrecy or model-quality guarante
 `RECORD-ORACLE explicit preserves user query while omitting record evidence`;
 `RECORD-ORACLE automatic omits selected record evidence and path`.
 `projection includes only opened payloads`, `projection session isolation`,
-`related topics exclude primary records`, and `oracle and preview exclude primary
-record paths` in `tests/ScourStoreChecks` check adjacent boundaries.
+`related topics exclude primary records`, and `legacy oracle excludes primary record paths and interactive preview requires graph projection`
+in `tests/ScourStoreChecks` check adjacent boundaries.
 The internal `LocalSource` classification maps the existing record marker to
 knowledge or record for local projection. These older boundary checks exercise
 their fixtures and do not establish the mixed graph projection described below.

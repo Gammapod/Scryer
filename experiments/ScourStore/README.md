@@ -1,8 +1,12 @@
 # Offline record store and scour
 
-Self-contained C# source, with no provider calls or external packages. Include
+This is a synthetic JSON-store experiment, not a production authoring or startup
+option. Self-contained C# source, with no provider calls or external packages. Include
 `ScourStore.cs` in a .NET 10 project. Run the synthetic checks with
 `dotnet run --project tests/ScourStoreChecks/ScourStoreChecks.csproj`.
+The application shares the search and session implementation but excludes JSON
+loading, writing and decryption from its production build. It uses its compiled
+plaintext Markdown catalog instead; `--records` is rejected.
 
 ## API
 
@@ -11,9 +15,7 @@ Self-contained C# source, with no provider calls or external packages. Include
   key for plaintext and a non-null password for encrypted content. IDs must be
   nonempty, whitespace-free and unique; strings must not be null. IDs and public
   metadata must be valid Unicode without control or format characters or
-  line/paragraph separators. The interactive command requires a nonempty,
-  whitespace-free key, so empty or whitespace-containing passwords are not
-  usable there. Payloads are exact strings,
+  line/paragraph separators. Payloads are exact strings,
   including empty strings and line endings; invalid UTF-16 is rejected.
 - `RecordStore.Load(path)` validates and loads the JSON store into memory.
   Invalid structure or duplicate IDs fails; malformed JSON and I/O errors
@@ -34,19 +36,11 @@ Self-contained C# source, with no provider calls or external packages. Include
   (`Descriptor`, exact `Payload`) for successful opens only. The optional
   `accept` predicate on `Open` rejects a payload before it enters opened state.
 
-The application accepts `--records <json>` for opt-in loading. Explicit
-`scour <query>` returns metadata; `read <id> [--decrypt <key>]` writes the exact
-payload without framing or added newline, or `[unavailable]` on failure. Shell
-reads reject controls other than LF and paired CRLF, bare carriage returns,
-format characters, Unicode line/paragraph separators, and malformed UTF-16
-before opening. The input log redacts complete
-`read` commands, but terminals or external input capture can still echo keys;
-keys cannot contain whitespace in this command syntax. Successful opened
-records become candidates in subsequent scry searches. Recent successful reads
-also become candidates for two-call augury and evidence for speculation during
-the ten-command window. These workflows may send record content to the configured
-provider; scour and read themselves make no provider calls. A failed read does
-not refresh that window, and expiration does not revoke opened state.
+The production `scour` and `read` commands operate on the compiled Markdown
+catalog, not this JSON format. Markdown catalog records are plaintext; the
+experimental encrypted JSON records cannot be opened through the application.
+The experiment itself is an API and synthetic checks, not a standalone
+interactive command.
 
 Search uses implicit AND or explicit `AND`, `-` exclusions, word prefixes,
 quoted contiguous word phrases, exact `type:` and `from:` fields (quoted values

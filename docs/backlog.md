@@ -12,7 +12,8 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `3f1a8da` — authorable records and working app access.
+**Latest commit:** `5bf5a9f` — authorable relationships between records and
+knowledge, and oracle access to them.
 
 ## Now
 
@@ -32,12 +33,12 @@ records before indexing, warns and skips malformed or ambiguous frontmatter, and
 adds eligible plaintext Markdown records to a separate compiled-package catalog
 used by `scour` and `read`. The user has accepted and committed this slice. It
 does not implement Markdown encryption or reclassify existing/bundled packages.
-An uncommitted exploratory typed mixed-graph compilation and package extension,
-graph-only oracle projection and interactive preview are in review. Oracle can
+The typed mixed-graph compilation and package extension,
+graph-only oracle projection and interactive preview have been accepted. Oracle can
 expose unopened record types and relationships and opened record metadata; other
-existing graph consumers remain knowledge-only. Review disclosure and usefulness
-with synthetic fixtures; retire the JSON store separately. Identity,
-validation, disclosure and encryption still need design and review; vault
+existing graph consumers remain knowledge-only. The JSON runtime store and
+`--records` are retired; the runtime uses the package catalog. The user defers other design work. Identity,
+validation, disclosure and encryption still need eventual design and review; vault
 changes require user authorization and author coordination. Offline checks do
 not establish model quality or confidentiality.
 
@@ -103,13 +104,15 @@ schema; relative priority against the security follow-up remains open.
     now tests quoted exact multiword fields and provisional deterministic
     specificity/field ranking, including crowding and visibility regressions;
     neither the cap nor relevance is guaranteed. Review syntax and field
-    disclosure before product integration. A separate initial interactive slice
-    now accepts an opt-in JSON store, `scour` and `read`, and session-opened
-     primary sources in scry. The current mixed oracle graph excludes record
+    disclosure before product integration. The interactive slice uses the Markdown
+    package catalog for `scour` and `read`, and session-opened primary sources
+    in scry; the older opt-in JSON runtime store is retired. The current mixed oracle graph excludes record
      bodies but can expose types, relationships and opened record metadata. Review search relevance,
     attribution, storage authoring, Unicode matching and usability separately;
-    persistence, reset, record relationships and live provider evaluation remain
-    future work. Local encryption is not an access-control guarantee. The
+    persistence, reset, broader relationship design and live provider evaluation remain
+    future work. Record-to-record and record-to-knowledge sidecar edges already
+    exist in the mixed graph. Markdown encryption is not implemented; local
+    encryption would not be an access-control guarantee. The
     implementation checks use synthetic records and no live providers or vault edits.
 
 The portability premise also needs validation: an experiment now derives generic
@@ -127,8 +130,8 @@ first-turn references and grounding separately with consent.
 The default scry selector instructions now live in `src/Scryer/prompts/scry-selection.md`,
 with wording preserved; evaluate selection quality separately as below.
 
-Review the experimental graph-only `preview-oracle` and matching explicit and
-automatic oracle projections. Synthetic checks exercise mixed graph projection
+The accepted graph-only `preview-oracle` and matching explicit and
+automatic oracle projections have synthetic checks exercising mixed graph projection
 and mocked requests, not secrecy or quality. Evaluate usefulness, disclosure,
 opaque handles, opened metadata and graph bounds separately. No live provider or
 vault review is implied.

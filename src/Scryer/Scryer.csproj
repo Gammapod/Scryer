@@ -4,6 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);SCRYER_PRODUCTION</DefineConstants>
     <Version>0.5.0</Version>
   </PropertyGroup>
   <ItemGroup>

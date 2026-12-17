@@ -3,7 +3,11 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
+#if SCOUR_EXPERIMENT_CHECKS
+namespace ScourStoreExperiment;
+#else
 namespace ScourStore;
+#endif
 
 public sealed record RecordInput(string Id, string Name, string Type, string Sender, string Payload, string? Key = null);
 public sealed record RecordDescriptor(string Id, string Name, string Type, string Sender, bool Locked);
@@ -15,10 +19,14 @@ public sealed class RecordStore
 {
     private sealed record Stored(string Id, string Name, string Type, string Sender, string? Plain,
         byte[]? Salt, byte[]? Nonce, byte[]? Ciphertext, byte[]? Tag);
+#if !SCRYER_PRODUCTION
     private sealed record FileFormat(int Version, Stored[] Records);
+#endif
     private readonly Stored[] records;
     private static readonly UTF8Encoding Utf8 = new(false, true);
+#if !SCRYER_PRODUCTION
     private const int Iterations = 210_000;
+#endif
 
     private RecordStore(Stored[] records) => this.records = records;
     public int Count => records.Length;
@@ -34,6 +42,7 @@ public sealed class RecordStore
         return new(entries);
     }
 
+#if !SCRYER_PRODUCTION
     public static void Write(string path, IEnumerable<RecordInput> inputs)
     {
         var records = inputs.Select(input =>
@@ -70,6 +79,7 @@ public sealed class RecordStore
         Validate(file.Records);
         return new(file.Records);
     }
+#endif
 
     private static void Validate(Stored[] records)
     {
@@ -98,16 +108,21 @@ public sealed class RecordStore
         }
         return true;
     }
+#if !SCRYER_PRODUCTION
     private static byte[] Derive(string password, byte[] salt) =>
         Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA256, 32);
     private static byte[] Metadata(string id, string name, string type, string sender) =>
         JsonSerializer.SerializeToUtf8Bytes(new[] { id, name, type, sender });
+#endif
 
     public RecordSession CreateSession() => new(records.Select(r => new RecordSession.Entry(
         new(r.Id, r.Name, r.Type, r.Sender, r.Plain is null), r.Plain,
         key =>
         {
             if (r.Plain is not null) return key is null ? r.Plain : null;
+#if SCRYER_PRODUCTION
+            return null;
+#else
             if (key is null) return null;
             var derived = Derive(key, r.Salt!);
             try
@@ -120,6 +135,7 @@ public sealed class RecordStore
             catch (CryptographicException) { return null; }
             catch (DecoderFallbackException) { return null; }
             finally { CryptographicOperations.ZeroMemory(derived); }
+#endif
         })).ToArray());
 }
 

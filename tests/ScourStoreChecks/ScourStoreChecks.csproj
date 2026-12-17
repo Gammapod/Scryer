@@ -4,8 +4,10 @@
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <DefineConstants>$(DefineConstants);SCOUR_EXPERIMENT_CHECKS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Scryer/Scryer.csproj" />
+    <Compile Include="../../experiments/ScourStore/ScourStore.cs" Link="ExperimentalScourStore.cs" />
   </ItemGroup>
 </Project>

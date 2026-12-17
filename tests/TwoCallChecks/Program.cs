@@ -9,15 +9,12 @@ Check(readViews.AuguryEvidence().Length == 1 && readViews.SpeculationEvidence().
     readViews.SelectedEvidence.Count == 0 && readViews.PastEvidence().Length == 0 && readViews.Trail.Count == 0,
     "READ recent views exclude selected scry and oracle trail");
 
-var recordFile = Path.Combine(Path.GetTempPath(), $"recent-read-{Guid.NewGuid()}.json");
-try
 {
-    RecordStore.Write(recordFile, [
-        new("r", "sealed", "memo", "sender", "synthetic retained payload\n", "key-never-echo"),
+    var store = RecordStore.FromPlaintext([
+        new("r", "sealed", "memo", "sender", "synthetic retained payload\n"),
         new("u", "unsafe", "memo", "sender", "unsafe\u001bbody"),
         new("t", "second", "memo", "sender", "second payload\n")
     ]);
-    var store = RecordStore.Load(recordFile);
     var session = store.CreateSession();
     var selector = new RecentComposer(r => [r.Candidates.Last().Handle]);
     var speculate = new ReadSpeculation();
@@ -27,15 +24,17 @@ try
         () => session.OpenedRecords().Select(r => new PrimaryRecordSource(r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray()), selector),
         speculate, colorRoll: () => 99, records: session,
         oracleGraph: (q, items) => { pathsSeen.Add(items.Select(e => e.Path).OfType<string>().ToArray()); return OfflineOraclePacket.FromGraph(q, [], [], []); });
-    shell.Execute("read r --decrypt key-never-echo");
+    shell.Execute("read r");
     shell.Execute("scour type:memo");
-    shell.Execute("read r --decrypt wrong-key");
+    shell.Execute("read r --decrypt key-never-echo");
+    Check(!session.IsOpen("r") && text.ToString().Contains("unavailable") &&
+        !text.ToString().Contains("key-never-echo"), "READ failed plaintext key is not echoed or opened");
     shell.Execute("read u");
     shell.Execute("speculate question");
     Check(speculate.Last.Length == 0 && !session.IsOpen("u"), "READ failed unoffered wrong key and unsafe excluded from speculation");
     text.GetStringBuilder().Clear();
-    shell.Execute("read r --decrypt key-never-echo");
-    Check(text.ToString() == "synthetic retained payload\n", "READ exact decrypted output");
+    shell.Execute("read r");
+    Check(text.ToString() == "synthetic retained payload\n", "READ exact plaintext output");
     shell.Execute("speculate question");
     Check(speculate.Last.Length == 1 && speculate.Last[0].IsPrimaryRecord && speculate.Last[0].Heading.Contains("may be mistaken") &&
         !text.ToString().Contains("key-never-echo"), "READ successful labeled speculation without key");
@@ -61,13 +60,13 @@ try
     var orderSpec = new ReadSpeculation();
     var orderShell = new Shell(new StringWriter(), null, new StubLookup(), orderSpec, records: store.CreateSession());
     orderShell.Execute("scour type:memo");
-    orderShell.Execute("read r --decrypt key-never-echo");
+    orderShell.Execute("read r");
     orderShell.Execute("read t");
     orderShell.Execute("read r --decrypt wrong-key");
     orderShell.Execute("speculate question");
     Check(orderSpec.Last.Select(e => e.Title).SequenceEqual(["Primary source: sealed", "Primary source: second"]),
         "READ failed reread does not refresh ordering");
-    orderShell.Execute("read r --decrypt key-never-echo");
+    orderShell.Execute("read r");
     orderShell.Execute("speculate question");
     Check(orderSpec.Last.Select(e => e.Title).SequenceEqual(["Primary source: second", "Primary source: sealed"]),
         "READ successful reread moves record to newest position");
@@ -75,9 +74,9 @@ try
     var expirySpec = new ReadSpeculation();
     var readExpiryShell = new Shell(new StringWriter(), null, new StubLookup(), expirySpec, records: expirySession);
     readExpiryShell.Execute("scour type:memo");
-    readExpiryShell.Execute("read r --decrypt key-never-echo");
+    readExpiryShell.Execute("read r");
     for (var i = 0; i < 8; i++) readExpiryShell.Execute("help");
-    readExpiryShell.Execute("read r --decrypt key-never-echo");
+    readExpiryShell.Execute("read r");
     readExpiryShell.Execute("speculate question");
     Check(expirySpec.Last.Length == 1, "READ reread refreshes and deduplicates recency");
     for (var i = 0; i < 9; i++) readExpiryShell.Execute("help");
@@ -85,7 +84,6 @@ try
     Check(expirySpec.Last.Length == 0 && expirySession.IsOpen("r") &&
         expirySession.Search("retained").Records.Any(r => r.Id == "r"), "READ expires independently of accessed search state");
 }
-finally { File.Delete(recordFile); }
 
 var recentRecord = new LocalEvidence(new("Primary source: note", "Primary source (may be mistaken); type: memo", "retained body"), "private-path")
     { IsPrimaryRecord = true };

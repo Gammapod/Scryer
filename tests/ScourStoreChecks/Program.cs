@@ -3,47 +3,51 @@ using System.Text.Json.Nodes;
 using System.Diagnostics;
 using ScourStore;
 using Scryer;
+using Experimental = ScourStoreExperiment;
 
 static void Check(bool value, string name)
 {
     if (!value) throw new Exception(name);
     Console.WriteLine("PASS " + name);
 }
+static string IdsExperimental(Experimental.RecordSession s, string q) => string.Join(",", s.Search(q).Records.Select(x => x.Id));
 static string Ids(RecordSession s, string q) => string.Join(",", s.Search(q).Records.Select(x => x.Id));
 
 var path = Path.Combine(Path.GetTempPath(), "scour-" + Guid.NewGuid() + ".json");
 try
 {
-    var fixtures = new List<RecordInput> {
+    Check(typeof(RecordStore).GetMethod("Load") is null && typeof(RecordStore).GetMethod("Write") is null,
+        "production record catalog exposes no JSON store loading or writing");
+    var fixtures = new List<Experimental.RecordInput> {
         new("01", "blue.log", "log", "north", "Blue lantern in the rain.\r\n"),
         new("02", "signal.txt", "message", "south", "A blue lantern glows.\n", "tide"),
         new("03", "blueprint.log", "log", "north", "Red lantern; blueprints remain.\n"),
         new("04", "empty.log", "log", "west", "")
     };
-    fixtures.AddRange(Enumerable.Range(10, 13).Select(i => new RecordInput(i.ToString(), $"batch{i}.log", "log", "north", "common token\n")));
-    RecordStore.Write(path, fixtures);
+    fixtures.AddRange(Enumerable.Range(10, 13).Select(i => new Experimental.RecordInput(i.ToString(), $"batch{i}.log", "log", "north", "common token\n")));
+    Experimental.RecordStore.Write(path, fixtures);
     Check(!File.ReadAllText(path).Contains("A blue lantern glows"), "encrypted body not plaintext on disk");
-    var store = RecordStore.Load(path);
+    var store = Experimental.RecordStore.Load(path);
     var s = store.CreateSession();
     Check(s.Open("01") is null && !s.IsOpen("01"), "open requires offered id");
-    Check(Ids(s, "blue") == "01,03", "prefix and hidden encrypted body");
-    Check(Ids(s, "\"blue lantern\"") == "01", "phrase");
-    Check(Ids(s, "blue AND lantern -red") == "01", "conjunction exclusion");
-    Check(Ids(s, "type:message from:south") == "02", "fields offer encrypted record");
+    Check(IdsExperimental(s, "blue") == "01,03", "prefix and hidden encrypted body");
+    Check(IdsExperimental(s, "\"blue lantern\"") == "01", "phrase");
+    Check(IdsExperimental(s, "blue AND lantern -red") == "01", "conjunction exclusion");
+    Check(IdsExperimental(s, "type:message from:south") == "02", "fields offer encrypted record");
     Check(s.Open("02", "wrong") is null && !s.IsOpen("02"), "wrong key fails");
     Check(s.Open("02", "tide") == "A blue lantern glows.\n" && s.IsOpen("02"), "decrypt and open");
-    Check(Ids(s, "\"blue lantern\"") == "01,02", "opened body becomes searchable");
-    Check(!store.CreateSession().IsOpen("02") && Ids(store.CreateSession(), "\"blue lantern\"") == "01", "session isolation");
+    Check(IdsExperimental(s, "\"blue lantern\"") == "01,02", "opened body becomes searchable");
+    Check(!store.CreateSession().IsOpen("02") && IdsExperimental(store.CreateSession(), "\"blue lantern\"") == "01", "session isolation");
     Check(s.Open("01") == "Blue lantern in the rain.\r\n", "exact payload preserved");
-    Ids(s, "empty");
+    IdsExperimental(s, "empty");
     Check(s.Open("04") == "", "empty payload");
     var page = s.Search("common");
     Check(page.Records.Count == 10 && page.More && s.Open("20") is null, "cap and not offered");
-    Check(Ids(s, "*.log blue") == "01,03", "extension");
+    Check(IdsExperimental(s, "*.log blue") == "01,03", "extension");
     var json = JsonNode.Parse(File.ReadAllText(path))!;
     json["Records"]![1]!["Name"] = "tampered.txt";
     File.WriteAllText(path, json.ToJsonString());
-    var tampered = RecordStore.Load(path).CreateSession();
+    var tampered = Experimental.RecordStore.Load(path).CreateSession();
     tampered.Search("type:message");
     Check(tampered.Open("02", "tide") is null && !tampered.IsOpen("02"), "authenticated metadata rejects tampering");
     foreach (var invalid in new[] { "", "-blue", "blue OR red", "blue AND", "type:", "\"\"", "foo*", "blue\\x" })
@@ -53,47 +57,46 @@ try
     }
     Check(true, "invalid syntax");
     var ranking = new[] {
-        new RecordInput("p", "blueprint.txt", "note", "x", ""),
-        new RecordInput("b", "other.txt", "note", "x", "blue"),
-        new RecordInput("m", "other.txt", "blue", "x", ""),
-        new RecordInput("n", "blue.txt", "note", "x", ""),
-        new RecordInput("a", "blue.txt", "note", "x", "")
+        new Experimental.RecordInput("p", "blueprint.txt", "note", "x", ""),
+        new Experimental.RecordInput("b", "other.txt", "note", "x", "blue"),
+        new Experimental.RecordInput("m", "other.txt", "blue", "x", ""),
+        new Experimental.RecordInput("n", "blue.txt", "note", "x", ""),
+        new Experimental.RecordInput("a", "blue.txt", "note", "x", "")
     };
-    RecordStore.Write(path, ranking);
-    var r = RecordStore.Load(path).CreateSession();
-    Check(Ids(r, "blue blue") == "a,n,m,b,p", "ranking and deduplication");
+    Experimental.RecordStore.Write(path, ranking);
+    var r = Experimental.RecordStore.Load(path).CreateSession();
+    Check(IdsExperimental(r, "blue blue") == "a,n,m,b,p", "ranking and deduplication");
     try
     {
-        RecordStore.Write(path, [ranking[0], ranking[0]]);
+        Experimental.RecordStore.Write(path, [ranking[0], ranking[0]]);
         throw new Exception("accepted duplicate ID");
     }
     catch (InvalidDataException) { }
     Check(true, "duplicate IDs rejected");
     foreach (var bad in new[] {
-        new RecordInput("bad id", "safe", "log", "x", "body"),
-        new RecordInput("bad", "unsafe\u001bname", "log", "x", "body")
+        new Experimental.RecordInput("bad id", "safe", "log", "x", "body"),
+        new Experimental.RecordInput("bad", "unsafe\u001bname", "log", "x", "body")
     })
     {
-        try { RecordStore.Write(path, [bad]); throw new Exception("accepted unsafe metadata"); }
+        try { Experimental.RecordStore.Write(path, [bad]); throw new Exception("accepted unsafe metadata"); }
         catch (InvalidDataException) { }
     }
     Check(true, "unsafe metadata and inaccessible IDs rejected before offering");
-    RecordStore.Write(path, [new("safe", "safe", "log", "x", "body")]);
+    Experimental.RecordStore.Write(path, [new("safe", "safe", "log", "x", "body")]);
     var unsafeJson = JsonNode.Parse(File.ReadAllText(path))!;
     unsafeJson["Records"]![0]!["Name"] = "bad\u001bname";
     File.WriteAllText(path, unsafeJson.ToJsonString());
-    try { RecordStore.Load(path); throw new Exception("accepted unsafe loaded metadata"); }
+    try { Experimental.RecordStore.Load(path); throw new Exception("accepted unsafe loaded metadata"); }
     catch (InvalidDataException) { }
     Check(true, "unsafe disk metadata rejected before search or read");
 
     // Integration invariants: explicit local dispatch, exact output, opened-only
     // projection, and no terminal controls or key disclosure.
-    RecordStore.Write(path, [
+    var integrated = RecordStore.FromPlaintext([
         new("a", "public.log", "log", "north", "exact\nbody\n"),
-        new("b", "secret.log", "message", "south", "hidden text\n", "secret-key"),
+        new("b", "secret.log", "message", "south", "hidden text\n"),
         new("c", "unsafe.log", "log", "north", "bad\u001b[31m")
     ]);
-    var integrated = RecordStore.Load(path);
     var session = integrated.CreateSession();
     var writer = new StringWriter();
     var shell = new Shell(writer, null, new StubLookup(), records: session);
@@ -115,8 +118,8 @@ try
     shell.Execute("read b --decrypt wrong");
     Check(!session.IsOpen("b") && !writer.ToString().Contains("wrong"), "failed key is not echoed");
     writer.GetStringBuilder().Clear();
-    shell.Execute("read b --decrypt secret-key");
-    Check(writer.ToString() == "hidden text\n" && session.OpenedRecords().Count == 2, "decrypt and projection");
+    shell.Execute("read b");
+    Check(writer.ToString() == "hidden text\n" && session.OpenedRecords().Count == 2, "plaintext read and projection");
     Check(integrated.CreateSession().OpenedRecords().Count == 0, "projection session isolation");
     writer.GetStringBuilder().Clear();
     new Shell(writer, null, new StubLookup()).Execute("read a --decrypt secret-key");
@@ -154,6 +157,64 @@ try
     Directory.CreateDirectory(tempDir);
     try
     {
+        var searchVault = Path.Combine(tempDir, "search-vault");
+        Directory.CreateDirectory(searchVault);
+        var catalogFixtures = new List<RecordInput> {
+            new("01", "blue.log", "log", "north", "Blue lantern in the rain.\n"),
+            new("02", "signal.txt", "message", "south", "A blue lantern glows.\n"),
+            new("03", "blueprint.log", "log", "north", "Red lantern; blueprints remain.\n"),
+            new("p", "blueprint.txt", "note", "x", ""),
+            new("b", "other.txt", "note", "x", "blue"),
+            new("m", "other.txt", "blue", "x", ""),
+            new("n", "blue.txt", "note", "x", ""),
+            new("a", "blue.txt", "note", "x", "")
+        };
+        catalogFixtures.AddRange(Enumerable.Range(10, 13).Select(i =>
+            new RecordInput(i.ToString(), $"batch{i}.log", "log", "north", "common token\n")));
+        foreach (var fixture in catalogFixtures)
+            File.WriteAllText(Path.Combine(searchVault, fixture.Id + ".md"),
+                $"---\nscryer_kind: record\nid: {fixture.Id}\nname: {fixture.Name}\ntype: {fixture.Type}\nsender: {fixture.Sender}\n---\n{fixture.Payload}");
+        var searchPackage = Path.Combine(tempDir, "search.sqlite");
+        SqliteKnowledgePackage.Create(searchPackage, VaultCompiler.Compile(searchVault));
+        var searchCatalog = VaultRecordCatalog.Load(searchPackage)!;
+        var catalogSession = searchCatalog.CreateSession();
+        Check(Ids(catalogSession, "\"blue lantern\"") == "01,02" &&
+            Ids(catalogSession, "blue AND lantern -red") == "01,02" &&
+            Ids(catalogSession, "type:message from:south") == "02" &&
+            Ids(catalogSession, "*.log \"blue lantern\"") == "01",
+            "production catalog phrase conjunction exclusion and field filters");
+        Check(Ids(catalogSession, "blue blue") == "01,a,n,m,02,b,03,p",
+            "production catalog ranking deduplicates terms and breaks ties by id");
+        var limitedSession = searchCatalog.CreateSession();
+        var limited = limitedSession.Search("common");
+        Check(limited.Records.Count == 10 && limited.More && limitedSession.Open("20") is null &&
+            limitedSession.Open(limited.Records[0].Id) == "common token\n",
+            "production catalog cap offers only returned records");
+        var independent = searchCatalog.CreateSession();
+        Check(!independent.IsOpen(limited.Records[0].Id) && independent.Open(limited.Records[0].Id) is null &&
+            limitedSession.IsOpen(limited.Records[0].Id), "production catalog offer and open state are session isolated");
+        foreach (var invalid in new[] { "", "-blue", "blue OR red", "blue AND", "type:", "\"\"", "foo*", "blue\\x" })
+        {
+            try { catalogSession.Search(invalid); throw new Exception("production accepted " + invalid); }
+            catch (ArgumentException) { }
+        }
+        Check(true, "production catalog rejects invalid search syntax");
+        foreach (var bad in new[] {
+            new RecordInput("bad id", "safe", "log", "x", "body"),
+            new RecordInput("bad", "unsafe\u001bname", "log", "x", "body")
+        })
+        {
+            try { RecordStore.FromPlaintext([bad]); throw new Exception("production accepted unsafe metadata"); }
+            catch (InvalidDataException) { }
+        }
+        try
+        {
+            RecordStore.FromPlaintext([new("dup", "a", "log", "x", ""), new("dup", "b", "log", "x", "")]);
+            throw new Exception("production accepted duplicate ID");
+        }
+        catch (InvalidDataException) { }
+        Check(true, "production catalog rejects unsafe metadata and duplicate IDs");
+
         var vault = Path.Combine(tempDir, "vault");
         Directory.CreateDirectory(vault);
         File.WriteAllText(Path.Combine(vault, "sample.md"), "# Sample\nSynthetic text.");
@@ -167,9 +228,9 @@ try
         var stdout = process.StandardOutput.ReadToEndAsync();
         var stderr = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
-        Check(process.ExitCode == 0 && stdout.Result.Contains("hidden text\n") && !stderr.Result.Contains("secret-key")
-            && !File.ReadAllText(Path.Combine(tempDir, "scryer-session.log")).Contains("secret-key"),
-            "startup loads records and redacts read input from log");
+        Check(process.ExitCode != 0 && !stdout.Result.Contains("hidden text") &&
+            !stderr.Result.Contains("--records") && !File.Exists(Path.Combine(tempDir, "scryer-session.log")),
+            "retired records option rejected before startup");
 
         File.WriteAllText(Path.Combine(vault, "record.md"),
             "---\nscryer_kind: record\nid: rec.one\nname: Synthetic letter\ntype: letter\nsender: North\n---\nExact payload\n");
@@ -238,14 +299,16 @@ try
         vaultHost.ArgumentList.Add(typeof(Shell).Assembly.Location);
         vaultHost.ArgumentList.Add("--vault");
         vaultHost.ArgumentList.Add(vault);
+        vaultHost.ArgumentList.Add("--session-log");
         using var vaultProcess = Process.Start(vaultHost)!;
         vaultProcess.StandardInput.Write("scour type:letter\nread rec.one\nexit\n");
         vaultProcess.StandardInput.Close();
         var vaultOut = vaultProcess.StandardOutput.ReadToEndAsync();
         var vaultErr = vaultProcess.StandardError.ReadToEndAsync();
         vaultProcess.WaitForExit();
-        Check(vaultProcess.ExitCode == 0 && vaultOut.Result.Contains("Exact payload\n") && vaultErr.Result.Length == 0,
-            "host compiles vault records by default");
+        Check(vaultProcess.ExitCode == 0 && vaultOut.Result.Contains("Exact payload\n") && vaultErr.Result.Length == 0 &&
+            !File.ReadAllText(Path.Combine(tempDir, "scryer-session.log")).Contains("read rec.one"),
+            "host compiles vault records and redacts read input");
         var conflict = new ProcessStartInfo("dotnet") { WorkingDirectory = tempDir, RedirectStandardInput = true,
             RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
         conflict.ArgumentList.Add(typeof(Shell).Assembly.Location);
@@ -255,8 +318,8 @@ try
         var conflictOut = conflictProcess.StandardOutput.ReadToEndAsync();
         var conflictErr = conflictProcess.StandardError.ReadToEndAsync();
         conflictProcess.WaitForExit();
-        Check(conflictProcess.ExitCode != 0 && conflictErr.Result.Contains("cannot be combined"),
-            "legacy store conflicts with populated catalog");
+        Check(conflictProcess.ExitCode != 0 && !conflictErr.Result.Contains("--records") &&
+            !conflictOut.Result.Contains("online"), "retired records option rejected with populated catalog");
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={packagePath};Pooling=False"))
         {
             db.Open();

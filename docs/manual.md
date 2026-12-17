@@ -23,7 +23,8 @@ dotnet run --project src/Scryer
 By default, startup classifies `.md` files under `Contents` and compiles knowledge
 into a temporary SQLite package. `scryer_kind: record` files with valid record
 metadata enter a separate plaintext record catalog in the package, not the
-knowledge index or graph, and are available through `scour` and `read`.
+knowledge index or knowledge-only graph, and are available through `scour` and
+`read`. Eligible records can also enter the separate mixed graph.
 Malformed or ambiguous frontmatter produces a warning and
 the affected file is skipped; the rest of the vault can compile. Record ID
 problems can still stop compilation. The temporary package is removed on normal exit,
@@ -42,7 +43,6 @@ Options:
 | `--version` | Print the full application informational version and exit; cannot be combined with other options. |
 | `--vault <directory>` | Compile a different vault at startup. |
 | `--knowledge <path>` | Use an existing SQLite package instead of compiling. Cannot be combined with `--vault`. |
-| `--records <path>` | Transitional: load a separate JSON record store. Rejected when the selected package contains Markdown records; stores are not merged. |
 | `--session-log` | Replace `scryer-session.log` in the working directory and record inputs and normal output. The log may contain setting details; diagnostics on standard error are not included. |
 | `--dev-research-trace` | Emit sensitive development diagnostics to standard error; see the warning below. |
 | `--dev-selection-timing` | Emit content-free selection-stage timings to standard error. |
@@ -106,6 +106,7 @@ they are not silently reinterpreted as commands. Quoted tokens, literal inquirie
 and inferred inquiries remain data.
 `parse` is a traced internal step, not an explicit public command. Unsupported
 options, parser failures and lookup errors return control to the shell.
+The former startup option `--records` is retired and rejected.
 
 ### Records
 
@@ -129,25 +130,25 @@ implemented for them. Records with any frontmatter key `key`, `password`,
 regardless of value; other metadata is not interpreted as protection. The
 plaintext catalog is extractable from local packages and bundled executables.
 
-The older `--records <path>` JSON store remains a transitional option, not a
-requirement for Markdown records. It is rejected if the selected package
-contains a nonempty record catalog. Legacy packages without a catalog have no
+The separate JSON runtime store and `--records` have been retired; the runtime
+uses only the package catalog. Legacy packages without a catalog have no
 Markdown records available; they are not reclassified automatically and may
 contain previously compiled record text as knowledge. Rebuild and review them
-before relying on the new separation. The legacy format and writing API are
-described in [the store README](../experiments/ScourStore/README.md).
+before relying on the new separation. The isolated JSON store experiment remains
+documented in [the store README](../experiments/ScourStore/README.md); it is
+not the intended authoring workflow.
 
 `scour` accepts implicit or explicit `AND`, prefix words, quoted whole-word
 phrases, `-` exclusions, exact `type:` and `from:` filters (quote values with
 spaces), and `*.log`. It returns at most ten IDs and public names, types,
-senders and encryption status, with an omission indicator but no pagination.
-Plaintext bodies participate in scour before opening; encrypted bodies do not
-participate until opened. Matching uses .NET invariant lowercase rather than the
+and senders, with an omission indicator but no pagination. Markdown bodies
+participate in scour before opening. Matching uses .NET invariant lowercase rather than the
 Python prototype's Unicode casefold; exact ranking details and limitations are
 in the store README. Results and their order are not relevance guarantees.
 
-`read <id> [--decrypt <key>]` accepts a previously offered ID and, for an
-encrypted record, a whitespace-free key. An incorrect key, unavailable ID or
+`read <id> [--decrypt <key>]` accepts a previously offered ID. The shell still
+accepts the optional syntax, but runtime decryption is not implemented: supplying
+a key for a plaintext record makes the read unavailable. An unavailable ID or
 invalid payload returns control. The successful payload is written without a
 framing string or added newline; the next prompt may immediately follow it.
 Unsafe terminal control/format characters, bare carriage returns and malformed
@@ -166,7 +167,7 @@ expose record types and relationships even before opening; opened records can
 also expose their ID, name and sender. Record bodies and source excerpts are not
 system-added to oracle. A query entered by the user is still sent unchanged even
 if it contains those details.
-Local packages, encrypted stores and this projection are not access control
+Local packages and this projection are not access control
 against a person controlling the files or process.
 
 A successful `read` also places the record in recent context for two-call scry
@@ -844,9 +845,9 @@ it does not derive wiki edges to records. This is
 one kind of semantic relationship between either node kind, not an assertion
 that a record's account is true.
 
-The extension is currently local package data, **not yet used by oracle,
-apocrypha or existing graph inspection and navigation commands**. Those retain
-their knowledge-only projection. Existing v5 packages without the extension
+Interactive oracle and `preview-oracle` use the mixed extension. Apocrypha,
+related-topic menus and existing graph inspection and navigation commands retain
+their knowledge-only graph. Existing v5 packages without the extension
 remain usable; incomplete or invalid extensions fail when explicitly loaded.
 Paths, IDs, predicates, source references and qualifiers in the extension may
 be sensitive. It is not a secrecy or access-control boundary.
