@@ -12,7 +12,7 @@ public sealed record VaultRecord(string Path, string RecordId, string Body, stri
 public sealed record VaultCompilation(IReadOnlyList<VaultDocument> Documents,
     IReadOnlyList<KnowledgeSection> Sections, IReadOnlyList<string> Warnings,
     IReadOnlyList<ResolvedLink>? Links = null, IReadOnlyList<SemanticRelationship>? Relationships = null,
-    IReadOnlyList<VaultRecord>? Records = null);
+    IReadOnlyList<VaultRecord>? Records = null, UnifiedGraph? UnifiedGraph = null);
 
 // Classification is fail-closed: malformed/ambiguous documents are quarantined.
 // Records remain separate from knowledge documents, sections and graphs.
@@ -165,9 +165,23 @@ public static class VaultCompiler
         if (recordIds.Count != records.Count || documents.Any(d => recordIds.Contains(d.RecordId)))
             throw new ScryException("A record identity is duplicated; compilation aborted.");
         var links = LinkResolver.Resolve(documents, sections, warnings, records.Concat(quarantined).ToArray());
-        var authored = RelationshipCompiler.Compile(root, files, documents, sections, warnings);
+        var knowledgeWarnings = new List<string>();
+        var authored = RelationshipCompiler.Compile(root, files, documents, sections, knowledgeWarnings);
         var relationships = RelationshipCompiler.IncludeWikiLinks(authored, links, documents, sections);
-        return new(documents, sections, warnings, links, relationships, records);
+        var mixedWarnings = new List<string>();
+        var unified = UnifiedGraphCompiler.Compile(root, files, documents, sections, records, relationships, mixedWarnings);
+        // A sidecar can be valid in the mixed catalog but deliberately absent
+        // from the knowledge-only graph. Suppress only the two entry-level
+        // resolution diagnostics for entries actually compiled in that catalog.
+        var resolvedWarnings = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var edge in unified.Edges.Where(e => e.Sidecar is not null && e.Entry is not null))
+        {
+            resolvedWarnings.Add(RelationshipCompiler.InvalidEntryWarning(edge.Sidecar!, edge.Entry!.Value));
+            resolvedWarnings.Add(RelationshipCompiler.InvalidSourceWarning(edge.Sidecar!, edge.Entry!.Value));
+        }
+        warnings.AddRange(knowledgeWarnings.Where(w => !resolvedWarnings.Contains(w)));
+        warnings.AddRange(mixedWarnings);
+        return new(documents, sections, warnings, links, relationships, records, unified);
     }
 
     private static bool ValidDiscoverability(YamlNode node, out int value)

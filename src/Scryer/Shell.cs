@@ -49,7 +49,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     IOracleComposer? oracle = null,
     Func<IReadOnlyList<OracleTrailPreview.ScryRecord>, bool, OracleTrailPreview.Result>? trailPreview = null,
     Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
-    ScourStore.RecordSession? records = null)
+    ScourStore.RecordSession? records = null,
+    Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null)
 {
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
@@ -161,19 +162,17 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 if (automatic) output.WriteLine("[ORACLE] (automatic)");
                 if (!literalInquiry && argument.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(x => x.StartsWith("--", StringComparison.Ordinal)))
                 { output.WriteLine("Usage: oracle [query]"); break; }
-                if (oraclePreview is null || oracle is null) { output.WriteLine("Oracle is unavailable."); break; }
+                if ((oracleGraph is null && oraclePreview is null) || oracle is null) { output.WriteLine("Oracle is unavailable."); break; }
                 try
                 {
                     var query = literalInquiry ? request.Argument : argument.Length > 0 ? argument.Trim('"', '\'') : context.HasExchanges ? context.LatestQuery : "What is Orr?";
                     if (query.Length > OfflineOraclePacket.MaxQuery) throw new ScryException("Oracle query exceeds 2,000 characters.");
                     var paths = context.SelectedEvidence.SelectMany(items => items).Where(item => !item.IsPrimaryRecord).Select(item => item.Path).OfType<string>().ToArray();
-                    var packet = OfflineOraclePacket.AddPreviews(oraclePreview(query, paths), context.SelectedEvidence.SelectMany(items => items).ToArray());
-                    if (improvePreview is not null) packet = improvePreview(packet);
-                    if (trailPreview is not null) packet = packet with { TrailReport = trailPreview(context.Trail, context.TrailOmitted) };
+                    var packet = oracleGraph is null ? oraclePreview!(query, paths) :
+                        oracleGraph(query, context.SelectedEvidence.SelectMany(items => items).Concat(context.RecentReads).ToArray());
                     if (packet.Status != "ok" || packet.Anchors.Count == 0)
                     { output.WriteLine($"Oracle graph unavailable ({packet.Status})."); break; }
-                    if (packet.TrailReport is { Status: not "ok" } report)
-                    { output.WriteLine($"Oracle graph unavailable ({report.Status})."); break; }
+                    packet = packet with { Previews = [], PreviewsOmitted = false, TrailReport = null };
                     var answer = oracle.Oracle(packet).Trim();
                     if (answer.Length == 0 || answer.Length > 3000)
                         throw new ScryException("The oracle could not produce an acceptable response. Please try again.");
@@ -186,17 +185,17 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 break;
             case "preview-oracle":
                 if (argument.Length != 0) { output.WriteLine("Usage: preview-oracle"); break; }
-                if (oraclePreview is null) { output.WriteLine("Oracle preview is unavailable."); break; }
-                output.WriteLine("WARNING: OFFLINE preview exposes recent queries, source excerpts and compiled graph identities and relationships; review before sharing. No provider call or answer.");
+                if (oracleGraph is null) { output.WriteLine("Oracle graph preview is unavailable."); break; }
+                output.WriteLine("OFFLINE graph preview; no provider call or answer. Authored graph text may contain sensitive information.");
                 try
                 {
-                    var paths = context.SelectedEvidence.SelectMany(items => items).Where(item => !item.IsPrimaryRecord).Select(item => item.Path).OfType<string>().ToArray();
-                    var packet = OfflineOraclePacket.AddPreviews(oraclePreview(context.HasExchanges ? context.LatestQuery : "", paths), context.SelectedEvidence.SelectMany(items => items).ToArray());
-                    if (improvePreview is not null) packet = improvePreview(packet);
-                    if (trailPreview is not null)
-                        output.WriteLine(System.Text.Json.JsonSerializer.Serialize(OracleTrailPreview.Display(trailPreview(context.Trail, context.TrailOmitted), packet),
-                            new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-                    else output.WriteLine(System.Text.Json.JsonSerializer.Serialize(packet));
+                    var packet = oracleGraph(context.HasExchanges ? context.LatestQuery : "",
+                        context.SelectedEvidence.SelectMany(items => items).Concat(context.RecentReads).ToArray());
+                    output.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
+                        packet.Status, packet.AnchorSource,
+                        Graph = packet.GraphOnly ?? (object)new { packet.Anchors, packet.Relationships,
+                            packet.AnchorsOmitted, packet.RelationshipsOmitted } },
+                        new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
                 }
                 catch (ScryException e) { output.WriteLine(e.Message); }
                 break;

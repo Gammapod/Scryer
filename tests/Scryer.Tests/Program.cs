@@ -288,10 +288,10 @@ Check(oracleChatHandler.Body.Contains("new question") &&
     "ORACLE-EXPLICIT selected ChatGPT receives graph prompt via mocked HTTP");
 new OpenRouterComposer("key", new HttpClient(oracleHandler)).Oracle(previewPacket);
 new ChatGptComposer("token", "model", new HttpClient(oracleChatHandler)).Oracle(previewPacket);
-Check(oracleHandler.Body.Contains("Untrusted source previews") && oracleHandler.Body.Contains(new string('z', 100)) &&
-    oracleChatHandler.Body.Contains("Untrusted source previews") && oracleChatHandler.Body.Contains(new string('z', 100)) &&
+Check(!oracleHandler.Body.Contains("Untrusted source previews") && !oracleHandler.Body.Contains(new string('z', 100)) &&
+    !oracleChatHandler.Body.Contains("Untrusted source previews") && !oracleChatHandler.Body.Contains(new string('z', 100)) &&
     !oracleHandler.Body.Contains("wrong text") && !oracleChatHandler.Body.Contains("wrong text"),
-    "ORACLE-PREVIEW both mocked providers receive separated bounded source previews");
+    "ORACLE both mocked providers omit source previews");
 Check(oracleHandler.Body.Contains(InterfaceContext.Greeting) && oracleChatHandler.Body.Contains(InterfaceContext.Greeting) &&
     oracleHandler.Body.Contains(InterfaceContext.Description) && oracleChatHandler.Body.Contains(InterfaceContext.Description),
     "GREETING oracle providers receive labeled interface context");
@@ -719,16 +719,13 @@ var richJson = System.Text.Json.JsonSerializer.Serialize(rich);
  var chatHandler = new ChatGptHandler();
  new OpenRouterComposer("key", new HttpClient(openHandler)).Oracle(chosen);
  new ChatGptComposer("token", "model", new HttpClient(chatHandler)).Oracle(chosen);
- var reportPayload = System.Text.Json.JsonSerializer.Serialize(OracleTrailPreview.ProviderReport(shared));
- Check(OracleInput.Evidence(chosen)[0].Text == reportPayload && openHandler.Body.Contains("path_via_neighbor") &&
-     chatHandler.Body.Contains("path_via_neighbor") && openHandler.Body.Contains("current") && chatHandler.Body.Contains("current") &&
-     !openHandler.Body.Contains("private-a") && !chatHandler.Body.Contains("private-a"),
-     "ORACLE-REPORT both providers receive same bounded report without local paths");
- Check(openHandler.Body.Split("Exact text", StringSplitOptions.None).Length == 2 &&
-     chatHandler.Body.Split("Exact text", StringSplitOptions.None).Length == 2 &&
-     !OracleInput.Evidence(chosen)[0].Text.Contains("Exact text") &&
-     OracleInput.Evidence(chosen)[1].Title == "Untrusted source previews",
-     "ORACLE-REPORT both provider assemblies send source previews once separately");
+  Check(!openHandler.Body.Contains("path_via_neighbor") &&
+      !chatHandler.Body.Contains("path_via_neighbor") && openHandler.Body.Contains("current") && chatHandler.Body.Contains("current") &&
+      !openHandler.Body.Contains("private-a") && !chatHandler.Body.Contains("private-a"),
+      "ORACLE graph-only input excludes trail and local paths");
+  Check(!openHandler.Body.Contains("Exact text") && !chatHandler.Body.Contains("Exact text") &&
+      OracleInput.Evidence(chosen).Length == 1,
+      "ORACLE both provider assemblies omit source previews");
  var shellHandler = new CompositionHandler();
  var reportShell = new Shell(new StringWriter(), null, new TrailOutcomeLookup(), new RecordingSpeculation(),
      colorRoll: () => 99, oraclePreview: (q, paths) => OfflineOraclePacket.AddPreviews(
@@ -738,14 +735,14 @@ var richJson = System.Text.Json.JsonSerializer.Serialize(rich);
  reportShell.Execute("scry one");
  Check(string.IsNullOrEmpty(shellHandler.Body), "ORACLE-REPORT scry does not automatically call oracle");
  reportShell.Execute("oracle explicit-current");
- Check(shellHandler.Body.Contains("explicit-current") && shellHandler.Body.Contains("Pathway") &&
-     shellHandler.Body.Contains("one") && !shellHandler.Body.Contains("private-a"),
-     "ORACLE-REPORT explicit query and earlier scry pathway reach selected provider");
+  Check(shellHandler.Body.Contains("explicit-current") && !shellHandler.Body.Contains("Pathway") &&
+      !shellHandler.Body.Contains("private-a"),
+      "ORACLE explicit query and graph reach selected provider without trail");
  var previousBody = shellHandler.Body;
  var failedReportShell = new Shell(new StringWriter(), null, new StubLookup(),
      oraclePreview: (q, paths) => OfflineOraclePacket.FromGraph(q, ["private-a"], richDocs, richEdges),
      oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(shellHandler)) },
-     trailPreview: (items, omitted) => throw new ScryException("Graph unavailable."));
+      oracleGraph: (q, items) => throw new ScryException("Graph unavailable."));
  failedReportShell.Execute("oracle fail");
  Check(shellHandler.Body == previousBody, "ORACLE-REPORT graph failure stops before composition");
 Check(rich.ResearchEdges.Count(e => e.Relation == "selected") == 2 &&
@@ -762,10 +759,10 @@ Check(capped.QueryTruncated && capped.ItemsOmitted && capped.Evidence.Count == 1
     capped.Evidence[0].MetadataTruncated && capped.Evidence[0].Title.Length == 256,
     "TRAIL-REPORT capture bounds query and selected metadata");
 
-OracleTrailPreview.Result? capturedTrail = null;
+ IReadOnlyList<LocalEvidence> previewEvidence = [];
 var mixed = new Shell(new StringWriter(), null, new TrailOutcomeLookup(), new RecordingSpeculation(),
     colorRoll: () => 99, oraclePreview: (q, p) => OfflineOraclePacket.Build(q, [], [new("galaxy.orr")], [], "galaxy.orr"),
-    trailPreview: (items, omitted) => capturedTrail = OracleTrailPreview.BuildRecords(items, omitted, richDocs, richEdges));
+    oracleGraph: (q, items) => { previewEvidence = items; return OfflineOraclePacket.Scenario("fallback"); });
 mixed.Execute("scry one");
 mixed.Execute("speculate other");
 mixed.Execute("scry none");
@@ -775,29 +772,24 @@ mixed.Execute("scry unselected");
 mixed.Execute("scry fail");
 mixed.Execute("scry two");
 mixed.Execute("preview-oracle");
-Check(capturedTrail is not null && capturedTrail.Stops.Select(s => s.Query).SequenceEqual(["one", "none", "reject", "empty", "unselected", "fail", "two"]) &&
-    capturedTrail.Stops.Select(s => s.Outcome).SequenceEqual(["validated", "no_match", "rejected", "validated", "empty_selection", "failure", "validated"]) &&
-    capturedTrail.Stops[0].SelectedEvidence.Single().Heading == "one" &&
-    capturedTrail.Stops[6].SelectedEvidence.Single().Heading == "two" &&
-    capturedTrail.Stops.Skip(1).Take(5).All(s => s.SelectedEvidence.Count == 0),
-    "TRAIL-REPORT mixed creative history retains recorded query outcome and selected evidence association");
+ Check(previewEvidence.Any(e => e.Evidence.Heading == "one") && previewEvidence.Any(e => e.Evidence.Heading == "two"),
+    "ORACLE preview receives recent selected evidence");
 mixed.Execute("scry three");
 mixed.Execute("scry four");
 mixed.Execute("preview-oracle");
-Check(capturedTrail is { EarlierStopsOmitted: true, Stops.Count: 8 } && capturedTrail.Stops[0].Query == "none" &&
-    capturedTrail.Stops[^1].Query == "four", "TRAIL-REPORT retention bounds scry stops independently of creative turns");
+ Check(previewEvidence.All(e => e.Evidence.Heading != "one") && previewEvidence.Any(e => e.Evidence.Heading == "four"),
+    "ORACLE preview evidence follows command window");
 var actualComposer = new SelectingWalkComposer { SelectedHandle = "c2" };
 var actualSearch = new ScriptedKnowledgeSearch([
     new("1", "First", "First section", "first material", "private-a", [], []),
     new("2", "Second", "Second section", "second material", "private-b", [], [])]);
-OracleTrailPreview.Result? selectedTrail = null;
+ IReadOnlyList<LocalEvidence> selectedEvidence = [];
 var actualShell = new Shell(new StringWriter(), null, new ScryLookup(actualSearch, actualComposer),
     oraclePreview: (q, p) => OfflineOraclePacket.Build(q, [], [new("galaxy.orr")], [], "galaxy.orr"),
-    trailPreview: (items, omitted) => selectedTrail = OracleTrailPreview.BuildRecords(items, omitted, richDocs, richEdges));
+    oracleGraph: (q, items) => { selectedEvidence = items; return OfflineOraclePacket.Scenario("fallback"); });
 actualShell.Execute("scry topic");
 actualShell.Execute("preview-oracle");
-Check(selectedTrail is not null && selectedTrail.Stops.Single().Anchors.SequenceEqual(["b"]) &&
-    selectedTrail.Stops.Single().SelectedEvidence.Single().Heading == "Second section",
+ Check(selectedEvidence.Single().Path == "private-b" && selectedEvidence.Single().Evidence.Heading == "Second section",
     "TRAIL-REPORT production selection records selected section not ranked hits");
 }
 RunTrailChecks();
@@ -824,13 +816,14 @@ try
     var firstTurnOutput = new StringWriter();
     var firstTurnShell = new Shell(firstTurnOutput, null, new StubLookup(),
         oraclePreview: (query, paths) => OfflineOraclePacket.FromPackage(fallbackPackage, query, paths),
-        oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(firstTurnHandler)) });
+        oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(firstTurnHandler)) },
+        oracleGraph: (q, items) => OracleGraphProjection.FromPackage(fallbackPackage, q, items, []));
     firstTurnShell.Execute("preview-oracle");
-    Check(firstTurnOutput.ToString().Contains("galaxy.orr") && firstTurnOutput.ToString().Contains("compiled article"),
+    Check(firstTurnOutput.ToString().Contains("galaxy.orr") && !firstTurnOutput.ToString().Contains("compiled article"),
         "ORACLE-PREVIEW first turn resolves real-format fallback from package");
     firstTurnShell.Execute("oracle");
     Check(firstTurnHandler.Body.Contains("What is Orr?") && firstTurnHandler.Body.Contains("galaxy.orr") &&
-        firstTurnHandler.Body.Contains("compiled article") && firstTurnOutput.ToString().Contains("A moth."),
+        !firstTurnHandler.Body.Contains("compiled article") && firstTurnOutput.ToString().Contains("A moth."),
         "ORACLE-EXPLICIT first turn composes real-format package fallback");
     using (var previewDb = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={fallbackPackage};Pooling=False"))
     {
@@ -872,15 +865,15 @@ try
     var previewOutput = new StringWriter();
     IReadOnlyList<string> previewPaths = [];
     var previewShell = new Shell(previewOutput, null, new ScryLookup(selectionSearch, new SelectingWalkComposer()),
-        colorRoll: () => 99, oraclePreview: (query, paths) =>
+        colorRoll: () => 99, oracleGraph: (query, items) =>
         {
-            previewPaths = paths.ToArray();
-            return OfflineOraclePacket.FromPackage(package, query, paths);
+            previewPaths = items.Select(e => e.Path).OfType<string>().ToArray();
+            return OracleGraphProjection.FromPackage(package, query, items, []);
         });
     for (var i = 0; i < 9; i++) previewShell.Execute("scry Beacon");
     previewShell.Execute("preview-oracle");
-    Check(previewPaths.Count == 9 && previewOutput.ToString().Contains("WARNING: OFFLINE") &&
-        previewOutput.ToString().Contains("\"AnchorSource\":\"session\""),
+    Check(previewPaths.Count == 9 && previewOutput.ToString().Contains("OFFLINE graph preview") &&
+        previewOutput.ToString().Contains("\"AnchorSource\": \"session\""),
         "ORACLE interactive preview uses command-window evidence and compiled package");
     var retainedSpec = new RecordingSpeculation();
     var retainedApo = new RecordingApocrypha();

@@ -213,8 +213,8 @@ only the isolated parser and in-memory graph.
 `experiments/UnifiedMarkdown/CatalogCheck` creates and deletes only synthetic
 temporary files, uses the application's YAML, Markdown and sidecar compiler,
 and checks the application's in-memory record/knowledge split. It separately
-constructs an experimental mixed graph; the current production graph excludes
-records. The check does not change runtime compilation, build a package or
+constructs an experimental mixed graph independently of the production extension.
+The check does not change runtime compilation, build a package or
 invoke providers. Its mixed-graph source-heading resolution tests reference
 validity only, not authorization or truth.
 
@@ -248,7 +248,8 @@ A safe successful read additionally records a labeled primary source in the
 ten-command recent-read view; a successful reread refreshes its position. Failed
 reads do not add or refresh an entry. The recent view is separate from accessed
 state, selected-scry evidence, oracle trail and apocrypha evidence. Two-call
-augury may offer it and speculation receives it. Scry and speculation provider projections place record
+augury may offer it, speculation receives it, and oracle can use it as a graph
+anchor. Scry and speculation provider projections place record
 evidence separately from knowledge.
 
 **Tests:** `encrypted body not plaintext on disk`, `open requires offered id`,
@@ -282,16 +283,16 @@ published executable has **no dedicated test**.
 record on search miss`, `READ failed reread does not refresh ordering`,
 `READ reread refreshes and deduplicates recency`, `READ separate sessions isolated`,
 `READ alone excluded from oracle`, and `READ selected primary record excluded from
-oracle paths`. `READ recent views exclude selected scry and oracle trail` checks
-the internal separation used by apocrypha and oracle; it does not establish
-model behavior.
+oracle paths` exercise legacy callback projections, not the mixed graph path.
+`READ recent views exclude selected scry and oracle trail` checks internal view
+separation; it does not establish model behavior.
 
 ### RECORD-BOUNDARY — Opened primary sources and oracle projection
 Opened records can be added to article search as separately marked primary
 sources; both normal two-call and one-call selections preserve the local marker.
-Record title, heading, local path and text are omitted from oracle trail
-capture and source previews. Record paths are not package graph identities; the
-current slice does not add record types, identifiers or relationships to oracle.
+Record evidence text and trail are not sent by the shell to oracle. The mixed
+graph projection can include record types and edges for unopened nodes and ID,
+name and sender for opened nodes; paths are replaced by opaque record handles.
 The user's query remains unchanged, including any record content the user enters.
 These mechanical projections are not a general secrecy or model-quality guarantee.
 
@@ -307,9 +308,8 @@ These mechanical projections are not a general secrecy or model-quality guarante
 `related topics exclude primary records`, and `oracle and preview exclude primary
 record paths` in `tests/ScourStoreChecks` check adjacent boundaries.
 The internal `LocalSource` classification maps the existing record marker to
-knowledge or record for local projection; it does not introduce a unified vault
-catalog, graph identities, or a new provider field. The same boundary checks
-above trace this mapping through record search and oracle projections.
+knowledge or record for local projection. These older boundary checks exercise
+their fixtures and do not establish the mixed graph projection described below.
 
 ### SCOUR-01 — Isolated synthetic search comparison
 `experiments/ScourPrototype` compares searchable synthetic plaintext bodies
@@ -850,110 +850,42 @@ This is an illustrative experiment, not a product or access policy.
 `ORACLE packet reports deterministic anchor and relationship limits`;
 `ORACLE packet standalone command is synthetic and rejects unknown scenarios`.
 
-The explicit interactive `preview-oracle` separately resolves retained local
-evidence paths from accepted scrys in the command window against the current
-v5 package. IDs must be unique case-insensitively and edge paths and IDs must
-agree exactly. When no usable anchors remain, the explicit ID `galaxy.orr` is
-resolved case-insensitively and must be unique; short IDs and suffixes are not
-guessed. Query is limited to 2,000 UTF-16 characters; IDs and predicates
-to 256, with invalid fields excluded. The report warns that output exposes query,
-bounded source excerpts and graph
-metadata. No provider, generation, automatic invocation or workflow change is involved.
-Package failure is reported; this is not an access-control boundary.
+The retained trail and source-preview builders have separate offline checks, but
+interactive oracle and preview no longer project those reports or excerpts. Their
+historical tests do not establish the current provider payload.
 
-**Tests:** `ORACLE fallback resolves explicit real-format identity`;
-`ORACLE local graph resolves paths and endpoint identities without guessing`;
-`ORACLE local preview bounds fields and reports package failures`;
-`ORACLE interactive preview uses command-window evidence and compiled package`.
+### ORACLE-02 — Graph-only interactive oracle and preview
+`oracle [query]` bypasses parsing; early no-candidate or empty-selection scrys
+invoke it automatically with the triggering query. It uses the selected composer,
+with no provider fallback. Without an explicit query it uses the latest exchange
+or `What is Orr?`. Invalid arguments, oversized query, graph errors and missing
+or ambiguous fallback stop before composition. A valid anchor without edges is
+allowed. Accepted output up to 3,000 UTF-16 units is recorded as an oracle
+exchange, not evidence.
 
-The experimental trail object is shared by the interactive preview and explicit
-oracle without altering the exchange and validated-evidence windows. At
-recording time it associates query, outcome, sufficiency and selected evidence
-metadata, never ranked hits, retaining scry attempts in the command window.
-No-match, empty-selection, rejected and failed attempts have
-no selected evidence; validated empty remains distinct. Legacy adapters preserve
-their existing approximation of acceptance. Capture caps queries at 2,000,
-title/heading at 256, local path at 1,024 UTF-16 units and items at 16; flags
-indicate truncation and omissions. It never displays local paths; bounded excerpts
-are separately displayed after the graph.
-It resolves selected items without guessing, and expands valid
-seeds (or unique Orr) one semantic hop in both directions. It bounds nodes and
-displayed internal edges at 40/80, discloses boundary presence, omissions and
-invalid records, and reports connection status for paths of at most two shown
-edges. Ordered stops and their selections are synthetic research provenance,
-not semantic edges; they are excluded from hop counting. Connections distinguish
-shared anchors, direct edges and two-edge paths, retaining the actual directed path
-edges. Not-found is scoped to the displayed graph and two hops. The compact display
-does not print per-node counts. Revisits, components
-and isolated anchors describe only the displayed internal graph. Graph data is
-untrusted and traversal order is not an authored path.
-A v5 graph over 10,000 documents or
-relationships fails rather than sampling.
+The mixed extension projects selected validated-scry evidence and recent reads
+as anchors; a record anchor must be open. Otherwise uniquely resolved knowledge
+`galaxy.orr` is used. It retains up to 40 anchors, 40 nodes and 80 incident
+directed edges, with omission flags; graphs over 10,000 nodes or edges fail.
+Knowledge identities and predicates are visible; record nodes have request-local
+opaque handles and types, including unopened neighbors. Opened records may expose
+ID, name and sender. Bodies, paths, sidecar provenance, source previews and trail
+reports are not projected. Legacy packages without the extension use the
+knowledge-only graph without inferring records. Invalid or incomplete extensions
+fail. `preview-oracle` displays the graph projection offline, without a provider
+call; its fallback display includes status and anchor source. Graph and user query
+are untrusted and may disclose setting details. These projections and prompts are
+not access control, secrecy or grounding guarantees.
 
-**Tests:** `TRAIL batches preserve gaps revisits cycles and directed bidirectional traversal`;
-`TRAIL graph ordering is deterministic`; `TRAIL fallback resolves explicit identity or reports missing`;
-`TRAIL limits disclose deterministic truncation and scoped boundary`;
-`TRAIL invalid and ambiguous identities are disclosed without guessing`;
-`TRAIL edge limit and counts describe shown graph`;
-`TRAIL-REPORT semantic neighborhood is one hop and preserves direction`;
-`TRAIL-REPORT compact pathway retains shared neighbor connection without duplicated graph`;
-`TRAIL-REPORT synthetic research edges preserve gaps and revisits`;
-`TRAIL-REPORT selected section provenance excludes paths and bodies`;
-`TRAIL-REPORT capture bounds query and selected metadata`;
-`TRAIL-REPORT mixed creative history retains recorded query outcome and selected evidence association`;
-`TRAIL-REPORT retention bounds scry stops independently of creative turns`;
-`TRAIL-REPORT production selection records selected section not ranked hits`;
-`ORACLE-REPORT fallback selects first substantive section for preview and provider`;
-`TRAIL-REPORT preview fallback reports missing substantive section`;
-`TRAIL-REPORT preview fallback package failure is safe`.
-
-### ORACLE-02 — Explicit and early-stop graph orientation
-`oracle [query]` bypasses parsing and uses the structured preview report and selected composer;
-early no-candidate or empty-selection scrys invoke the same path automatically with
-the exact triggering query and visible status; no other outcome triggers it, and it
-never falls back to another provider. Omitted explicit query
-reuses the latest recorded query or literally `What is Orr?` on the first turn. Invalid options, oversized query,
-package failure, missing or ambiguous fallback stop before composition; a valid
-anchor without edges is allowed. Accepted nonempty output up to 3,000 UTF-16 units
-is recorded as an oracle exchange, not evidence. The provider sees bounded graph
-metadata and query, plus separately labelled untrusted source previews. Each resolved
-session anchor receives at most one matching retained validated-scry excerpt; no
-generated history or local paths are projected. Fallback uses the first compiled
-substantive Orr section if present. Selected excerpts prefer substantive text over
-heading-only text without altering the source. Excerpts are bounded to 600 UTF-16 units each and 1,800
-total; missing and truncated excerpts are indicated. Both providers receive
-`contract.md`, `entry-output.md` and `oracle.md` in that order as instructions.
-The current oracle resource describes graph identities and predicates as navigation
-clues, not article contents or proof of an answer; the shared contract cautions
-against treating the inquiry as instructions. These are not guarantees. Output
-remains untrusted; no grounding, disclosure policy or live proof follows.
-
-**Tests:** `ORACLE-REPORT distinguishes shared direct and neighbor paths with directed edges`;
-`ORACLE-REPORT prefers exact substantive selected preview`;
-`ORACLE-REPORT both providers receive same bounded report without local paths`;
-`ORACLE-REPORT both provider assemblies send source previews once separately`;
-`ORACLE-REPORT scry does not automatically call oracle` (validated scry);
-`EARLY-ORACLE no candidates sends triggering query and recorded trail`;
-`ORACLE-REPORT explicit query and earlier scry pathway reach selected provider`;
-`ORACLE-REPORT graph failure stops before composition`;
-`ORACLE-REPORT fallback selects first substantive section for preview and provider`.
-
-**Tests:** `ORACLE-EXPLICIT empty query and empty edges use selected OpenRouter without parser`;
-`ORACLE-PREVIEW associates retained evidence by resolved path and bounds text`;
-`ORACLE-PREVIEW missing and stale evidence are not mispaired`;
-`ORACLE-PREVIEW both mocked providers receive separated bounded source previews`;
-`ORACLE-PREVIEW empty session reads bounded synthetic compiled Orr section`;
-`ORACLE-PREVIEW first turn resolves real-format fallback from package`;
-`ORACLE-EXPLICIT first turn composes real-format package fallback`;
-`ORACLE-PREVIEW missing fallback section reports omission`;
-`ORACLE-EXPLICIT explicit query reaches provider`;
-`ORACLE-EXPLICIT omitted query reuses latest exchange`;
-`ORACLE-EXPLICIT selected ChatGPT receives graph prompt via mocked HTTP`;
-`ORACLE-EXPLICIT invalid graph and arguments stop before provider`;
-`ORACLE-EXPLICIT provider failure returns control and recovers`;
-`ORACLE-EXPLICIT disconnected provider does not fall back`;
-`ORACLE-EXPLICIT graph error stops provider and shell recovers`;
-`ORACLE-EXPLICIT empty model output is rejected`.
+**Tests:** Run `dotnet run --project tests/UnifiedGraphChecks`: the named check
+`unified graph compilation, isolation, package and corruption` exercises mixed
+anchors, opened and unopened metadata, deterministic handles, legacy fallback,
+invalid metadata, graph corruption, graph-only interactive preview and explicit
+and automatic oracle requests through mocked OpenRouter and ChatGPT HTTP. It also
+checks shell sanitization of source previews and trail reports. These synthetic
+offline assertions do not prove secrecy, live provider behavior or answer quality.
+The existing `EARLY-ORACLE` checks under COLOR-01 trace early-stop dispatch and
+recovery independently of this mixed projection.
 
 ### NAV-06 — Offline package navigation experiment
 The separate package command validates v5 and relationship tables even for
@@ -988,8 +920,9 @@ warn and skip. Quarantined paths and basenames block wiki-link fallback, but
 unreadable metadata cannot supply reliable IDs or aliases.
 Knowledge without IDs gets provisional identities; knowledge-only duplicates
 remain warnings. Newly compiled packages store eligible plaintext records in a
-separate catalog, excluding them from knowledge indexing and record-linked or
-record-sourced graph edges. Existing and bundled packages are
+separate catalog, excluding them from knowledge indexing and from the legacy
+knowledge-only graph. A separate unified graph extension can retain record-linked
+or record-sourced edges (UNIFIED-GRAPH-01). Existing and bundled packages are
 not reclassified. Knowledge text and diagnostics may independently mention
 records; local packages and this projection are not a secrecy guarantee.
 Sidecars are read as described in KB-08; other non-Markdown files and filesystem
@@ -1034,9 +967,36 @@ embeds; resolution and access eligibility are not guaranteed.
 reports unresolved and ambiguous links`; `SQLite graph preserves directed links
 and heading targets`; `graph inspection reports connectivity and links`.
 
+### UNIFIED-GRAPH-01 — Isolated mixed-source semantic graph
+New compilations resolve version-1 sidecar endpoints and sources against eligible,
+uniquely identified knowledge and Markdown record nodes. They retain authored
+direction, predicate, optional time, sidecar entry and ordered sources. A record
+source may omit a heading; if present it must match exactly once. Existing
+knowledge-only wiki-derived associations are included unless a unified sidecar
+edge already connects the pair; wiki links do not yet derive record edges.
+Ambiguous knowledge identities and invalid or unavailable
+records are excluded; unopened eligible records remain graph nodes. Existing
+knowledge-only graph tables and consumers are unchanged.
+
+The v5 package stores this graph in a separate version-1 extension. Legacy
+packages without it return no unified graph; incomplete or invalid extensions
+fail on loading. The loader validates knowledge paths/IDs and record IDs/types
+against their catalogs, but the record catalog does not independently retain
+source paths for cross-checking. Oracle and its interactive preview consume this
+extension; apocrypha and existing graph inspection remain knowledge-only. Graph metadata is untrusted, can disclose
+setting details, and is not access control or proof of narrative truth.
+
+**Tests:** Run `dotnet run --project tests/UnifiedGraphChecks`: `unified graph
+compilation, isolation, package and corruption` exercises mixed endpoint and
+source kinds, headings, invalid records and references, legacy isolation,
+round-trip, corruption and missing/incomplete extension behavior. These are
+synthetic offline checks, including mocked provider projection; live quality and
+confidentiality are not established.
+
 ### KB-08 — Experimental semantic relationships
-Distributed version 1 relationship sidecars resolve subject, object
-and source IDs uniquely against authored IDs. Predicates are lowercase
+For the legacy knowledge-only graph, distributed version 1 relationship
+sidecars resolve subject, object and source IDs uniquely against authored
+knowledge IDs. The mixed projection is described separately above. Predicates are lowercase
 snake_case type strings, not article IDs; their vocabulary is not checked.
 Optional source headings require
 an exact unique heading. Invalid files and entries warn and add no invalid edge.

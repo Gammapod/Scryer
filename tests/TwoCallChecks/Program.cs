@@ -26,7 +26,7 @@ try
     var shell = new Shell(text, null, new ScryLookup(new RecordKnowledgeSearch(new EmptySearch(),
         () => session.OpenedRecords().Select(r => new PrimaryRecordSource(r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray()), selector),
         speculate, colorRoll: () => 99, records: session,
-        oraclePreview: (q, paths) => { pathsSeen.Add(paths.ToArray()); return OfflineOraclePacket.FromGraph(q, [], [], []); });
+        oracleGraph: (q, items) => { pathsSeen.Add(items.Select(e => e.Path).OfType<string>().ToArray()); return OfflineOraclePacket.FromGraph(q, [], [], []); });
     shell.Execute("read r --decrypt key-never-echo");
     shell.Execute("scour type:memo");
     shell.Execute("read r --decrypt wrong-key");
@@ -48,12 +48,12 @@ try
             !readRequest.Contains("key-never-echo") && !readRequest.Contains("\\u0000record"),
             "READ speculation projection places successful read in record group without handle or key");
     shell.Execute("preview-oracle");
-    Check(pathsSeen.Single().Length == 0, "READ alone excluded from oracle");
+    Check(pathsSeen.Single().Contains("\0record:r"), "READ alone is oracle graph evidence");
     shell.Execute("scry unrelated");
     Check(selector.Request!.Candidates.Single().Origin == "recent" && selector.Evidence.Single().Text.Contains("retained payload") &&
         !TwoCall.Input(selector.Request).Contains("key-never-echo"), "READ augury selects recent record on search miss");
     shell.Execute("preview-oracle");
-    Check(pathsSeen.Last().Length == 0, "READ selected primary record excluded from oracle paths");
+    Check(pathsSeen.Last().Contains("\0record:r"), "READ selected primary record reaches graph resolver");
     var isolatedSpec = new ReadSpeculation();
     var isolated = new Shell(new StringWriter(), null, new StubLookup(), isolatedSpec, records: store.CreateSession());
     isolated.Execute("speculate question");
@@ -661,7 +661,7 @@ var earlyOracleShell = new Shell(earlyOracleOutput, null,
     oracle: earlyOracle, trailPreview: OracleTrail);
 earlyOracleShell.Execute("scry exact missing query");
 Check(earlyOracle.Calls == 1 && earlyOracle.Packet?.Query == "exact missing query" &&
-    earlyOracle.Packet.TrailReport?.Stops.Last().Query == "exact missing query" &&
+    earlyOracle.Packet.TrailReport is null &&
     earlyOracleOutput.ToString().Contains("[ORACLE] (automatic)"),
     "EARLY-ORACLE no candidates sends triggering query and recorded trail");
 var earlyTopicsSearch = new OracleTopicSearch();
@@ -677,8 +677,7 @@ earlyTopicsOutput.GetStringBuilder().Clear();
 earlyTopicsComposer.Empty = true;
 earlyTopicsShell.Execute("scry triggering query");
 Check(earlyTopicsOracle.Calls == 1 && earlyTopicsOracle.Packet?.Query == "triggering query" &&
-    earlyTopicsOracle.Packet.TrailReport?.Stops.Last().Query == "triggering query" &&
-    earlyTopicsOracle.Packet.TrailReport.AnchorPaths.Contains("session") &&
+    earlyTopicsOracle.Packet.AnchorPaths.ContainsKey("session") &&
     earlyTopicsSearch.Queries.TakeLast(2).SequenceEqual(["triggering query", "triggering query"]) &&
     earlyTopicsOutput.ToString().Split("RELATED TOPICS").Length == 2 &&
     !earlyTopicsOutput.ToString().Contains("state=color"),

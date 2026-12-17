@@ -188,6 +188,7 @@ public static class SqliteKnowledgePackage
                 CREATE VIRTUAL TABLE section_search USING fts5(title, heading, aliases, body, frontmatter, tokenize='porter unicode61');
                 """;
             schema.ExecuteNonQuery();
+            UnifiedGraphPackage.Write(db, corpus.UnifiedGraph);
             foreach (var record in corpus.Records ?? [])
             {
                 if (!VaultRecordCatalog.TryInput(record, out var input)) continue;

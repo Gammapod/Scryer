@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `64aabeb` — deprecating some older experimental options.
+**Latest commit:** `3f1a8da` — authorable records and working app access.
 
 ## Now
 
@@ -30,10 +30,13 @@ synthetic Markdown catalog and mixed-edge experiment has been accepted; it does
 not modify interactive behavior or canon. The current exploratory slice classifies
 records before indexing, warns and skips malformed or ambiguous frontmatter, and
 adds eligible plaintext Markdown records to a separate compiled-package catalog
-used by `scour` and `read`. It awaits user review. It does not yet implement
-Markdown encryption, construct mixed graphs, or reclassify existing/bundled
-packages. Follow with retirement of the JSON store and a graph-only
-oracle whose record metadata projection depends on session access. Identity,
+used by `scour` and `read`. The user has accepted and committed this slice. It
+does not implement Markdown encryption or reclassify existing/bundled packages.
+An uncommitted exploratory typed mixed-graph compilation and package extension,
+graph-only oracle projection and interactive preview are in review. Oracle can
+expose unopened record types and relationships and opened record metadata; other
+existing graph consumers remain knowledge-only. Review disclosure and usefulness
+with synthetic fixtures; retire the JSON store separately. Identity,
 validation, disclosure and encryption still need design and review; vault
 changes require user authorization and author coordination. Offline checks do
 not establish model quality or confidentiality.
@@ -102,8 +105,8 @@ schema; relative priority against the security follow-up remains open.
     neither the cap nor relevance is guaranteed. Review syntax and field
     disclosure before product integration. A separate initial interactive slice
     now accepts an opt-in JSON store, `scour` and `read`, and session-opened
-    primary sources in scry. Oracle excludes system-added record evidence and
-    does not yet include records in its graph. Review search relevance,
+     primary sources in scry. The current mixed oracle graph excludes record
+     bodies but can expose types, relationships and opened record metadata. Review search relevance,
     attribution, storage authoring, Unicode matching and usability separately;
     persistence, reset, record relationships and live provider evaluation remain
     future work. Local encryption is not an access-control guarantee. The
@@ -124,17 +127,14 @@ first-turn references and grounding separately with consent.
 The default scry selector instructions now live in `src/Scryer/prompts/scry-selection.md`,
 with wording preserved; evaluate selection quality separately as below.
 
-Review the experimental `preview-oracle` structured scry provenance
-and one-hop supporting neighborhood report. Synthetic checks cover recording-time association,
-gaps, graph bounds and privacy; evaluate its usefulness, disclosure and limits
-separately. The explicit oracle now sends the same structured report to the selected
-provider. No live provider or vault
-review is implied. Evaluate pathway-first readability, bounded disclosure, shared
-neighbor connections and substantive source selection.
+Review the experimental graph-only `preview-oracle` and matching explicit and
+automatic oracle projections. Synthetic checks exercise mixed graph projection
+and mocked requests, not secrecy or quality. Evaluate usefulness, disclosure,
+opaque handles, opened metadata and graph bounds separately. No live provider or
+vault review is implied.
 
 Review the explicit `oracle [query]` experiment alongside `preview-oracle` and the
-synthetic packet fixture. The explicit command sends bounded graph metadata and
-validated-scry or compiled Orr source previews to the
+synthetic packet fixture. The explicit command sends bounded graph metadata to the
 selected provider, also automatically on no candidates or empty selection. Offline mocked checks do not
 establish provider compatibility, semantic quality or disclosure safety. Evaluate
 live only with consent. First-turn fallback

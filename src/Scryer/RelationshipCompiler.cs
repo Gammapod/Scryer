@@ -11,6 +11,11 @@ public sealed record SemanticRelationship(string SubjectId, string SubjectPath, 
 // Experimental sidecars are data only: no tags are instantiated and invalid entries never become edges.
 public static class RelationshipCompiler
 {
+    internal static string InvalidEntryWarning(string file, int index) =>
+        $"{file}: relationship {index} is invalid or has an unresolved/ambiguous ID";
+    internal static string InvalidSourceWarning(string file, int index) =>
+        $"{file}: relationship {index} has an invalid, unresolved or ambiguous source";
+
     public static IReadOnlyList<SemanticRelationship> IncludeWikiLinks(
         IReadOnlyList<SemanticRelationship> authored, IReadOnlyList<ResolvedLink> links,
         IReadOnlyList<VaultDocument> documents, IReadOnlyList<KnowledgeSection> sections)
@@ -81,7 +86,7 @@ public static class RelationshipCompiler
                         !String(edge, "object", out var obj) || !OptionalString(edge, "time", out var time) ||
                         !edge.Children.TryGetValue(new YamlScalarNode("sources"), out var sourceNode) || sourceNode is not YamlSequenceNode sourceList ||
                         Resolve(subject!) is not { } s || Resolve(obj!) is not { } o)
-                    { warnings.Add($"{relative}: relationship {index} is invalid or has an unresolved/ambiguous ID"); continue; }
+                    { warnings.Add(InvalidEntryWarning(relative, index)); continue; }
                     var sources = new List<RelationshipSource>();
                     var valid = true;
                     foreach (var sourceNodeItem in sourceList.Children)
@@ -93,7 +98,7 @@ public static class RelationshipCompiler
                         { valid = false; break; }
                         sources.Add(new(article!, doc.Path, heading));
                     }
-                    if (!valid) { warnings.Add($"{relative}: relationship {index} has an invalid, unresolved or ambiguous source"); continue; }
+                    if (!valid) { warnings.Add(InvalidSourceWarning(relative, index)); continue; }
                     result.Add(new(subject!, s.Path, predicate!, obj!, o.Path, time, relative, index, sources));
                 }
             }

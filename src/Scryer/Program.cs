@@ -384,7 +384,10 @@ try
         new Apocrypha(search, selectedComposer), oraclePreview:
             (query, paths) => OfflineOraclePacket.FromPackage(package.Path, query, paths), oracle: selectedComposer,
         trailPreview: (trail, omitted) => OracleTrailPreview.FromPackage(package.Path, trail, omitted),
-        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet), records: records);
+        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet), records: records,
+        oracleGraph: (query, evidence) => OracleGraphProjection.FromPackage(package.Path, query, evidence,
+            records?.OpenedRecords().Select(r => new OracleGraphProjection.OpenRecord(
+                r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Descriptor.Sender)).ToArray() ?? []));
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);

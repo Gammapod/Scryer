@@ -22,6 +22,8 @@ public static class OfflineOraclePacket
         public OracleTrailPreview.Result? TrailReport { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public IReadOnlyDictionary<string, string> AnchorPaths { get; init; } = new Dictionary<string, string>();
+        [System.Text.Json.Serialization.JsonIgnore]
+        public object? GraphOnly { get; init; }
     }
 
     public sealed record Document(string Path, string Id);
@@ -54,7 +56,7 @@ public static class OfflineOraclePacket
             .ToDictionary(d => d.Path, d => d.Id, StringComparer.Ordinal) };
     }
 
-    public static Packet FromPackage(string packagePath, string query, IReadOnlyList<string> paths)
+    public static Packet FromPackage(string packagePath, string query, IReadOnlyList<string> paths, bool includePreviews = true)
     {
         try
         {
@@ -81,7 +83,7 @@ public static class OfflineOraclePacket
             if (documents.Count > OracleTrailPreview.MaxRows || edges.Count > OracleTrailPreview.MaxRows)
                 throw new ScryException("Oracle preview unavailable: graph exceeds 10,000 documents or relationships.");
             var packet = FromGraph(query, paths, documents, edges);
-            if (packet.Status == "ok" && packet.AnchorSource == "fallback")
+            if (includePreviews && packet.Status == "ok" && packet.AnchorSource == "fallback")
             {
                 var path = packet.AnchorPaths.Single().Key;
                 using var command = db.CreateCommand();

@@ -134,8 +134,22 @@ try
     previewShell.Execute("scry lantern");
     previewShell.Execute("preview-oracle");
     previewShell.Execute("oracle");
-    Check(previewPaths.Count == 2 && previewPaths.All(p => p.SequenceEqual(["anchor"])),
-        "oracle and preview exclude primary record paths");
+    Check(previewPaths.Count == 1 && previewPaths[0].SequenceEqual(["anchor"]),
+        "legacy oracle excludes primary record paths and interactive preview requires graph projection");
+    var oracleEvidence = new List<LocalEvidence[]>();
+    var windowShell = new Shell(new StringWriter(), null, new StubLookup(), records: session,
+        oraclePreview: (q, p) => OfflineOraclePacket.Scenario("fallback") with { Query = q },
+        oracle: new OfflineOracle(), oracleGraph: (q, items) => {
+            oracleEvidence.Add(items.ToArray());
+            return OfflineOraclePacket.Scenario("fallback") with { Query = q };
+        });
+    windowShell.Execute("read a");
+    windowShell.Execute("oracle");
+    for (var i = 0; i < 9; i++) windowShell.Execute("help");
+    windowShell.Execute("oracle");
+    Check(oracleEvidence.Count == 2 && oracleEvidence[0].Any(e => e.Path == "\0record:a") &&
+        oracleEvidence[1].All(e => e.Path != "\0record:a") && session.IsOpen("a"),
+        "oracle read-only evidence expires after ten commands while access remains open");
     var tempDir = Path.Combine(Path.GetTempPath(), "scour-cli-" + Guid.NewGuid());
     Directory.CreateDirectory(tempDir);
     try

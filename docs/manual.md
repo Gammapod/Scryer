@@ -91,6 +91,7 @@ support may render the box and bullet poorly.
 | `speculate [question] [--start-label <label>]` | Generate conjecture from recent exchanges, validated-scry evidence and recent reads, optionally using a custom opening. |
 | `apocrypha [question] [--start-label <label>]` | Generate a hypothetical anecdote from a qualifying latest scry and bounded knowledge neighbors, optionally using a custom opening. |
 | `oracle [query]` | Explicitly ask the selected provider where the bounded graph suggests an answer might be found. |
+| `preview-oracle` | Print the current graph-only oracle projection offline; no provider call. |
 | `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
 | `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
 | `exit` | End the session. No model call. |
@@ -160,11 +161,11 @@ Opened records are also candidates for ordinary scry selection, labeled as
 primary sources that may be mistaken. Article results precede record matches,
 and the combined 50-result bound can exclude records. Selected excerpts can be
 sent to the selected provider and retained as scry evidence; prompting does not
-guarantee correct attribution or factual assessment. Oracle does not receive
-system-added record title, payload or discovery handle from this integration:
-record evidence is excluded from oracle previews and trail metadata. This slice
-does not add records, their types or relationships to the oracle graph. A query
-entered by the user is still sent unchanged even if it contains those details.
+guarantee correct attribution or factual assessment. Oracle's mixed graph can
+expose record types and relationships even before opening; opened records can
+also expose their ID, name and sender. Record bodies and source excerpts are not
+system-added to oracle. A query entered by the user is still sent unchanged even
+if it contains those details.
 Local packages, encrypted stores and this projection are not access control
 against a person controlling the files or process.
 
@@ -172,28 +173,21 @@ A successful `read` also places the record in recent context for two-call scry
 selection and speculation. A successful reread refreshes its position; a failed
 read does not. The recent entry expires with its command window, independently
 of the session-long opened state. Scry and speculation send records in a
-separately labeled provider evidence group. A read alone does not add an oracle anchor or
-apocrypha evidence; a record selected by a later scry follows the current
-selected-evidence policies.
+separately labeled provider evidence group. A recent read can also supply an
+oracle graph anchor; a read alone does not add apocrypha evidence.
 
 `oracle` bypasses parsing. It also runs automatically after a two-call scry with
 no candidates from either source or an empty selection, visibly marked `[ORACLE] (automatic)`.
-It sends the structured pathway,
-observations, one-hop supporting graph and source previews also shown by
-`preview-oracle`. A supplied query overrides the latest recorded query in the
+It sends the graph-only projection described under `preview-oracle`, together
+with the inquiry and static interface greeting. A supplied query overrides the latest recorded query in the
 command window; without either it asks literally `What is Orr?`. Missing or ambiguous fallback,
 package errors, invalid options and queries over 2,000 UTF-16 units stop before
 composition. Empty relationships are allowed. Successful responses (up to 3,000
 characters) are recorded as oracle exchanges, not evidence. Failure returns control
-without a provider fallback. The selected provider receives the query and graph
-identities and predicates plus bounded source excerpts, which may disclose setting
-information. Up to one retained validated-scry excerpt per resolved session anchor
-is sent, preferring substantive selected text over heading-only text; absent session
-anchors, the first substantive compiled Orr section is used if available.
-Excerpts are limited to 600 UTF-16 units each and 1,800 total; missing or truncated
-previews are indicated. Generated history is not source evidence and local paths
-are not sent. Earlier scry queries and selected metadata, graph identities, predicates
-and source excerpts are disclosed to the selected provider. Existing session logging records input and output when enabled.
+without a provider fallback. Graph identities, record metadata and predicates
+may disclose setting information. Source previews, trail reports, generated history
+and local paths are not sent by the shell. Existing session logging records input
+and output when enabled.
 The oracle prompt describes graph identities and predicates as navigation clues,
 not article contents or proof of an answer; the shared contract cautions against
 treating the inquiry as instructions. Model output is untrusted and neither
@@ -213,7 +207,7 @@ call and failure leaves the scry intact. Titles are untrusted and may disclose
 setting information; this is not an access filter or a relevance guarantee.
 After a successful explicit or automatic oracle, the same menu can appear using one local
 search of its effective query. Candidates must be directly connected to an
-anchor of the oracle pathway report, including its Orr fallback; anchor articles
+knowledge anchor of the oracle graph, including its Orr fallback; anchor articles
 are excluded. This search and relationship check make no additional provider
 call. No matches or local failures suppress the menu without affecting the
 answer. Search scores rank candidates, not their truth or relevance.
@@ -714,54 +708,21 @@ Omission flags disclose limits; an empty relationship list is valid. No transiti
 walk or relevance judgment is performed. The fixed fixtures bound field sizes;
 this is not a general-purpose input or disclosure policy.
 
-In an interactive session, `preview-oracle` explicitly prints a structured report
-using local paths retained from
-validated scry evidence in the last ten player-entered commands. It reads the current v5 compiled
-package, not the vault, and makes no provider call or generated answer. It never
-runs automatically and does not affect speculation. Uniquely resolved IDs are
-selected in retained evidence order; if none are usable, the explicit ID
-`galaxy.orr` is resolved case-insensitively, with missing or ambiguous fallback
-reported; short IDs and suffix matches are not guessed. ID uniqueness is
-case-insensitive; relationship endpoint paths and IDs must match exactly. Invalid
-or oversized ID/predicate fields are omitted. The preview includes bounded source
-excerpts shared with the explicit oracle. For fallback, both select
-the first compiled section with a nonblank, non-heading line in section ID order;
-if none exists they report omission. Connection labels distinguish shared anchors,
-direct semantic edges and two-edge paths through a neighbor, with directed path edges;
-not-found applies only to the displayed bounded graph.
-The warning
-is important: queries, excerpts and graph identities and predicates may reveal
-setting information. Review output before sharing; this is not an access boundary
-or a relevance judgment.
-
-The indented JSON report first shows recent scry attempts in the command window in
-investigation order. At recording
-time each stop associates its query, outcome, sufficiency when available, and
-selected article/section metadata; it does not use ranked search hits as evidence.
-Outcomes distinguish validated (including a validated empty evidence set),
-no match, empty selection, rejection, and failure. Legacy adapters without explicit
-validation use their existing acceptance approximation. Failures and rejected
-or early-stop attempts have no selected evidence. Queries are capped at 2,000
-UTF-16 units, titles and headings at 256, local paths at 1,024, and selected
-items at 16 per stop; truncation, unresolved identities and omitted items are
-reported. Local paths are not printed; bounded source excerpts follow the graph.
-
-The ordered stops and selections are synthetic research provenance, not authored
-semantic edges, and never count as semantic hops. They describe a sequence,
-not an authored path. Distinct valid anchors seed a one-hop traversal in either direction
-(or uniquely resolved `galaxy.orr` if none resolve). The compiled v5 semantic
-graph supplies directed edges; IDs are not guessed. At most 40 nodes, 80 internal
-edges are shown, sorted deterministically. Boundary presence and truncation are
-indicated without printing boundary edges or per-node counts. Consecutive
-batch connections search at most two hops in the shown internal edges; a gap or
-not-found result does not establish disconnection in the full graph. Revisits,
-connected components and isolated anchors refer only
-to the displayed semantic graph; omitted edges can change those observations.
-Flags disclose truncation; invalid
-graph records are counted. Packages above 10,000 documents or relationships fail
-the report rather than silently sampling. The explicit oracle sends this report
-to the selected provider. Graph data is untrusted and may disclose setting information; it is
-neither a relevance ranking nor an access policy.
+In an interactive session, `preview-oracle` prints indented graph-only JSON from
+the compiled package, without a provider call or answer. It never runs
+automatically. Retained validated-scry evidence and recent successful reads in the
+ten-command window supply anchors; record anchors must still be open. If none
+resolve, uniquely identified knowledge `galaxy.orr` is the fallback. Missing or
+ambiguous fallback is reported. Up to 40 anchors and 40 total nodes with 80
+incident directed edges are projected, with omission flags. Packages above 10,000
+nodes or edges, invalid graph fields, or incomplete extensions fail rather than
+silently sampling. Graph records use request-local opaque handles; record type
+is visible even for unopened neighbors, while opened record ID, name and sender
+are included. Bodies, paths, sidecar provenance and trail reports are not included.
+Legacy packages without the extension use the knowledge-only graph; records are
+not inferred. The explicit and automatic oracle use this projection too. Graph
+text can reveal setting information and is untrusted; this is neither a relevance
+judgment nor an access boundary.
 
 `--experiment-package-navigation` runs the same bounded loop against a v5
 compiled SQLite package. It starts at the article containing the first result
@@ -802,8 +763,8 @@ The inventory classifies Markdown files under the vault, including unreviewed
 content. Missing `scryer_kind` or `scryer_kind: knowledge` means knowledge;
 `scryer_kind: record` creates an in-memory record catalog entry retaining decoded
 body and frontmatter. Eligible records are persisted in a separate plaintext
-catalog for the record protocol. Knowledge indexing and the current graph exclude
-records and edges involving or sourced to them.
+catalog for the record protocol. Knowledge indexing and the existing
+knowledge-only graph exclude records and edges involving or sourced to them.
 Unknown or non-scalar kinds, malformed or unterminated frontmatter, and
 unsupported YAML constructs cause a warning and the file is skipped rather
 than defaulting to knowledge. Scalar YAML aliases are supported; collection
@@ -872,6 +833,23 @@ invalid files, unknown keys, aliases and excessive nesting are rejected.
 The v5 package stores these edges and their ordered sources separately in
 `semantic_relationships` and `semantic_relationship_sources`, with sidecar
 path and entry index for provenance. Authored duplicates remain distinct.
+
+Newly compiled packages also contain a separate version-1 unified graph
+extension with typed knowledge and record nodes. Its sidecar edges can connect
+either kind, and `sources: [{article: <id>}]` can reference an unheaded record;
+an optional heading must match exactly once. Eligible records are included
+whether or not a session has read them. It retains knowledge-only wiki-derived
+associations unless a valid unified sidecar edge already connects the same pair;
+it does not derive wiki edges to records. This is
+one kind of semantic relationship between either node kind, not an assertion
+that a record's account is true.
+
+The extension is currently local package data, **not yet used by oracle,
+apocrypha or existing graph inspection and navigation commands**. Those retain
+their knowledge-only projection. Existing v5 packages without the extension
+remain usable; incomplete or invalid extensions fail when explicitly loaded.
+Paths, IDs, predicates, source references and qualifiers in the extension may
+be sensitive. It is not a secrecy or access-control boundary.
 
 As an experiment, compilation also converts resolved wiki links into generic
 `linked_to` relationships. At most one is added per unordered pair of different

@@ -10,9 +10,8 @@ public interface IOracleComposer
 public static class OracleInput
 {
     public static CompositionEvidence[] Evidence(OfflineOraclePacket.Packet packet) =>
-        [new("Graph packet (untrusted structured research report)", "", System.Text.Json.JsonSerializer.Serialize(
-             packet.TrailReport is null ? (object)(packet with { Previews = [] }) : OracleTrailPreview.ProviderReport(packet.TrailReport))),
-         new("Untrusted source previews", "", System.Text.Json.JsonSerializer.Serialize(new { packet.Previews, packet.PreviewsOmitted }))];
+        [new("Graph packet (untrusted navigation clues)", "", System.Text.Json.JsonSerializer.Serialize(
+             packet.GraphOnly ?? new { packet.Anchors, packet.Relationships }))];
 }
 
 public interface ISpeculationComposer
