@@ -41,12 +41,13 @@ public static class RelationshipCompiler
     }
 
     public static IReadOnlyList<SemanticRelationship> Compile(string root, IEnumerable<string> files,
-        IReadOnlyList<VaultDocument> documents, IReadOnlyList<KnowledgeSection> sections, List<string> warnings)
+        IReadOnlyList<VaultDocument> documents, IReadOnlyList<KnowledgeSection> sections, List<string> warnings,
+        IReadOnlySet<string>? blockedIds = null)
     {
         var result = new List<SemanticRelationship>();
         var byId = documents.Where(d => !d.ProvisionalId).GroupBy(d => d.RecordId, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
-        VaultDocument? Resolve(string id) => byId.TryGetValue(id, out var matches) && matches.Length == 1 ? matches[0] : null;
+        VaultDocument? Resolve(string id) => blockedIds?.Contains(id) != true && byId.TryGetValue(id, out var matches) && matches.Length == 1 ? matches[0] : null;
         foreach (var path in files.Where(f => f.EndsWith(".relationships.yaml", StringComparison.OrdinalIgnoreCase)))
         {
             var relative = Path.GetRelativePath(root, path).Replace('\\', '/');

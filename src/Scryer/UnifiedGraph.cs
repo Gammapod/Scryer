@@ -17,7 +17,8 @@ public static class UnifiedGraphCompiler
 {
     public static UnifiedGraph Compile(string root, IEnumerable<string> files,
         IReadOnlyList<VaultDocument> documents, IReadOnlyList<KnowledgeSection> sections,
-        IReadOnlyList<VaultRecord> records, IReadOnlyList<SemanticRelationship> knowledgeGraph, List<string> warnings)
+        IReadOnlyList<VaultRecord> records, IReadOnlyList<SemanticRelationship> knowledgeGraph, List<string> warnings,
+        IReadOnlySet<string>? blockedIds = null)
     {
         var candidates = documents.Where(d => !d.ProvisionalId)
             .Select(d => new UnifiedNode(d.RecordId, d.Path, UnifiedNodeKind.Knowledge))
@@ -39,7 +40,7 @@ public static class UnifiedGraphCompiler
             }
         }
         var mixedWarnings = new List<string>();
-        var edges = RelationshipCompiler.Compile(root, files, docs, headings, mixedWarnings)
+        var edges = RelationshipCompiler.Compile(root, files, docs, headings, mixedWarnings, blockedIds)
             .Select(e => new UnifiedEdge(byPath[e.SubjectPath], e.Predicate, byPath[e.ObjectPath],
                 e.Time, e.File, e.Index,
                 e.Sources.Select(s => new UnifiedSource(byPath[s.ArticlePath], s.Heading)).ToArray())).ToList();

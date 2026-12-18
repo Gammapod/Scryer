@@ -33,6 +33,17 @@ Startup reports a warning count and directs users to `--compile-vault` for detai
 those diagnostics can include local paths and authored link text.
 Relationship sidecars described below are also read; other non-Markdown files
 and filesystem reparse points are ignored.
+Markdown with frontmatter `hidden: true` is omitted before knowledge and record
+classification, indexing and both graphs. Plain `true`, `True` or `TRUE` hide;
+plain `false`, `False` or `FALSE` and a missing key do not. Explicit YAML boolean
+tags are accepted, but quoted strings, other tags, null, numbers and collections
+warn and skip the file. Hidden paths, basenames and readable IDs and aliases block
+wiki-link fallback; readable hidden IDs also block sidecar endpoints and sources,
+even if an included ID collides. Such references warn and are not compiled as
+edges. Malformed frontmatter may prevent IDs or aliases from being recognized.
+This applies only when compiling: rebuild existing or bundled packages. Included
+text, links and diagnostics can still mention hidden material, and local files
+and packages are not access control.
 Packaged feedback builds instead use their embedded package by default; see
 the [feedback build guide](feedback-build.md).
 
@@ -519,7 +530,7 @@ flowchart TD
 
 Selected sections and introductions are used without match-count-driven
 full-article substitution. They may include author-facing material; there is no
-publication or access filter. Retrieval-only metadata is
+general publication or access policy beyond the compilation filter above. Retrieval-only metadata is
 not passed to the composer. Assessment does not resolve subject/aspect
 independently or use a confidence threshold. Validation checks
 nonempty output, a 3,000 UTF-16-character maximum and complete verbatim

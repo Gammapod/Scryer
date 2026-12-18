@@ -80,6 +80,29 @@ public static class VaultCompiler
                     {
                         if (map.Children.Keys.Any(k => k is not YamlScalarNode key || key.Value == "<<"))
                             throw new ScryException("Unsupported frontmatter key");
+                        if (map.Children.TryGetValue(new YamlScalarNode("hidden"), out var hidden))
+                        {
+                            if (hidden is not YamlScalarNode marker ||
+                                marker.Style != ScalarStyle.Plain ||
+                                (!marker.Tag.IsEmpty && marker.Tag.Value != "tag:yaml.org,2002:bool") ||
+                                marker.Value is not ("true" or "True" or "TRUE" or "false" or "False" or "FALSE"))
+                                throw new ScryException("Invalid hidden marker");
+                            if (marker.Value is "true" or "True" or "TRUE")
+                            {
+                                var hiddenId = map.Children.TryGetValue(new YamlScalarNode("id"), out var hiddenIdNode)
+                                    ? (hiddenIdNode as YamlScalarNode)?.Value : null;
+                                var hiddenAliases = map.Children.TryGetValue(new YamlScalarNode("aliases"), out var hiddenAliasNode)
+                                    ? hiddenAliasNode switch
+                                    {
+                                        YamlScalarNode scalar when !string.IsNullOrWhiteSpace(scalar.Value) => new[] { scalar.Value },
+                                        YamlSequenceNode sequence => sequence.Children.OfType<YamlScalarNode>()
+                                            .Select(n => n.Value).Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v!).ToArray(),
+                                        _ => []
+                                    } : [];
+                                quarantined.Add(new(relative, hiddenId ?? "", "", "", string.IsNullOrWhiteSpace(hiddenId), hiddenAliases));
+                                continue;
+                            }
+                        }
                         if (map.Children.TryGetValue(new YamlScalarNode("scryer_kind"), out var kind))
                         {
                             if (kind is not YamlScalarNode kindScalar || kindScalar.Value is not ("record" or "knowledge") ||
@@ -165,11 +188,13 @@ public static class VaultCompiler
         if (recordIds.Count != records.Count || documents.Any(d => recordIds.Contains(d.RecordId)))
             throw new ScryException("A record identity is duplicated; compilation aborted.");
         var links = LinkResolver.Resolve(documents, sections, warnings, records.Concat(quarantined).ToArray());
+        var blockedIds = quarantined.Where(r => !r.ProvisionalId && !string.IsNullOrWhiteSpace(r.RecordId))
+            .Select(r => r.RecordId).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var knowledgeWarnings = new List<string>();
-        var authored = RelationshipCompiler.Compile(root, files, documents, sections, knowledgeWarnings);
+        var authored = RelationshipCompiler.Compile(root, files, documents, sections, knowledgeWarnings, blockedIds);
         var relationships = RelationshipCompiler.IncludeWikiLinks(authored, links, documents, sections);
         var mixedWarnings = new List<string>();
-        var unified = UnifiedGraphCompiler.Compile(root, files, documents, sections, records, relationships, mixedWarnings);
+        var unified = UnifiedGraphCompiler.Compile(root, files, documents, sections, records, relationships, mixedWarnings, blockedIds);
         // A sidecar can be valid in the mixed catalog but deliberately absent
         // from the knowledge-only graph. Suppress only the two entry-level
         // resolution diagnostics for entries actually compiled in that catalog.

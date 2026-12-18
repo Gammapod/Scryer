@@ -942,6 +942,25 @@ Sidecars are read as described in KB-08; other non-Markdown files and filesystem
 reparse points are excluded. Valid catalog entries are available through the
 record commands described under RECORD-CMD.
 
+`hidden: true` excludes a Markdown file before classification, identity checks,
+catalogs, indexes and both graphs. Plain YAML boolean spellings `true`, `True`
+and `TRUE` hide; corresponding false spellings and an absent key do not. Explicit
+boolean tags are accepted; quoted strings, other tags, null, numbers and
+collections warn and quarantine the file. Hidden paths, basenames, readable
+IDs and aliases block wiki-link fallback, and readable hidden IDs block sidecar
+endpoint and source resolution even if an included ID collides. References then
+warn and do not become edges. Invalid or malformed metadata may prevent recovery
+of IDs and aliases. Hidden content can still be quoted in included text,
+authored links or diagnostics; old packages are not retroactively filtered.
+This is a compilation filter, not access control.
+
+**Tests:** `HIDDEN classification and malformed values`, `HIDDEN invalid markers
+warn`, `HIDDEN references and graph exclusion`, and `HIDDEN package search and
+graph roundtrip` in `tests/HiddenCompilationChecks`, run with `dotnet run
+--project tests/HiddenCompilationChecks`; `HIDDEN colliding identity blocks sidecars
+and explicit boolean false remains visible`. Synthetic offline tests do not prove
+secrecy or inspect existing packages.
+
 **Tests:** `vault compiler includes nested Markdown and preserves complete
 source`; `vault compiler quarantines malformed YAML before classification`;
 `vault compiler reports duplicate and missing knowledge IDs without dropping

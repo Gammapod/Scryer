@@ -17,6 +17,12 @@ knowledge, and oracle access to them.
 
 ## Now
 
+**Hidden compilation filter:** Newly compiled packages omit Markdown marked
+`hidden: true` from catalogs and graphs; malformed markers are quarantined.
+Synthetic offline checks cover representative references and package search.
+Review existing or bundled packages separately and rebuild them as needed; this
+is not a secrecy guarantee or a substitute for a general disclosure policy.
+
 **Session and source policy refactor.** The architectural checkpoint preserved
 then-current command behavior, independent session windows, record storage,
 provider projections and options. The first exploratory slice changes the recent
