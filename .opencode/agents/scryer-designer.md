@@ -8,14 +8,14 @@ permissions:
   - { action: read, resource: "README.md", effect: allow }
   - { action: read, resource: "docs", effect: allow }
   - { action: read, resource: "docs/**", effect: allow }
-  - { action: read, resource: "Contents", effect: allow }
-  - { action: read, resource: "Contents/**", effect: allow }
+  - { action: read, resource: "Contents*", effect: allow }
   - { action: read, resource: "src/Scryer/prompts*", effect: allow }
   - { action: glob, resource: "*", effect: allow }
   - { action: grep, resource: "*", effect: allow }
   - { action: shell, resource: "*", effect: deny }
   - { action: shell, resource: "dotnet *", effect: allow }
   - { action: edit, resource: "*", effect: ask }
+  - { action: edit, resource: "Contents", effect: allow }
   - { action: edit, resource: "docs/backlog.md", effect: allow }
   - { action: edit, resource: "docs/discovery-guide.md", effect: allow }
   - { action: edit, resource: "docs/discovery-pathways/**", effect: allow }
