@@ -28,12 +28,12 @@ verified on a real Mac. To start the flow separately:
 dotnet run --project src/Scryer -- --openrouter-login
 ```
 
-In an interactive session, `disconnect openrouter` stops using OpenRouter but
-retains its saved key; `connect openrouter` reuses it. To remove the local key,
-use `disconnect openrouter --forget`. This does **not** revoke the key:
+In an interactive session, `connect` opens settings. Select offline to retain
+credentials, or OpenRouter to reuse its key. The menu's remove-key action asks
+for confirmation and selects offline if OpenRouter was active. This does **not** revoke the key:
 revoke it separately in OpenRouter's key settings. Other already-running Scryer
 sessions may retain their loaded key until they exit. To use a different key,
-forget the old one, then run `connect openrouter`. A failed connection does not
+remove the old one, then select OpenRouter in `connect`. A failed connection does not
 restore the removed key. Guided sign-in on Linux is not implemented yet. Alternatively,
 set `OPENROUTER_API_KEY` before starting Scryer. In PowerShell:
 
@@ -52,6 +52,11 @@ Use `--openrouter-model <model>` to select a composition model. Models other
 than `openrouter/free` and IDs ending in `:free` require `--allow-paid`; verify
 pricing and spending limits first. Explicit models other than `openrouter/free`
 disable provider fallback. This option cannot be combined with `--chatgpt-model`.
+Alternatively choose an OpenRouter model ID through `connect`. This is a
+session-only override, including over a startup choice, and does not select a
+provider or make a network request. The same name-based free rule applies;
+other IDs require a fresh confirmation of potential paid calls. It does not
+verify pricing. Both free and paid menu choices are forgotten on restart.
 
 For composition troubleshooting, set `$env:SCRYER_DIAGNOSTICS = "1"` before
 launching. Scryer prints the HTTP status, up to 32 KiB of the raw provider
@@ -62,11 +67,12 @@ or request body. Disable with `Remove-Item Env:SCRYER_DIAGNOSTICS`.
 
 ## Experimental ChatGPT plan sign-in
 
-On Windows, `connect chatgpt` selects ChatGPT, signs in if necessary, and asks
-for a model when needed. `disconnect chatgpt` stops using it but retains the
-login; `disconnect chatgpt --forget` attempts remote revocation and retains
+On Windows, the `connect` menu selects ChatGPT, signs in if necessary, and asks
+for a model when needed; a separate menu action changes the model. Select offline
+to retain the login. The confirmed sign-out action attempts remote revocation and retains
 credentials if revocation cannot be confirmed. Disconnecting the active
-provider does not automatically select another. The commands are experimental.
+provider does not automatically select another; failed revocation leaves it offline.
+The controls are experimental.
 
 On Windows, from the repository root, attempt first-time sign-in with:
 

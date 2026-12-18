@@ -12,10 +12,18 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `5bf5a9f` — authorable relationships between records and
-knowledge, and oracle access to them.
+**Latest commit:** `4ab45fd` — small UX update to scour.
 
 ## Now
+
+**Provider settings experiment:** Bare `connect` opens a one-action menu for
+offline/provider selection, model selection and confirmed credential
+removal. OpenRouter model choices are session-only and non-free names require
+explicit paid-use confirmation; switching, persistence and failure recovery now
+have focused offline checks. Review usability, platform flows and live behavior
+separately with consent. Live response streaming and reasoning controls are separate,
+unimplemented slices requiring validation, consent and provider-specific design.
+Offline checks do not prove provider compatibility.
 
 **Scour usability:** A numbered metadata table and next-input keyless read
 selection are implemented for review with synthetic offline checks. Review

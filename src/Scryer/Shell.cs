@@ -183,7 +183,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 break;
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], preview-oracle, connect <openrouter|chatgpt>, disconnect <openrouter|chatgpt> [--forget], exit");
+                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], preview-oracle, connect, exit");
                 break;
             case "oracle":
                 if (automatic) output.WriteLine("[ORACLE] (automatic)");
@@ -228,18 +228,12 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 break;
             case "connect":
             case "disconnect":
-                var connectionArgs = argument.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (connectionArgs.Length is < 1 or > 2 ||
-                    connectionArgs[0] is not ("openrouter" or "chatgpt") ||
-                    (connectionArgs.Length == 2 && (request.Name != "disconnect" || connectionArgs[1] != "--forget")))
-                    output.WriteLine($"Usage: {request.Name} <openrouter|chatgpt>" + (request.Name == "disconnect" ? " [--forget]" : ""));
+                if (request.Name == "disconnect" || argument.Length != 0)
+                    output.WriteLine("Use connect to manage provider settings.");
                 else if (providerConnection is null)
                     output.WriteLine("Provider connection management is unavailable.");
                 else
-                {
-                    if (request.Name == "connect") output.WriteLine("Connecting to Aethernet...");
-                    output.WriteLine(providerConnection(request.Name, connectionArgs[0], connectionArgs.Length == 2));
-                }
+                    output.WriteLine(providerConnection("menu", "", false));
                 break;
             case "scry":
                 if (!literalInquiry && depth == 0 && argument == "--help")

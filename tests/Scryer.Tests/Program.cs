@@ -3368,24 +3368,34 @@ var connectionShell = new Shell(connectionOutput, new RecordingParser(), new Stu
     return "Connection updated.";
 });
 connectionShell.Execute("disconnect --bad");
-Check(connectionCalls.Count == 0 && connectionOutput.ToString().Contains("Usage: disconnect"),
-    "provider connection rejects invalid options without dispatch");
+Check(connectionCalls.Count == 0 && connectionOutput.ToString().Contains("Use connect"),
+    "provider settings reject retired commands without dispatch");
 connectionShell.Execute("connect --bad");
 new Shell(connectionOutput, null, new StubLookup()).Execute("connect chatgpt");
 Check(!connectionOutput.ToString().Contains("Connecting to Aethernet..."),
     "connection message is omitted for invalid or unavailable connect");
 connectionShell.Execute("disconnect openrouter --forget");
 connectionShell.Execute("connect chatgpt");
-Check(connectionCalls.SequenceEqual(["disconnect:openrouter:True", "connect:chatgpt:False"]) &&
+connectionShell.Execute("connect");
+Check(connectionCalls.SequenceEqual(["menu::False"]) &&
     connectionOutput.ToString().Contains("Connection updated."),
-    "provider connection commands dispatch explicitly");
-Check(connectionOutput.ToString().Contains($"[CONNECT]{Environment.NewLine}Connecting to Aethernet...{Environment.NewLine}Connection updated."),
-    "connection message precedes valid connect callback result");
+    "provider settings open only with bare connect");
+var menuCalls = new List<string>();
+string MenuAction(string action, string provider, bool forget) { menuCalls.Add($"{action}:{provider}:{forget}"); return "done"; }
+var menuOutput = new StringWriter();
+ProviderMenu.Run(new StringReader("1\n"), menuOutput, "chatgpt", "test-model", "openrouter/free", MenuAction);
+ProviderMenu.Run(new StringReader("4\n"), menuOutput, null, "test-model", "openrouter/free", MenuAction);
+ProviderMenu.Run(new StringReader("5\nn\n"), menuOutput, null, null, "openrouter/free", MenuAction);
+ProviderMenu.Run(new StringReader("6\ny\n"), menuOutput, null, null, "openrouter/free", MenuAction);
+ProviderMenu.Run(new StringReader("bad\n"), menuOutput, null, null, "openrouter/free", MenuAction);
+Check(menuCalls.SequenceEqual(["offline::False", "model:chatgpt:False", "disconnect:chatgpt:True"]) &&
+    menuOutput.ToString().Contains("network revocation") && menuOutput.ToString().Contains("Live response streaming: not implemented"),
+    "provider menu dispatches choices and requires credential removal consent");
 var mutableComposer = new OpenRouterComposer("previous-key", new HttpClient(new FakeHandler()));
 mutableComposer.ApiKey = null;
 var disconnectedRejected = false;
 try { mutableComposer.Decide(new("question", [], [])); }
-catch (ScryException e) { disconnectedRejected = e.Message.Contains("connect openrouter"); }
+catch (ScryException e) { disconnectedRejected = e.Message.Contains("connect"); }
 Check(disconnectedRejected, "disconnected composer requires reconnection before a request");
 var selected = new SelectedComposer();
 var noProviderRejected = false;

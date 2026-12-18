@@ -103,8 +103,7 @@ support may render the box and bullet poorly.
 | `apocrypha [question] [--start-label <label>]` | Generate a hypothetical anecdote from a qualifying latest scry and bounded knowledge neighbors, optionally using a custom opening. |
 | `oracle [query]` | Explicitly ask the selected provider where the bounded graph suggests an answer might be found. |
 | `preview-oracle` | Print the current graph-only oracle projection offline; no provider call. |
-| `connect <openrouter\|chatgpt>` | Select a provider, reusing saved credentials or starting sign-in. OpenRouter supports Windows and experimental macOS; ChatGPT is Windows-only and prompts for a model when needed. |
-| `disconnect <openrouter\|chatgpt> [--forget]` | Stop using the selected provider; retain credentials unless `--forget` is specified. Platform availability matches `connect`. |
+| `connect` | Open provider settings: select offline or a provider, choose a model, or remove saved credentials with confirmation. |
 | `exit` | End the session. No model call. |
 
 By default, unrecognized input is treated as a literal scry inquiry without a
@@ -241,6 +240,22 @@ answer. Search scores rank candidates, not their truth or relevance.
 The selected provider and disconnected state persist across launches. Connecting
 another provider does not change the selection until setup succeeds. An explicit
 provider model startup option overrides the saved selection for that launch.
+The `connect` menu performs one action per visit; blank or invalid choices cancel.
+Offline retains credentials. ChatGPT model selection can contact the provider and
+requires Windows; a successful model choice also selects ChatGPT. Guided OpenRouter management supports Windows and experimental
+macOS. The menu accepts an OpenRouter model ID for this session only, without
+connecting or changing the selected provider. It replaces any startup model for
+the rest of the session; restarting returns to the default or a new startup option.
+IDs other than `openrouter/free` or those ending in `:free` require an explicit
+confirmation that calls may be paid. This naming convention does not verify
+pricing; check current prices and spending limits. The model is not persisted,
+and model choice itself makes no provider request. Provider/model setup may have
+already signed in or refreshed credentials even if later selection or saving fails.
+Removing credentials for the active provider first selects offline; failed ChatGPT
+revocation retains credentials but does not restore the provider selection.
+The menu reports that live response streaming and reasoning controls are not
+implemented; ChatGPT's underlying response protocol may still use streaming.
+The old `connect <provider>` and `disconnect` commands are rejected, not inquiries.
 See [provider setup](provider-setup.md) for credential removal and revocation.
 
 Recent context is scoped to the last ten nonempty player-entered commands,

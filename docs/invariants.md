@@ -1357,16 +1357,42 @@ failed revocation retains tokens for retry`; `CLI-12 ChatGPT sign-out rejects
 extra arguments`. These use mocked HTTP and Windows DPAPI.
 
 ### MOD-05 — Explicit OpenRouter model selection requires paid consent
-The free router remains the default. An explicit non-free OpenRouter model
-requires `--allow-paid`, provider selections cannot be combined, and explicit
+The free router remains the default. An explicit non-free OpenRouter startup model
+requires `--allow-paid`; a menu choice requires session-only explicit confirmation.
+The free name rule is `openrouter/free` or a case-sensitive `:free` suffix,
+not price verification. Menu choices are session-only, override a startup model
+for the rest of the session and do not select a provider or call the network.
+Startup provider selections cannot be combined, and explicit
 requests for models other than `openrouter/free` disable provider fallback.
 This does not validate current model prices or account spending limits.
 
 **Tests:** `CLI-13 paid OpenRouter model requires explicit consent`; `CLI-14
 paid OpenRouter model announces selection`; `CLI-15 explicit free OpenRouter
 model needs no paid consent`; `CLI-15 composition provider options cannot be
-combined`; `OR-01 explicit model disables routing fallback`. These use offline
-processes and mocked HTTP.
+combined`; `OR-01 explicit model disables routing fallback`; `SETTINGS model menu
+consent and cancellation`; `SETTINGS persistence switching recovery and paid
+consent` in `tests/ProviderSettingsChecks`. These use offline processes and mocked HTTP.
+
+### SETTINGS-01 — Explicit provider menu
+Bare `connect` opens a one-action settings menu. Retired command arguments and
+`disconnect` are rejected without semantic parsing. Offline persists a null
+provider and retains credentials. Provider setup commits selection only after
+success; ChatGPT model selection explicitly refreshes and lists models.
+Credential removal requires confirmation; it first selects offline if active.
+Failed ChatGPT revocation retains credentials but leaves the selection offline.
+OpenRouter model choice also uses the session-only menu with MOD-05 consent; live
+response streaming and reasoning controls are not implemented.
+
+**Tests:** `provider settings reject retired commands without dispatch`;
+`provider settings open only with bare connect`; `provider menu dispatches choices
+and requires credential removal consent`; `disconnected provider selection
+persists`; `disconnected selection does not silently fall back`.
+`SETTINGS menu choices confirmation and cancellation`, `SETTINGS model menu consent
+and cancellation`, and `SETTINGS persistence switching recovery and paid consent`
+in `tests/ProviderSettingsChecks` check menu routing, save-before-swap, setup
+failure, offline, removal failure and retry with injected offline adapters.
+Actual host authentication and provider compatibility are not proven by these
+tests. Setup can change credentials before selection persistence succeeds.
 
 ### GPT-11 — ChatGPT composition is explicit and independently selected
 The opt-in composer loads and refreshes saved credentials, checks the selected
@@ -1397,7 +1423,6 @@ introduce a no-match response.
 `inferred speculation heading identifies origin and query`;
 `apocrypha heading displays parsed query without options`;
 `connection message is omitted for invalid or unavailable connect`;
-`connection message precedes valid connect callback result`;
 `VERSION startup banner displays application version without build metadata`.
 Provider-status variants have **no dedicated direct test**.
 

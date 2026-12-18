@@ -59,7 +59,7 @@ public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IAp
         .Decide(request);
 
     public string Speculate(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>
-        (Current as ISpeculationComposer ?? throw new ScryException("No provider connected. Use connect openrouter or connect chatgpt."))
+        (Current as ISpeculationComposer ?? throw new ScryException("No provider connected. Use connect."))
         .Speculate(query, history, evidence, startLabel);
 
     public string Apocrypha(string? query, IReadOnlyList<SessionExchange> history, IReadOnlyList<CompositionEvidence> evidence, string? startLabel = null) =>

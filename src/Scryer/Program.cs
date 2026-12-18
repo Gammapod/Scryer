@@ -142,8 +142,7 @@ if (allowPaid && openRouterModel is null)
     Environment.ExitCode = 1;
     return;
 }
-if (openRouterModel is not null && openRouterModel != "openrouter/free" &&
-    !openRouterModel.EndsWith(":free", StringComparison.Ordinal) && !allowPaid)
+if (openRouterModel is not null && !ProviderManager.IsFreeRouterModel(openRouterModel) && !allowPaid)
 {
     Console.Error.WriteLine("This OpenRouter model may be paid; add --allow-paid to explicitly consent.");
     Environment.ExitCode = 1;
@@ -257,11 +256,11 @@ try
     output.WriteLine(selection.Provider switch
     {
         "openrouter" when !string.IsNullOrWhiteSpace(key) => "Aethernet: OpenRouter configured (connection not verified).",
-        "openrouter" => "Aethernet: OpenRouter selected; no API key available. Set OPENROUTER_API_KEY or use connect openrouter.",
+        "openrouter" => "Aethernet: OpenRouter selected; no API key available. Set OPENROUTER_API_KEY or use connect.",
         "chatgpt" when selection.ChatGptModel is not null && chatStore is not null =>
             "Aethernet: ChatGPT configured (connection not verified).",
-        "chatgpt" => "Aethernet: ChatGPT selected but unavailable or not configured. Use connect chatgpt.",
-        _ => "Aethernet: no provider selected. Use connect <openrouter|chatgpt>."
+        "chatgpt" => "Aethernet: ChatGPT selected but unavailable or not configured. Use connect.",
+        _ => "Aethernet: no provider selected. Use connect."
     });
     output.WriteLine("Selected excerpts or full article bodies may be sent to the model provider.");
     output.WriteLine("Type help for commands.");
@@ -273,89 +272,83 @@ try
     IKnowledgeSearch scrySearch = records is null ? search :
         new RecordKnowledgeSearch(search, () => records.OpenedRecords()
             .Select(r => new PrimaryRecordSource(r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray());
+    ProviderManager? providerManager = null;
+    IEntryComposer CreateRouter(string model) =>
+        new OpenRouterComposer((selectedComposer.Current as OpenRouterComposer)?.ApiKey, client, diagnostics, model);
+    ProviderPrepared? PrepareProvider(string provider, string model, bool forceModel)
+    {
+        var environmentKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+        if (provider == "openrouter")
+        {
+            if (openRouterStore is null)
+                throw new ScryException("Guided OpenRouter connection management is unavailable.");
+            var nextKey = environmentKey;
+            if (string.IsNullOrWhiteSpace(nextKey))
+            {
+                if (!openRouterStore.HasKey &&
+                    !OpenRouterLogin.ConnectAsync(openRouterStore, output, Console.Error).GetAwaiter().GetResult())
+                    return null;
+                nextKey = openRouterStore.Load();
+            }
+            // A new composer avoids mutating the active composer if persistence fails.
+            return new ProviderPrepared(new OpenRouterComposer(nextKey, client, diagnostics, model), null);
+        }
+        if (chatStore is null) throw new ScryException("ChatGPT connection management is unavailable.");
+        if (!chatStore.HasCredentials || string.IsNullOrWhiteSpace(chatStore.Load().RefreshToken))
+            if (ChatGptLoginCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult() != 0)
+                return null;
+        var credentials = ChatGptTokenRefresh.EnsureFreshAsync(chatStore, chatGptClient, DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
+        var models = new ChatGptModelCatalog(chatGptClient).ListAsync(credentials.AccessToken, CancellationToken.None).GetAwaiter().GetResult();
+        var chosen = providerManager!.Selection.ChatGptModel;
+        if (forceModel || chosen is null || !models.Any(m => m.Slug == chosen))
+        {
+            if (models.Count == 0) return null;
+            output.WriteLine("Choose a ChatGPT model (or press Enter to cancel):");
+            for (var i = 0; i < models.Count; i++) output.WriteLine($"{i + 1}. {models[i].DisplayName}");
+            output.Write("Model number: ");
+            output.Flush();
+            if (!int.TryParse(Console.ReadLine(), out var number) || number < 1 || number > models.Count)
+                return null;
+            chosen = models[number - 1].Slug;
+        }
+        return new ProviderPrepared(new ChatGptSavedComposer(chatStore, chatGptClient, chosen), chosen);
+    }
+    string RemoveCredentials(string provider)
+    {
+        if (provider == "openrouter")
+        {
+            if (openRouterStore is null) throw new ScryException("OpenRouter credential storage is unavailable.");
+            var removed = openRouterStore.Delete();
+            key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+            return (removed ? "Saved OpenRouter key removed from this device." : "No saved OpenRouter key found.") +
+                " This does not revoke the key; revoke it at https://openrouter.ai/keys." +
+                (!string.IsNullOrWhiteSpace(key) ? " OPENROUTER_API_KEY remains set separately." : "");
+        }
+        if (chatStore is null) throw new ScryException("ChatGPT credential storage is unavailable.");
+        if (!chatStore.HasCredentials) return "No saved ChatGPT login found.";
+        var result = ChatGptLogoutCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult();
+        return result == 0 ? "ChatGPT signed out; account registration retained." :
+            "ChatGPT revocation was not confirmed; credentials were retained for retry.";
+    }
+    providerManager = new ProviderManager(selection, selectedComposer, openRouterModel ?? "openrouter/free",
+        next => (selectionStore ?? throw new InvalidOperationException()).Save(next),
+        PrepareProvider, RemoveCredentials, CreateRouter);
     string ManageProvider(string action, string provider, bool forget)
     {
-        if (selectionStore is null) return "Could not locate the local application-data directory.";
+        if (action == "menu")
+            return ProviderMenu.Run(Console.In, output, providerManager.Selection.Provider,
+                providerManager.Selection.ChatGptModel, providerManager.RouterModel, ManageProvider);
+        if (selectionStore is null && action != "router-model")
+            return "Could not locate the local application-data directory.";
         if (provider == "openrouter" && openRouterStore is null)
             return "Guided OpenRouter connection management currently supports Windows and macOS only.";
         if (provider == "chatgpt" && chatStore is null)
             return "Guided ChatGPT connection management currently supports Windows only.";
-        var environmentKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
-        try
-        {
-            if (action == "disconnect")
-            {
-                if (selection.Provider == provider)
-                {
-                    var next = selection with { Provider = null };
-                    selectionStore.Save(next);
-                    selection = next;
-                    selectedComposer.Current = null;
-                }
-                if (!forget) return $"{provider} disconnected if selected; saved credentials retained.";
-                if (provider == "openrouter")
-                {
-                    var removed = openRouterStore!.Delete();
-                    routerComposer.ApiKey = null;
-                    return (removed ? "Saved OpenRouter key removed from this device." : "No saved OpenRouter key found.") +
-                        " This does not revoke the key; revoke it at https://openrouter.ai/keys." +
-                        (!string.IsNullOrWhiteSpace(environmentKey) ? " OPENROUTER_API_KEY remains set separately." : "");
-                }
-                if (!chatStore!.HasCredentials) return "No saved ChatGPT login found.";
-                var result = ChatGptLogoutCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult();
-                return result == 0 ? "ChatGPT signed out; account registration retained." :
-                    "ChatGPT revocation was not confirmed; credentials were retained for retry.";
-            }
-            IEntryComposer nextComposer;
-            ProviderSelection nextSelection;
-            if (provider == "openrouter")
-            {
-                var nextKey = environmentKey;
-                if (string.IsNullOrWhiteSpace(nextKey))
-                {
-                    if (!openRouterStore!.HasKey &&
-                        !OpenRouterLogin.ConnectAsync(openRouterStore, output, Console.Error).GetAwaiter().GetResult())
-                        return "OpenRouter was not connected; the current provider was unchanged.";
-                    nextKey = openRouterStore.Load();
-                }
-                routerComposer.ApiKey = nextKey;
-                nextComposer = routerComposer;
-                nextSelection = selection with { Provider = "openrouter" };
-            }
-            else
-            {
-                if (!chatStore!.HasCredentials || string.IsNullOrWhiteSpace(chatStore.Load().RefreshToken))
-                    if (ChatGptLoginCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult() != 0)
-                        return "ChatGPT was not connected; the current provider was unchanged.";
-                var credentials = ChatGptTokenRefresh.EnsureFreshAsync(chatStore, chatGptClient, DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
-                var models = new ChatGptModelCatalog(chatGptClient).ListAsync(credentials.AccessToken, CancellationToken.None).GetAwaiter().GetResult();
-                var model = selection.ChatGptModel;
-                if (model is null || !models.Any(m => m.Slug == model))
-                {
-                    if (models.Count == 0) return "No ChatGPT models are available; the current provider was unchanged.";
-                    output.WriteLine("Choose a ChatGPT model (or press Enter to cancel):");
-                    for (var i = 0; i < models.Count; i++) output.WriteLine($"{i + 1}. {models[i].DisplayName}");
-                    output.Write("Model number: ");
-                    output.Flush();
-                    if (!int.TryParse(Console.ReadLine(), out var number) || number < 1 || number > models.Count)
-                        return "ChatGPT selection canceled; the current provider was unchanged.";
-                    model = models[number - 1].Slug;
-                }
-                nextComposer = new ChatGptSavedComposer(chatStore, chatGptClient, model);
-                nextSelection = new("chatgpt", model);
-            }
-            selectionStore.Save(nextSelection);
-            selection = nextSelection;
-            selectedComposer.Current = nextComposer;
-            return provider == "openrouter" && !string.IsNullOrWhiteSpace(environmentKey)
-                ? "OpenRouter connected using OPENROUTER_API_KEY; it takes precedence over the saved key."
-                : $"{provider} connected.";
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or
-            System.Security.Cryptography.CryptographicException or InvalidOperationException or ScryException or System.Text.Json.JsonException)
-        {
-            return "Could not update provider connection. Check credentials and network access; try again.";
-        }
+        var result = providerManager.Manage(action, provider, forget);
+        if (action == "connect" && provider == "openrouter" && result == "openrouter connected." &&
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")))
+            return "OpenRouter connected using OPENROUTER_API_KEY; it takes precedence over the saved key.";
+        return result;
     }
     var shell = new Shell(output, intentParser,
         new ScryLookup(scrySearch, selectedComposer, new SqliteEdgeWalkGraph(search), timingTrace: timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null), new Speculation(search, selectedComposer), ManageProvider,

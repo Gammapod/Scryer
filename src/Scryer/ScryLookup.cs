@@ -401,7 +401,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
     public IReadOnlyList<string> Select(StartSelectionRequest request)
     {
         if (string.IsNullOrWhiteSpace(ApiKey))
-            throw new ScryException("Connect OpenRouter with connect openrouter or set OPENROUTER_API_KEY to enable scry composition.");
+            throw new ScryException("Use connect or set OPENROUTER_API_KEY to enable scry composition.");
         try
         {
             var body = new {
@@ -439,7 +439,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
     public EdgeWalkResponse Decide(EdgeWalkRequest walk)
     {
         if (string.IsNullOrWhiteSpace(ApiKey))
-            throw new ScryException("Connect OpenRouter with connect openrouter or set OPENROUTER_API_KEY to enable scry composition.");
+            throw new ScryException("Use connect or set OPENROUTER_API_KEY to enable scry composition.");
         try
         {
             var input = JsonSerializer.Serialize(new {
@@ -503,7 +503,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
     {
         var apiKey = ApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
-            throw new ScryException("Connect OpenRouter with connect openrouter or set OPENROUTER_API_KEY to enable scry composition.");
+            throw new ScryException("Use connect or set OPENROUTER_API_KEY to enable scry composition.");
         string instructions;
         try
         {
