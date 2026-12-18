@@ -234,7 +234,14 @@ An incomplete catalog fails rather than falling back. The separate JSON runtime
 store and `--records` are retired; startup rejects the option and uses only the
 package catalog. Markdown records with unsupported protection-key metadata are omitted
 with a warning; the compiler does not implement encryption for them.
-Scour shows at most ten metadata-only descriptors and remembers offered IDs.
+Scour shows at most ten metadata-only descriptors in a numbered ID, title,
+type and sender table and remembers offered IDs. A displayed row number on the
+next input dispatches the same keyless read; any other input dismisses the menu,
+and out-of-range numbers return an error. Explicit reads by previously offered ID
+remain available. Terminal width and Unicode can affect alignment.
+The application-owned `ScourDisplayPolicy` selects ordered descriptor columns and
+a 1–100 row limit (defaults: ID, title, type, sender; ten rows). The limit is
+applied before IDs are offered; columns do not change search or metadata validation.
 Markdown bodies are searchable immediately. Read accepts an offered ID; its
 optional `--decrypt` syntax remains, but production implements no decryption and
 a key makes a plaintext read unavailable. It writes a valid payload without
@@ -269,6 +276,13 @@ not Markdown encryption: `encrypted body not plaintext on disk`, `open requires 
 `shell metadata only`, `shell exact payload output`, `unsafe payload rejected before open`,
 `failed key is not echoed`, `disabled records do not leak key` in
 `tests/ScourStoreChecks`. These are synthetic offline checks, not a security audit.
+The same project checks `scour table numbers metadata without bodies`,
+`scour number performs exact read`, `scour number preserves read safety`,
+`scour invalid number returns control`, `scour menu expires after other input`,
+and `new scour replaces numbered choices`. Blank dismissal has no dedicated test.
+`scour policy controls columns order limit and offered IDs`, `scour policy selection
+reads displayed row`, and `scour policy rejects invalid limits and columns` cover
+the code-configured policy with synthetic records.
 Additional checks in that project: `production catalog phrase conjunction exclusion and field filters`;
 `production catalog ranking deduplicates terms and breaks ties by id`;
 `production catalog cap offers only returned records`;

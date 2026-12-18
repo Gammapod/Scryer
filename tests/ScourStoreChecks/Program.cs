@@ -98,6 +98,62 @@ try
         new("c", "unsafe.log", "log", "north", "bad\u001b[31m")
     ]);
     var session = integrated.CreateSession();
+    var policySession = integrated.CreateSession();
+    var policyOutput = new StringWriter();
+    var policyShell = new Shell(policyOutput, null, new StubLookup(), records: policySession,
+        scourPolicy: new ScourDisplayPolicy(1, [ScourColumn.Title, ScourColumn.Id]));
+    policyShell.Execute("scour type:log");
+    var policyText = policyOutput.ToString();
+    Check(policyText.IndexOf("Title", StringComparison.Ordinal) < policyText.IndexOf("ID", StringComparison.Ordinal) &&
+        !policyText.Contains("north") && !policyText.Contains("unsafe.log") && policyText.Contains("[more results omitted]") &&
+        policySession.Open("c") is null, "scour policy controls columns order limit and offered IDs");
+    policyOutput.GetStringBuilder().Clear();
+    policyShell.Execute("1");
+    Check(policyOutput.ToString() == "exact\nbody\n", "scour policy selection reads displayed row");
+    foreach (var badLimit in new[] { 0, 101 })
+    {
+        try { _ = new ScourDisplayPolicy(badLimit, [ScourColumn.Id]); throw new Exception("accepted limit"); }
+        catch (ArgumentOutOfRangeException) { }
+    }
+    foreach (var badColumns in new[] { Array.Empty<ScourColumn>(), new[] { ScourColumn.Id, ScourColumn.Id }, new[] { (ScourColumn)99 } })
+    {
+        try { _ = new ScourDisplayPolicy(1, badColumns); throw new Exception("accepted columns"); }
+        catch (ArgumentException) { }
+    }
+    Check(true, "scour policy rejects invalid limits and columns");
+    var menuSession = integrated.CreateSession();
+    var menuOutput = new StringWriter();
+    var menu = new Shell(menuOutput, null, new StubLookup(), records: menuSession);
+    menu.Execute("scour type:log");
+    Check(menuOutput.ToString().Contains("ID") && menuOutput.ToString().Contains("Title") &&
+        menuOutput.ToString().Contains(" 1  a") && menuOutput.ToString().Contains(" 2  c") &&
+        !menuOutput.ToString().Contains("exact\nbody"), "scour table numbers metadata without bodies");
+    menuOutput.GetStringBuilder().Clear();
+    menu.Execute("1");
+    Check(menuOutput.ToString() == "exact\nbody\n" && menuSession.IsOpen("a"),
+        "scour number performs exact read");
+    menu.Execute("scour type:log");
+    menuOutput.GetStringBuilder().Clear();
+    menu.Execute("2");
+    Check(menuOutput.ToString().Contains("[unavailable]") && !menuSession.IsOpen("c"),
+        "scour number preserves read safety");
+    menu.Execute("scour type:log");
+    menuOutput.GetStringBuilder().Clear();
+    menu.Execute("99");
+    Check(menuOutput.ToString().Contains("Choose a record") && !menuOutput.ToString().Contains("Placeholder"),
+        "scour invalid number returns control");
+    menu.Execute("scour type:message");
+    menu.Execute("help");
+    menuOutput.GetStringBuilder().Clear();
+    menu.Execute("1");
+    Check(menuOutput.ToString().Contains("Placeholder") && !menuSession.IsOpen("b"),
+        "scour menu expires after other input");
+    menu.Execute("scour type:log");
+    menu.Execute("scour type:message");
+    menuOutput.GetStringBuilder().Clear();
+    menu.Execute("1");
+    Check(menuOutput.ToString() == "hidden text\n" && menuSession.IsOpen("b"),
+        "new scour replaces numbered choices");
     var writer = new StringWriter();
     var shell = new Shell(writer, null, new StubLookup(), records: session);
     shell.Execute("read a");

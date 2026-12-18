@@ -17,6 +17,13 @@ knowledge, and oracle access to them.
 
 ## Now
 
+**Scour usability:** A numbered metadata table and next-input keyless read
+selection are implemented for review with synthetic offline checks. Review
+terminal layout and the provisional type/sender columns as metadata standards
+develop; no vault changes or live provider evaluation are implied.
+The code-owned `ScourDisplayPolicy` centralizes ordered existing columns and the
+row limit; it is not a user-facing configuration or a new metadata schema.
+
 **Hidden compilation filter:** Newly compiled packages omit Markdown marked
 `hidden: true` from catalogs and graphs; malformed markers are quarantined.
 Synthetic offline checks cover representative references and package search.

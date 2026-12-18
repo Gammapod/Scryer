@@ -214,8 +214,9 @@ public sealed class RecordSession
         return terms.Distinct().ToArray();
     }
 
-    public SearchResult Search(string query)
+    public SearchResult Search(string query, int limit = 10)
     {
+        if (limit < 1 || limit > 100) throw new ArgumentOutOfRangeException(nameof(limit));
         var terms = Parse(query);
         var ranked = new List<(RecordDescriptor Record, int Exact, int Field)>();
         foreach (var entry in entries)
@@ -259,8 +260,8 @@ public sealed class RecordSession
             if (matches) ranked.Add((d, exact, field));
         }
         var page = ranked.OrderByDescending(x => x.Exact).ThenByDescending(x => x.Field)
-            .ThenBy(x => x.Record.Id, StringComparer.Ordinal).Take(10).Select(x => x.Record).ToArray();
+            .ThenBy(x => x.Record.Id, StringComparer.Ordinal).Take(limit).Select(x => x.Record).ToArray();
         foreach (var record in page) offered.Add(record.Id);
-        return new(page, ranked.Count > 10);
+        return new(page, ranked.Count > limit);
     }
 }

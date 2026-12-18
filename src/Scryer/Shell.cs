@@ -50,19 +50,32 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     Func<IReadOnlyList<OracleTrailPreview.ScryRecord>, bool, OracleTrailPreview.Result>? trailPreview = null,
     Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
     ScourStore.RecordSession? records = null,
-    Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null)
+    Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null,
+    ScourDisplayPolicy? scourPolicy = null)
 {
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
     private string[] relatedTopics = [];
+    private string[] scourChoices = [];
 
     public bool Execute(string input)
     {
         var options = relatedTopics;
         relatedTopics = [];
+        var recordOptions = scourChoices;
+        scourChoices = [];
         input = input.Trim();
         if (input.Length == 0) return true;
         context.BeginTurn();
+        if (recordOptions.Length > 0 && input.All(c => c is >= '0' and <= '9'))
+        {
+            if (!int.TryParse(input, out var choice) || choice < 1 || choice > recordOptions.Length)
+            {
+                output.WriteLine($"Choose a record from 1 to {recordOptions.Length}.");
+                return true;
+            }
+            return Run(new("read", recordOptions[choice - 1]), 0);
+        }
         if (options.Length > 0 && input.Length > 0 && input.All(c => c is >= '0' and <= '9'))
         {
             if (!int.TryParse(input, out var choice) || choice < 1 || choice > options.Length)
@@ -125,14 +138,28 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 if (records is null) { output.WriteLine("Records are unavailable."); break; }
                 try
                 {
-                    var found = records.Search(argument);
-                    foreach (var item in found.Records)
+                    var policy = scourPolicy ?? ScourDisplayPolicy.Default;
+                    var found = records.Search(argument, policy.RowLimit);
+                    var visible = found.Records.Where(item =>
+                        SafeRecordText(item.Id, false) && SafeRecordText(item.Name, false) &&
+                        SafeRecordText(item.Type, false) && SafeRecordText(item.Sender, false)).ToArray();
+                    if (visible.Length != found.Records.Count) output.WriteLine("[unsafe record metadata omitted]");
+                    if (visible.Length > 0)
                     {
-                        // Never render untrusted control or formatting characters.
-                        if (!SafeRecordText(item.Id, false) || !SafeRecordText(item.Name, false) ||
-                            !SafeRecordText(item.Type, false) || !SafeRecordText(item.Sender, false))
-                        { output.WriteLine("[unsafe record metadata omitted]"); continue; }
-                        output.WriteLine($"{item.Id} {item.Name} type:{item.Type} from:{item.Sender}" + (item.Locked ? " [encrypted]" : ""));
+                        var widths = policy.Columns.Select(column => Math.Max(
+                            ScourDisplayPolicy.Heading(column).Length,
+                            visible.Max(item => ScourDisplayPolicy.Value(item, column).Length))).ToArray();
+                        output.WriteLine((" #  " + string.Join("  ", policy.Columns.Select((column, i) =>
+                            ScourDisplayPolicy.Heading(column).PadRight(widths[i])))).TrimEnd());
+                        for (var i = 0; i < visible.Length; i++)
+                        {
+                            var item = visible[i];
+                            var cells = string.Join("  ", policy.Columns.Select((column, j) =>
+                                ScourDisplayPolicy.Value(item, column).PadRight(widths[j]))).TrimEnd();
+                            output.WriteLine($"{i + 1,2}  {cells}" + (item.Locked ? " [encrypted]" : ""));
+                        }
+                        scourChoices = visible.Select(item => item.Id).ToArray();
+                        output.WriteLine("Enter a number to read a record.");
                     }
                     output.WriteLine(found.More ? "[more results omitted]" : "[end]");
                 }

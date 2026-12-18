@@ -152,10 +152,24 @@ not the intended authoring workflow.
 `scour` accepts implicit or explicit `AND`, prefix words, quoted whole-word
 phrases, `-` exclusions, exact `type:` and `from:` filters (quote values with
 spaces), and `*.log`. It returns at most ten IDs and public names, types,
-and senders, with an omission indicator but no pagination. Markdown bodies
+and senders in a numbered table, with an omission indicator but no pagination.
+Enter a row number as the next input to read that record without a key. Any
+other input (including blank input) dismisses the selection; an out-of-range
+number reports an error and dismisses it. A new scour supplies new choices.
+Previously offered IDs remain available to explicit `read`, including its
+optional key syntax. Table alignment may vary with terminal width and Unicode.
+Markdown bodies
 participate in scour before opening. Matching uses .NET invariant lowercase rather than the
 Python prototype's Unicode casefold; exact ranking details and limitations are
 in the store README. Results and their order are not relevance guarantees.
+
+Developers can change the default row limit and ordered display columns in
+`src/Scryer/ScourDisplayPolicy.cs`; this is code configuration, not an interactive
+setting. The supported columns are ID, title, type and sender, already present in
+the record descriptor. The limit must be 1–100; the search offers only results
+within that limit. Changing displayed columns does not change searchable fields,
+record metadata requirements or the session's previously offered IDs. Adding a
+new metadata field requires separate application and catalog work.
 
 `read <id> [--decrypt <key>]` accepts a previously offered ID. The shell still
 accepts the optional syntax, but runtime decryption is not implemented: supplying
