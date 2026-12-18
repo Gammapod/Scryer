@@ -192,6 +192,10 @@ try
     using var chatGptClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
     var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
     var localRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    var chatSettings = ChatGptModelSettings.Load(!string.IsNullOrWhiteSpace(localRoot)
+        ? Path.Combine(localRoot, "Scryer") : null);
+    if (!chatSettings.Available)
+        output.WriteLine("ChatGPT model settings unavailable; streaming is off and reasoning uses provider default. Settings cannot be changed until the file is repaired.");
     ProviderSelectionStore? selectionStore = !string.IsNullOrWhiteSpace(localRoot)
         ? new ProviderSelectionStore(Path.Combine(localRoot, "Scryer")) : null;
     ProviderSelection selection;
@@ -236,8 +240,15 @@ try
         output.WriteLine(selection.Provider == "openrouter"
             ? $"Intent parser: local Ollama ({ollamaDecisionModel}); scry composition still uses OpenRouter."
             : $"Intent parser: local Ollama ({ollamaDecisionModel}).");
-    var routerComposer = new OpenRouterComposer(key, client, diagnostics, openRouterModel ?? "openrouter/free");
+    var reasoningSettings = ProviderReasoningSettings.Load(!string.IsNullOrWhiteSpace(localRoot)
+        ? Path.Combine(localRoot, "Scryer") : null);
+    if (!reasoningSettings.Available)
+        output.WriteLine("OpenRouter model settings unavailable; requests are disabled until the settings file is repaired.");
+    var initialRouterModel = openRouterModel ?? "openrouter/free";
+    var routerComposer = new OpenRouterComposer(key, client, diagnostics, initialRouterModel,
+        () => reasoningSettings.IsLow(initialRouterModel));
     var selectedComposer = new SelectedComposer();
+    var provisionalDisplay = new ProvisionalDisplay(output, model => chatSettings.Get(model).Streaming);
     ChatGptWindowsCredentialStore? chatStore = OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(localRoot)
         ? new ChatGptWindowsCredentialStore(Path.Combine(localRoot, "Scryer")) : null;
     if (selection.Provider == "openrouter") selectedComposer.Current = routerComposer;
@@ -249,7 +260,11 @@ try
         if (chatStore is not null)
         {
             output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (uses your ChatGPT plan; selected excerpts or article bodies are sent to OpenAI).");
-            selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, selection.ChatGptModel);
+            var initialChatModel = selection.ChatGptModel;
+            selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, initialChatModel,
+                chunk => provisionalDisplay.Write(initialChatModel, chunk),
+                () => provisionalDisplay.IsEnabled(initialChatModel),
+                () => chatSettings.Get(initialChatModel).LowReasoning);
         }
         else output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (currently unavailable on this platform).");
     }
@@ -263,6 +278,8 @@ try
         _ => "Aethernet: no provider selected. Use connect."
     });
     output.WriteLine("Selected excerpts or full article bodies may be sent to the model provider.");
+    if (selection.Provider == "chatgpt" && selection.ChatGptModel is { } activeChat && chatSettings.Get(activeChat).Streaming)
+        output.WriteLine("ChatGPT answer streaming is on: unvalidated text appears immediately and session logs record it.");
     output.WriteLine("Type help for commands.");
     output.WriteLine("╰──────────────────────────────╯");
     output.WriteLine();
@@ -274,7 +291,8 @@ try
             .Select(r => new PrimaryRecordSource(r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray());
     ProviderManager? providerManager = null;
     IEntryComposer CreateRouter(string model) =>
-        new OpenRouterComposer((selectedComposer.Current as OpenRouterComposer)?.ApiKey, client, diagnostics, model);
+        new OpenRouterComposer((selectedComposer.Current as OpenRouterComposer)?.ApiKey, client, diagnostics, model,
+            () => reasoningSettings.IsLow(model));
     ProviderPrepared? PrepareProvider(string provider, string model, bool forceModel)
     {
         var environmentKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
@@ -291,7 +309,8 @@ try
                 nextKey = openRouterStore.Load();
             }
             // A new composer avoids mutating the active composer if persistence fails.
-            return new ProviderPrepared(new OpenRouterComposer(nextKey, client, diagnostics, model), null);
+            return new ProviderPrepared(new OpenRouterComposer(nextKey, client, diagnostics, model,
+                () => reasoningSettings.IsLow(model)), null);
         }
         if (chatStore is null) throw new ScryException("ChatGPT connection management is unavailable.");
         if (!chatStore.HasCredentials || string.IsNullOrWhiteSpace(chatStore.Load().RefreshToken))
@@ -311,7 +330,9 @@ try
                 return null;
             chosen = models[number - 1].Slug;
         }
-        return new ProviderPrepared(new ChatGptSavedComposer(chatStore, chatGptClient, chosen), chosen);
+        return new ProviderPrepared(new ChatGptSavedComposer(chatStore, chatGptClient, chosen,
+            chunk => provisionalDisplay.Write(chosen, chunk),
+            () => provisionalDisplay.IsEnabled(chosen), () => chatSettings.Get(chosen).LowReasoning), chosen);
     }
     string RemoveCredentials(string provider)
     {
@@ -332,13 +353,33 @@ try
     }
     providerManager = new ProviderManager(selection, selectedComposer, openRouterModel ?? "openrouter/free",
         next => (selectionStore ?? throw new InvalidOperationException()).Save(next),
-        PrepareProvider, RemoveCredentials, CreateRouter);
+        PrepareProvider, RemoveCredentials, CreateRouter, reasoningSettings);
     string ManageProvider(string action, string provider, bool forget)
     {
         if (action == "menu")
             return ProviderMenu.Run(Console.In, output, providerManager.Selection.Provider,
-                providerManager.Selection.ChatGptModel, providerManager.RouterModel, ManageProvider);
-        if (selectionStore is null && action != "router-model")
+                providerManager.Selection.ChatGptModel, providerManager.RouterModel, ManageProvider,
+                providerManager.Reasoning.Available && providerManager.Reasoning.IsLow(providerManager.RouterModel),
+                providerManager.Selection.ChatGptModel is { } chatModel && provisionalDisplay.IsEnabled(chatModel),
+                providerManager.Selection.ChatGptModel is { } chatReasonModel && chatSettings.Get(chatReasonModel).LowReasoning,
+                providerManager.Reasoning.Available);
+        if (action is "chat-stream" or "chat-reasoning")
+        {
+            if (providerManager.Selection.ChatGptModel != provider)
+                return "Choose a ChatGPT model first.";
+            try
+            {
+                var current = chatSettings.Get(provider);
+                chatSettings.Save(provider, action == "chat-stream" ? current with { Streaming = forget }
+                    : current with { LowReasoning = forget });
+                return action == "chat-stream"
+                    ? $"ChatGPT answer provisional streaming {(forget ? "on" : "off")} for this model."
+                    : $"ChatGPT reasoning request set to {(forget ? "low" : "provider default")} for this model; provider support is not verified.";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            { return "Could not save ChatGPT model settings; previous settings remain in effect."; }
+        }
+        if (selectionStore is null && action is not ("router-model" or "router-reasoning"))
             return "Could not locate the local application-data directory.";
         if (provider == "openrouter" && openRouterStore is null)
             return "Guided OpenRouter connection management currently supports Windows and macOS only.";
@@ -359,7 +400,8 @@ try
         improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet), records: records,
         oracleGraph: (query, evidence) => OracleGraphProjection.FromPackage(package.Path, query, evidence,
             records?.OpenedRecords().Select(r => new OracleGraphProjection.OpenRecord(
-                r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Descriptor.Sender)).ToArray() ?? []));
+                r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Descriptor.Sender)).ToArray() ?? []),
+        provisionalDisplay: provisionalDisplay);
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);

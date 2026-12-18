@@ -1380,8 +1380,25 @@ provider and retains credentials. Provider setup commits selection only after
 success; ChatGPT model selection explicitly refreshes and lists models.
 Credential removal requires confirmation; it first selects offline if active.
 Failed ChatGPT revocation retains credentials but leaves the selection offline.
-OpenRouter model choice also uses the session-only menu with MOD-05 consent; live
-response streaming and reasoning controls are not implemented.
+OpenRouter model choice also uses the session-only menu with MOD-05 consent.
+OpenRouter reasoning can be requested as low per model and persists separately
+from credentials, or left at provider default; it starts at default. There is no
+verified capability source to justify automatically requesting low. Invalid or
+unreadable stored OpenRouter options block its provider requests and settings
+changes rather than silently discarding a prior override; failed saves do not
+change the active option. Earlier session-only overrides are not migrated.
+An OpenRouter reasoning save failure reports a local settings-storage error;
+it does not suggest that network access caused the failure. Provider selection
+and provider settings are process-local snapshots with no cross-process locking
+or merge: a later save by another instance can overwrite earlier changes.
+The composer includes the low request
+on selection and composition with `require_parameters` and does not retry
+without it or select another composition provider. The application cannot verify
+that a provider honors the request; unsupported requests may fail. ChatGPT
+offers a separately persisted per-model low reasoning request, initially provider
+default. It is sent on all ChatGPT composition and selection paths; the app cannot
+verify it is honored and does not retry without it. OpenRouter live response
+streaming is not implemented.
 
 **Tests:** `provider settings reject retired commands without dispatch`;
 `provider settings open only with bare connect`; `provider menu dispatches choices
@@ -1393,6 +1410,88 @@ in `tests/ProviderSettingsChecks` check menu routing, save-before-swap, setup
 failure, offline, removal failure and retry with injected offline adapters.
 Actual host authentication and provider compatibility are not proven by these
 tests. Setup can change credentials before selection persistence succeeds.
+`SETTINGS ChatGPT model and credential failure recovery` in
+`tests/ProviderSettingsChecks` uses injected simulated credentials and persistence
+failures to check cancellation, retry and offline behavior; it does not exercise
+the host's actual authentication or revocation adapters.
+`SETTINGS reasoning menu warning and cancellation` and `SETTINGS OpenRouter low
+request and provider failure without fallback` in `tests/ProviderSettingsChecks`
+check menu routing and mocked request fields across OpenRouter paths, not model
+compliance or live compatibility. `SETTINGS persistence switching recovery and
+paid consent` also checks model-specific reasoning isolation.
+`SETTINGS OpenRouter reasoning persistence and fail-closed recovery` in
+`tests/ProviderSettingsChecks` checks restart, per-model isolation, failed writes
+and invalid-file request blocking with offline adapters, including the
+settings-specific save-failure message. Concurrent-process overwrite behavior
+has **no dedicated direct test**.
+
+### STREAM-01 — Provisional ChatGPT answers
+Provisional display is on by default for ChatGPT models; the menu persists
+individual model overrides separately from credentials. ChatGPT per-model
+reasoning choices share this settings file. An unreadable or invalid file fails
+closed to streaming off and provider-default reasoning, refusing writes; failed
+saves do not change current settings. Every stored model entry requires one
+boolean `Streaming` and one boolean `LowReasoning`; a file in place of the
+settings directory also fails closed. The earlier session-only settings are not
+migrated. ChatGPT transport still uses SSE even when display is off.
+Factual scry, oracle, speculation and apocrypha stream to the user, including
+automatic invocations; selection remains buffered. Creative `--start-label`
+appears once, even if the model repeats it; potentially matching initial
+fragments are held until distinguishable. A label containing a backslash,
+surrogate, format or separator character uses buffered presentation.
+The incremental decoder extracts the first root `entry` string from structured
+output, renders control and format characters as escapes and bounds its input
+and output. It never treats selection or provider reasoning as answer text.
+Fragments are sent inline without a provisional label to normal output, including
+an enabled session log, before validation. A completed validation traces
+`state=validate valid=true|false`; successful streamed output is not printed
+again, while rejected output is followed by an error. Failure or invalid JSON
+after fragments but before validation reports `valid=false reason=incomplete`
+and an error, not a claim that validation ran. No-match and empty selection do
+not reach validation. Malformed JSON,
+duplicate entry keys or decoder bounds fail the streaming-enabled composition.
+Existing final output validation and history/evidence decisions remain in place;
+provisional fragments do not themselves enter history. Text already displayed or
+logged cannot be retracted, and this is not a disclosure or terminal security
+guarantee. External capture and terminal rendering are not controlled.
+Oracle uses its existing response check (nonempty and at most 3,000 UTF-16
+units) and adapter evidence-ID validation, not scry's source-copy checks.
+Successfully validated oracle responses enter history once; failure or rejection
+does not. Streamed oracle output reports validation or incomplete failure in the
+same way as scry; buffered oracle has its existing output behavior except its
+explicit heading now precedes the provider call.
+Creative modes retain their existing evidence-copy and size validation, custom
+opening normalization and accepted-history behavior. A creative validation
+rejection after displayed text reports `valid=false`; an interrupted or malformed
+provider result reports `valid=false reason=incomplete`. Neither adds creative
+history. Successful streamed output is not repeated.
+
+**Tests:** `Provisional entry checks passed.` in `tests/ProvisionalEntryChecks`
+exercises fragmented strings, escapes, nested metadata, duplicates, malformed
+input and bounds. `DECODER fragmented post-entry bounded copying` checks
+heavily fragmented trailing JSON without repeated full-buffer copying; it is not
+a general performance benchmark. `PROVISIONAL mock streaming validation failure and log
+boundaries` and `PROVISIONAL rejected text is not session history` in
+`tests/ProvisionalIntegrationChecks` exercise synthetic streamed responses and
+shell behavior. `SETTINGS ChatGPT streaming menu and warning` in
+`tests/ProviderSettingsChecks` checks menu dispatch and the logging warning.
+`VALIDATE accepted trace reports true` and `VALIDATE rejected trace reports false
+and error` in `TwoCallChecks` exercise actual lookup validation traces offline.
+`SETTINGS ChatGPT defaults persistence isolation and corrupt recovery`,
+`SETTINGS ChatGPT required booleans and directory failure`,
+`SETTINGS ChatGPT reasoning choices` and `SETTINGS ChatGPT reasoning request
+paths and no retry` in `tests/ProviderSettingsChecks` exercise settings and
+mocked HTTP request paths. They do not prove live support or compliance.
+`PROVISIONAL oracle streaming validation recovery and history` in
+`tests/ProvisionalIntegrationChecks` exercises synthetic explicit and automatic
+oracle streams, disabled display, malformed IDs, interruption, rejection,
+logging and history.
+`PROVISIONAL creative streaming labels failures and automatic history` in
+`tests/ProvisionalIntegrationChecks` checks synthetic explicit and automatic
+creative modes, fragmented and repeated labels, buffered fallback, invalid IDs,
+copy rejection, interruption, logging and history. These checks do not prove
+live compatibility or narrative quality.
+These offline checks do not establish live compatibility, grounding or secrecy.
 
 ### GPT-11 — ChatGPT composition is explicit and independently selected
 The opt-in composer loads and refreshes saved credentials, checks the selected

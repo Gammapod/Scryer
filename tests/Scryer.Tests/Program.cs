@@ -1956,7 +1956,7 @@ Check(answer == "A concise answer." && composer.Inquiry == "what is a lipend" &&
     trace.Count == 6 && trace[0] == "state=search" &&
     trace[1].StartsWith("state=assess candidates=") &&
     trace[2] == "candidates search=2 recent=0" && trace[3].StartsWith("state=select-starts") &&
-    trace[4].StartsWith("state=compose prompt=scry-one-call") && trace[5] == "state=validate" &&
+    trace[4].StartsWith("state=compose prompt=scry-one-call") && trace[5] == "state=validate valid=true" &&
     !trace.Any(line => composer.Evidence.Any(item => line.Contains(item.Text))),
     "F-04 K-05 K-13: synthesis receives bounded selected evidence");
 composer.Calls = 0;
@@ -3389,7 +3389,7 @@ ProviderMenu.Run(new StringReader("5\nn\n"), menuOutput, null, null, "openrouter
 ProviderMenu.Run(new StringReader("6\ny\n"), menuOutput, null, null, "openrouter/free", MenuAction);
 ProviderMenu.Run(new StringReader("bad\n"), menuOutput, null, null, "openrouter/free", MenuAction);
 Check(menuCalls.SequenceEqual(["offline::False", "model:chatgpt:False", "disconnect:chatgpt:True"]) &&
-    menuOutput.ToString().Contains("network revocation") && menuOutput.ToString().Contains("Live response streaming: not implemented"),
+    menuOutput.ToString().Contains("network revocation") && menuOutput.ToString().Contains("OpenRouter streaming is not implemented"),
     "provider menu dispatches choices and requires credential removal consent");
 var mutableComposer = new OpenRouterComposer("previous-key", new HttpClient(new FakeHandler()));
 mutableComposer.ApiKey = null;

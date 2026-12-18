@@ -136,7 +136,7 @@ internal static class CreativeEvidence
             result = result[startLabel.Length..].TrimStart();
         if (result.Length == 0 || result.Length > 3000 ||
             selected.Any(item => item.Text.Length > 0 && result.Contains(item.Text, StringComparison.OrdinalIgnoreCase)))
-            throw new ScryException($"The {mode} could not produce an acceptable response. Please try again.");
+            throw new CreativeValidationException($"The {mode} could not produce an acceptable response. Please try again.");
         return result;
     }
 }

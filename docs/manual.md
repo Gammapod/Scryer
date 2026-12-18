@@ -253,8 +253,83 @@ and model choice itself makes no provider request. Provider/model setup may have
 already signed in or refreshed credentials even if later selection or saving fails.
 Removing credentials for the active provider first selects offline; failed ChatGPT
 revocation retains credentials but does not restore the provider selection.
-The menu reports that live response streaming and reasoning controls are not
-implemented; ChatGPT's underlying response protocol may still use streaming.
+The menu can request OpenRouter reasoning effort `low` or restore provider
+default for the displayed OpenRouter model. The choice persists per model in
+`%LOCALAPPDATA%\Scryer\openrouter-model-settings.json`, separately from credentials
+and provider selection; the initial choice is provider default, not low. Earlier
+session-only overrides do not carry over. There is currently no verified
+capability source for automatically selecting low. If the settings file is
+invalid or unreadable, OpenRouter requests and settings changes fail until it
+is repaired; a failed save leaves the active choice unchanged. It adds
+`reasoning: {"effort":"low"}` to every
+OpenRouter composition and selection request and retains `require_parameters`.
+Unsupported requests can fail; the app cannot verify whether a provider actually
+honors the setting. It does not switch composition providers or retry without the
+setting. Reasoning can consume the existing output token budget.
+
+ChatGPT has a separate per-model setting to request `reasoning.effort: low`
+or leave effort at provider default. Provider default is the initial choice:
+the model catalog does not establish support for low. The request is sent on
+ChatGPT selection, factual and creative composition, oracle and retained
+edge-walk calls. Unsupported settings can be rejected or ignored; Scryer does
+not verify model compliance, silently retry without the option, or switch
+providers. Reasoning can affect token usage and costs.
+
+The menu also enables or disables experimental **ChatGPT answer** provisional
+streaming for the displayed ChatGPT model, **on by default**. The streaming
+and reasoning choices are stored per model in
+`%LOCALAPPDATA%\Scryer\chatgpt-model-settings.json` (under the platform's
+local application-data directory). No credentials are stored in this file.
+An existing session-only off choice from the earlier experiment does not carry
+over; turn it off again to save an override. If the file is unreadable or
+invalid, streaming is off and reasoning uses provider default; changes are
+refused until the file is repaired. A failed save leaves current settings
+unchanged. Each stored model entry must explicitly contain boolean `Streaming`
+and `LowReasoning` fields; a settings-directory path that is a file is unavailable.
+Provider selection and both per-model settings stores are loaded into each
+process and saved without cross-process locking or merging. Concurrent instances
+can retain stale settings and a later save can overwrite another instance's
+changes; avoid changing settings in multiple running instances and restart to
+reload. This only changes display: ChatGPT transport continues to use SSE
+even when provisional display is off.
+When enabled, the application extracts the `entry` string incrementally from
+the provider's streamed structured JSON; it does not display selection, metadata
+or reasoning provisionally. This covers factual scry, oracle, speculation and
+apocrypha, including automatic invocations. Fragments are written inline as one
+message, without a provisional label. They have not yet been validated. Controls,
+line separators and format characters
+are rendered as escape sequences. Chunk boundaries are provider-dependent and
+the displayed fragments may be incomplete; malformed data or a missing entry
+can prevent them from appearing.
+
+Completion and the existing answer validation still run. The trace reports
+`state=validate valid=true` or `valid=false`; successful streamed text is not
+printed again. A rejected answer is followed by an error. If a stream fails after
+display has started but before validation completes, the trace reports
+`valid=false reason=incomplete` and the provider error; this means the answer
+did not pass the gate, not that validation completed. No-match and empty
+selection do not reach validation. Rejected or interrupted
+provisional text is not added to session history or evidence, but it cannot be
+withdrawn from the terminal. Session logging **does record** provisional text
+and markers; external terminal capture may also record it. It can expose material
+that final validation would reject, including source reproduction. Enable only
+if that disclosure is acceptable. This is not a security or grounding guarantee.
+Oracle still validates its completed response for nonempty text and a 3,000-unit
+limit, and the adapter checks evidence IDs; those checks do not establish
+grounding or disclosure safety. A streamed oracle prints the same validation
+trace and error behavior; accepted output enters oracle history only after
+validation and is not printed again. Explicit oracle displays its heading
+before the provider call, including when that call fails.
+For streamed speculation and apocrypha, the normal creative validation still
+checks nonempty and bounded text and complete source reproduction; successful
+entries are recorded in their existing history kind, not as evidence. A custom
+`--start-label` is placed once before the continuation, including when the model
+repeats it. While comparing a fragmented opening, initial characters may be held
+until they can be distinguished from the label. Labels containing a backslash,
+surrogate code units (including emoji), format or separator characters use
+buffered presentation instead, preserving the existing label behavior. OpenRouter
+output remains buffered; the streaming setting does not change provider requests.
+Offline mocks do not establish live compatibility.
 The old `connect <provider>` and `disconnect` commands are rejected, not inquiries.
 See [provider setup](provider-setup.md) for credential removal and revocation.
 

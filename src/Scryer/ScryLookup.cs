@@ -4,7 +4,8 @@ using System.Text.Json;
 
 namespace Scryer;
 
-public sealed class ScryException(string message) : Exception(message);
+public class ScryException(string message) : Exception(message);
+internal sealed class CreativeValidationException(string message) : ScryException(message);
 
 public interface IEntryComposer : IStartSelector, IEdgeWalkComposer { }
 
@@ -194,7 +195,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
                 ScryContext.CopiesSource(answer, originalEvidence[i].Text, e.Text) ||
                 (e.Text.Trim().Length > 0 && answer.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any()
                 && !combined.Where((e, i) => i >= evidence.Length && ScryContext.CopiesSource(answer, combinedOriginals[i].Text, e.Text)).Any();
-            trace("state=validate");
+            trace($"state=validate valid={valid.ToString().ToLowerInvariant()}");
             return new(valid ? answer : "The scry could not produce an acceptable entry. Please try again.", valid,
                 valid ? response.SufficientEvidence : null, false,
                 hits.Zip(evidence, (h, e) => new LocalEvidence(e, h.Section.Path) { IsPrimaryRecord = h.Section.IsPrimaryRecord }).ToArray(), RankedHits: rankedHits);
@@ -252,7 +253,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
         var accepted = entry.Length is > 0 and <= 3000 && !selectedEvidence.Where((e, i) =>
             ScryContext.CopiesSource(entry, originalSelectedEvidence[i].Text, e.Text) ||
             (e.Text.Trim().Length > 0 && entry.Contains(e.Text.Trim(), StringComparison.OrdinalIgnoreCase))).Any();
-        trace("state=validate");
+        trace($"state=validate valid={accepted.ToString().ToLowerInvariant()}");
         return new(accepted ? entry : "The scry could not produce an acceptable entry. Please try again.", accepted,
             accepted ? composed.SufficientEvidence : null, false,
             localEvidence.ToArray(), RankedHits: ranked);
@@ -342,9 +343,16 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
     }
 }
 
-public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free") : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWriter? diagnostics = null, string model = "openrouter/free", Func<bool>? requestLowReasoning = null) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public string? ApiKey { get; set; } = apiKey;
+    private string SerializeRequest(object body)
+    {
+        if (requestLowReasoning?.Invoke() != true) return JsonSerializer.Serialize(body);
+        var node = System.Text.Json.JsonSerializer.SerializeToNode(body)!.AsObject();
+        node["reasoning"] = new System.Text.Json.Nodes.JsonObject { ["effort"] = "low" };
+        return node.ToJsonString();
+    }
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
     {
         if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable two-call selection.");
@@ -357,7 +365,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
                 max_tokens = 1024 };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(SerializeRequest(body), Encoding.UTF8, "application/json");
             using var response = client.SendAsync(message).GetAwaiter().GetResult();
             if (!response.IsSuccessStatusCode) throw new ScryException($"Two-call selection unavailable (HTTP {(int)response.StatusCode}).");
             response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
@@ -385,7 +393,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
                 max_tokens = 3072 };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(SerializeRequest(body), Encoding.UTF8, "application/json");
             using var response = client.SendAsync(message).GetAwaiter().GetResult();
             if (!response.IsSuccessStatusCode) throw new ScryException($"One-call scry unavailable (HTTP {(int)response.StatusCode}).");
             response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
@@ -420,7 +428,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
             };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(SerializeRequest(body), Encoding.UTF8, "application/json");
             using var response = client.SendAsync(message).GetAwaiter().GetResult();
             if (!response.IsSuccessStatusCode) throw new ScryException($"Start selection unavailable (HTTP {(int)response.StatusCode}).");
             response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
@@ -460,7 +468,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
             };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ApiKey);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(SerializeRequest(body), Encoding.UTF8, "application/json");
             using var response = client.SendAsync(message).GetAwaiter().GetResult();
             if (!response.IsSuccessStatusCode) throw new ScryException($"Edge walk unavailable (HTTP {(int)response.StatusCode}).");
             response.Content.LoadIntoBufferAsync(65536).GetAwaiter().GetResult();
@@ -553,7 +561,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         };
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        request.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(SerializeRequest(body), Encoding.UTF8, "application/json");
         try
         {
             using var response = client.SendAsync(request).GetAwaiter().GetResult();

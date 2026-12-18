@@ -80,7 +80,6 @@ public static class ScryWorkflow
                     state = ScryState.Validate;
                     break;
                 case ScryState.Validate:
-                    trace("state=validate");
                     if (answer.Length == 0 || answer.Length > 3000 ||
                         evidence.Any(s => s.Text.Length > 0 && answer.Contains(s.Text, StringComparison.OrdinalIgnoreCase)) ||
                         selectedHits.Any(hit => hit.Section.Text.Trim().Length > 0 &&
@@ -90,6 +89,7 @@ public static class ScryWorkflow
                         sufficientEvidence = null;
                     }
                     else accepted = true;
+                    trace($"state=validate valid={accepted.ToString().ToLowerInvariant()}");
                     state = ScryState.Done;
                     break;
                 default:

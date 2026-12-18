@@ -402,6 +402,7 @@ Check(result.Evidence[0].Evidence.Aliases!.SequenceEqual(new[] { "Alias" }), "ev
 Check(traces.Count >= 4 && traces[0] == "state=search" && traces[1].StartsWith("state=assess candidates=") &&
     traces.Contains("candidates search=20 recent=0") && traces.Any(t => t.StartsWith("state=select-starts")) &&
     traces.Any(t => t.StartsWith("state=compose")), "separate traces");
+Check(result.Accepted && traces.Contains("state=validate valid=true"), "VALIDATE accepted trace reports true");
 var multiSearch = new MultiSearch();
 // PREVIEW-01 / START-01: opt-in selection matches the preview projection,
 // while synthesis retains the complete selected section and introduction.
@@ -608,6 +609,9 @@ var rejectedOutput = new StringWriter();
 new Shell(rejectedOutput, null, new ScryLookup(new TopicSearch(), new TopicComposer { Reject = true }, new TopicGraph()))
     .Execute("scry initial");
 Check(!rejectedOutput.ToString().Contains("RELATED TOPICS"), "RELATED rejected entry has no menu");
+Check(rejectedOutput.ToString().Contains("state=validate valid=false") &&
+    rejectedOutput.ToString().Contains("could not produce an acceptable entry"),
+    "VALIDATE rejected trace reports false and error");
 var colorSearch = new TopicColorSearch();
 var colorSpeculation = new TopicSpeculation();
 var colorApocrypha = new TopicApocrypha();

@@ -51,7 +51,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
     ScourStore.RecordSession? records = null,
     Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null,
-    ScourDisplayPolicy? scourPolicy = null)
+    ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null)
 {
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
@@ -200,15 +200,24 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     if (packet.Status != "ok" || packet.Anchors.Count == 0)
                     { output.WriteLine($"Oracle graph unavailable ({packet.Status})."); break; }
                     packet = packet with { Previews = [], PreviewsOmitted = false, TrailReport = null };
-                    var answer = oracle.Oracle(packet).Trim();
-                    if (answer.Length == 0 || answer.Length > 3000)
-                        throw new ScryException("The oracle could not produce an acceptable response. Please try again.");
                     if (!automatic) output.WriteLine("[ORACLE]");
-                    output.WriteLine(answer);
+                    var answer = oracle.Oracle(packet).Trim();
+                    var validOracle = answer.Length is > 0 and <= 3000;
+                    var oracleStreamed = provisionalDisplay?.Finish() == true;
+                    if (oracleStreamed)
+                        output.WriteLine($"  · state=validate valid={(validOracle ? "true" : "false")}");
+                    if (!validOracle)
+                        throw new ScryException("The oracle could not produce an acceptable response. Please try again.");
+                    if (!oracleStreamed) output.WriteLine(answer);
                     context.RecordExchange("oracle", query, answer);
                     ShowOracleRelatedTopics(query, packet);
                 }
-                catch (ScryException e) { output.WriteLine(e.Message); }
+                catch (ScryException e)
+                {
+                    if (provisionalDisplay?.Finish() == true)
+                        output.WriteLine("  · state=validate valid=false reason=incomplete");
+                    output.WriteLine(e.Message);
+                }
                 break;
             case "preview-oracle":
                 if (argument.Length != 0) { output.WriteLine("Usage: preview-oracle"); break; }
@@ -270,8 +279,14 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 string result;
                 var scryHeading = false;
+                var validationTraced = false;
                 void LookupTrace(string detail)
                 {
+                    if (detail.StartsWith("state=validate", StringComparison.Ordinal))
+                    {
+                        provisionalDisplay?.EndLine();
+                        validationTraced = true;
+                    }
                     if (detail == "state=search") output.WriteLine("[DOWSING]");
                     else if (detail.StartsWith("state=select-starts", StringComparison.Ordinal)) output.WriteLine("[AUGURY]");
                     else if (detail.StartsWith("state=compose", StringComparison.Ordinal))
@@ -377,10 +392,16 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 }
                 catch (ScryException e)
                 {
+                    var streamedFailure = provisionalDisplay?.Finish() == true;
+                    if (streamedFailure && !validationTraced)
+                        output.WriteLine("  · state=validate valid=false reason=incomplete");
                     context.RecordTrail(argument, "failure", null, []);
                     output.WriteLine(e.Message);
                     break;
                 }
+                var streamed = provisionalDisplay?.Finish() == true;
+                if (streamed && !validationTraced)
+                    output.WriteLine($"  · state=validate valid={(typedOutcome && accepted ? "true" : "false")}");
                 context.RecordExchange("scry", argument, result);
                 context.RecordTrail(argument, noMatch ? "no_match" : emptySelection ? "empty_selection" :
                     accepted ? "validated" : "rejected", accepted ? sufficientEvidence : null,
@@ -393,9 +414,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 context.RecordScryAttempt(typedOutcome && accepted && sufficientEvidence == true && !noMatch && !emptySelection &&
                     usedLocalEvidence.Any(e => !e.IsPrimaryRecord && !e.Evidence.IsPrimaryRecord));
                 if (!scryHeading) output.WriteLine($"[SCRY] {Quote(argument)}");
-                output.WriteLine();
-                output.WriteLine(result);
-                output.WriteLine();
+                if (!streamed || !typedOutcome || !accepted)
+                {
+                    output.WriteLine();
+                    output.WriteLine(result);
+                    output.WriteLine();
+                }
+                else output.WriteLine();
                 if (noMatch || emptySelection)
                 {
                     color.AutomaticOracleInvoked();
@@ -463,15 +488,22 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                         past = SelectApocryphaEvidence();
                     }
                     var query = question.Length == 0 ? context.LatestQuery : question;
+                    provisionalDisplay?.BeginCreative(startLabel);
                     var hypothesis = request.Name == "speculate"
                         ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
                         : apocrypha is Apocrypha bounded
                             ? bounded.Generate(query, recent, past, newSearch, startLabel, message => output.WriteLine($"  · {message}"))
                             : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
-                    output.WriteLine();
-                    output.WriteLine(presented);
-                    output.WriteLine();
+                    var creativeStreamed = provisionalDisplay?.Finish() == true;
+                    if (creativeStreamed)
+                        output.WriteLine("  · state=validate valid=true");
+                    else
+                    {
+                        output.WriteLine();
+                        output.WriteLine(presented);
+                        output.WriteLine();
+                    }
                     context.RecordExchange(request.Name, query, presented);
                     if (request.Name == "speculate")
                     {
@@ -479,7 +511,14 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     }
                     else color.ApocryphaSucceeded();
                 }
-                catch (ScryException e) { output.WriteLine(e.Message); }
+                catch (ScryException e)
+                {
+                    if (provisionalDisplay?.Finish() == true)
+                        output.WriteLine(e is CreativeValidationException
+                            ? "  · state=validate valid=false"
+                            : "  · state=validate valid=false reason=incomplete");
+                    output.WriteLine(e.Message);
+                }
                 break;
             case "exit":
                 if (argument.Length != 0) { output.WriteLine("Usage: exit"); break; }

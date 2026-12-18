@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `4ab45fd` — small UX update to scour.
+**Latest commit:** `13da62e` — added a provider connection menu.
 
 ## Now
 
@@ -20,10 +20,30 @@ broader product-intent reference. Ideas below are not all approved designs.
 offline/provider selection, model selection and confirmed credential
 removal. OpenRouter model choices are session-only and non-free names require
 explicit paid-use confirmation; switching, persistence and failure recovery now
-have focused offline checks. Review usability, platform flows and live behavior
-separately with consent. Live response streaming and reasoning controls are separate,
-unimplemented slices requiring validation, consent and provider-specific design.
-Offline checks do not prove provider compatibility.
+have focused offline checks, including simulated ChatGPT model and revocation
+failure recovery. Review usability, actual platform flows and live behavior
+separately with consent. OpenRouter per-model low-reasoning requests now persist,
+initially provider default; a corrupt settings file blocks requests. Mocked checks
+establish request construction, not provider compliance. ChatGPT per-model settings now persist: answer
+provisional display defaults on, and an explicit low-reasoning request defaults
+off because the catalog does not establish support. Mocked checks do not prove
+compatibility. A per-model ChatGPT factual-scry, oracle and creative streaming
+experiment displays terminal-sanitized entry fragments inline before validation,
+without repeating accepted output; validation traces and errors follow, with
+logging warnings. The user approved the inline presentation after interactive
+review; terminal behavior and disclosure implications still warrant review.
+Pre-checkpoint review hardened ChatGPT settings parsing and storage error
+reporting and reduced decoder copying after the entry ends. The provider
+selection and model settings stores are still process-local snapshots: concurrent
+instances can overwrite one another's updates; synchronization is deferred.
+OpenRouter streaming remains unimplemented. Prioritize extending streaming to
+OpenRouter next. Defer low-by-default capability policy and model-choice
+work explicitly: neither provider currently has verified capability data, so
+both use provider-default reasoning unless explicitly configured; OpenRouter paid
+model choices remain session-only to preserve consent. The unified settings-menu
+design follows, with OpenRouter model discovery deferred.
+Evaluate live only with
+consent; offline checks do not prove provider compatibility or confidentiality.
 
 **Scour usability:** A numbered metadata table and next-input keyless read
 selection are implemented for review with synthetic offline checks. Review
@@ -329,17 +349,10 @@ states are not a claim of implemented transitions.
   disclose setting information and are not proof of narrative facts. Use
   synthetic fixtures and preserve existing evidence and provider boundaries.
   This is a quality-of-life idea, not an approved design or current priority.
-- **Provider options and controls:** Re-implement configurable provider options
-  rather than extracting the discovery branch implementation. Consider a menu
-  for setting or changing model, reasoning effort, streaming on/off and other
-  provider-specific options, possibly through `connect`. Define defaults,
-  persistence, validation, capability differences, explicit paid-use consent,
-  recovery and what happens when a provider rejects an option; do not silently
-  switch providers. Streaming requires an explicit decision about provisional
-  text appearing or being logged before validation. Mocked tests cannot establish
-  live compatibility, quality or latency; live and paid evaluation requires user
-  consent. This is a quality-of-life idea, not an approved design or current
-  priority.
+- **Additional provider controls:** Beyond the current priority above, consider
+  further provider-specific options only with explicit validation, recovery and
+  capability handling. Mocked tests do not establish compatibility, quality or
+  latency; live and paid evaluation requires user consent.
 - **Chunk-level indexing:** separately explore indexing precomputed chunks rather
   than whole sections. Compare retrieval quality, duplicate-result crowding,
   package size, compilation time and query latency; it changes ranking and is

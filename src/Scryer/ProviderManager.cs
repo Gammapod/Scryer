@@ -11,8 +11,10 @@ public sealed class ProviderManager(
     Action<ProviderSelection> save,
     Func<string, string, bool, ProviderPrepared?> prepare,
     Func<string, string> remove,
-    Func<string, IEntryComposer> createRouter)
+    Func<string, IEntryComposer> createRouter,
+    ProviderReasoningSettings? reasoning = null)
 {
+    public ProviderReasoningSettings Reasoning { get; } = reasoning ?? new();
     public ProviderSelection Selection { get; private set; } = selection;
     public string RouterModel { get; private set; } = routerModel;
 
@@ -23,6 +25,15 @@ public sealed class ProviderManager(
     {
         try
         {
+            if (action == "router-reasoning")
+            {
+                if (!Reasoning.Available)
+                    return "OpenRouter model settings are unavailable; repair the settings file before changing them.";
+                Reasoning.SetLow(RouterModel, consent);
+                return consent
+                    ? "OpenRouter low reasoning requested for this model; support is not verified."
+                    : "OpenRouter reasoning set to provider default for this model.";
+            }
             if (action == "router-model")
             {
                 if (provider.Length is < 1 or > 256 || provider.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)))
@@ -62,6 +73,8 @@ public sealed class ProviderManager(
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or
             System.Security.Cryptography.CryptographicException or InvalidOperationException or ScryException or System.Text.Json.JsonException)
         {
+            if (action == "router-reasoning")
+                return "Could not save OpenRouter model settings; the previous setting remains in effect. Check local settings storage.";
             return "Could not update provider connection. Check credentials and network access; try again.";
         }
     }

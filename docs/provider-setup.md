@@ -57,6 +57,18 @@ session-only override, including over a startup choice, and does not select a
 provider or make a network request. The same name-based free rule applies;
 other IDs require a fresh confirmation of potential paid calls. It does not
 verify pricing. Both free and paid menu choices are forgotten on restart.
+The menu also offers a persistent, per-model OpenRouter `low` reasoning request.
+Provider default is the initial setting because there is no verified capability
+source for automatically selecting low. Existing session-only overrides are not
+migrated. Settings live separately from credentials in
+`openrouter-model-settings.json` under Scryer's local application-data directory;
+invalid or unreadable settings prevent OpenRouter requests and changes until
+repaired. A low request is
+included on selection and composition calls with `require_parameters`; the
+application cannot verify the provider honors it, and an unsupported request can
+fail rather than automatically retrying without it. It does not select or switch
+a composition provider. Reasoning can use part of the existing output token
+budget. OpenRouter live answer streaming is not implemented.
 
 For composition troubleshooting, set `$env:SCRYER_DIAGNOSTICS = "1"` before
 launching. Scryer prints the HTTP status, up to 32 KiB of the raw provider
@@ -66,6 +78,21 @@ enable them for ordinary users. Scryer does not intentionally log the API key
 or request body. Disable with `Remove-Item Env:SCRYER_DIAGNOSTICS`.
 
 ## Experimental ChatGPT plan sign-in
+
+The `connect` menu controls provisional streaming for the selected ChatGPT
+model's factual scry, oracle, speculation and apocrypha answers, including
+automatic invocations. It is on by default;
+per-model off choices persist.
+Provisional fragments appear before validation and are recorded in enabled
+session logs; failed or rejected answers receive a failed validation trace and
+error but cannot be retracted. Selection remains buffered; some custom creative
+openings use buffered presentation as described in the manual.
+Per-model ChatGPT reasoning can be explicitly requested as low; provider default
+is the initial setting because catalog capability information is unavailable.
+The request may fail or be ignored and is never silently retried without it.
+Both options persist separately from credentials. Invalid/unreadable settings
+fail safely with streaming off, default reasoning and no settings writes.
+See the [manual](manual.md) for its limits and disclosure warning.
 
 On Windows, the `connect` menu selects ChatGPT, signs in if necessary, and asks
 for a model when needed; a separate menu action changes the model. Select offline

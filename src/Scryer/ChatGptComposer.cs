@@ -5,8 +5,16 @@ using System.Text.Json;
 namespace Scryer;
 
 // Used by the explicitly selected saved-login composer.
-public sealed class ChatGptComposer(string accessToken, string model, HttpClient client) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+public sealed class ChatGptComposer(string accessToken, string model, HttpClient client, Action<string>? provisional = null,
+    Func<bool>? requestLowReasoning = null) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
+    private string AddReasoning(string json)
+    {
+        if (requestLowReasoning?.Invoke() != true) return json;
+        var root = System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+        root["reasoning"] = new System.Text.Json.Nodes.JsonObject { ["effort"] = "low" };
+        return root.ToJsonString();
+    }
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) => SelectTwoCallAsync(request).GetAwaiter().GetResult();
     private async Task<IReadOnlyList<string>> SelectTwoCallAsync(TwoCallRequest request)
     {
@@ -18,7 +26,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
                 text = new { format = new { type = "json_schema", name = "two_call_selection", strict = true, schema = TwoCall.Schema } } };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(AddReasoning(JsonSerializer.Serialize(body)), Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));
@@ -47,13 +55,17 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
                 text = new { format = new { type = "json_schema", name = "single_scry", strict = true, schema = SingleScryProtocol.Schema } } };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(AddReasoning(JsonSerializer.Serialize(body)), Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));
             using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
             using var reader = new StreamReader(stream, Encoding.UTF8);
-            return SingleScryProtocol.Parse(await ChatGptResponseStream.ReadAsync(reader, deadline.Token), evidence.Count);
+            var decoder = provisional is null ? null : new ProvisionalEntryDecoder();
+            var content = await ChatGptResponseStream.ReadAsync(reader, deadline.Token,
+                onDelta: decoder is null ? null : delta => provisional!(decoder.Append(delta)));
+            if (decoder is not null && !decoder.Complete()) throw new JsonException();
+            return SingleScryProtocol.Parse(content, evidence.Count);
         }
         catch (ScryException) { throw; }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException or InvalidOperationException or KeyNotFoundException or FormatException)
@@ -75,7 +87,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            message.Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(AddReasoning(JsonSerializer.Serialize(body)), Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));
@@ -125,7 +137,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         {
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            message.Content = new StringContent(BuildEdgeWalkRequest(model, request), Encoding.UTF8, "application/json");
+            message.Content = new StringContent(AddReasoning(BuildEdgeWalkRequest(model, request)), Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
             if (!response.IsSuccessStatusCode) throw new ScryException(await ChatGptProviderErrors.DescribeHttpAsync(response, deadline.Token));
@@ -172,7 +184,7 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             var instructions = PromptFiles.Instructions(task);
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            request.Content = new StringContent(ChatGptCompositionRequest.Create(model, instructions, inquiry, evidence, history, startLabel, task == "oracle", task == "speculate"),
+            request.Content = new StringContent(AddReasoning(ChatGptCompositionRequest.Create(model, instructions, inquiry, evidence, history, startLabel, task == "oracle", task == "speculate")),
                 Encoding.UTF8, "application/json");
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
@@ -198,7 +210,10 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
             using var reader = new StreamReader(stream, Encoding.UTF8);
             var streamRequestId = response.Headers.TryGetValues("openai-request-id", out var streamValues) ? streamValues.FirstOrDefault() :
                 response.Headers.TryGetValues("x-request-id", out streamValues) ? streamValues.FirstOrDefault() : null;
-            var content = await ChatGptResponseStream.ReadAsync(reader, deadline.Token, streamRequestId);
+            var decoder = provisional is not null ? new ProvisionalEntryDecoder() : null;
+            var content = await ChatGptResponseStream.ReadAsync(reader, deadline.Token, streamRequestId,
+                decoder is null ? null : delta => provisional!(decoder.Append(delta)));
+            if (decoder is not null && !decoder.Complete()) throw new JsonException();
             using var result = JsonDocument.Parse(content);
             var ids = result.RootElement.GetProperty("evidence_ids").EnumerateArray().Select(x => x.GetInt32()).ToArray();
             if (ids.Any(id => id < 1 || id > evidence.Count)) throw new JsonException();
