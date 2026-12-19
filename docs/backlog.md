@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `13da62e` — added a provider connection menu.
+**Latest commit:** `c3142c7` — added persistent provider options and streamed answers.
 
 ## Now
 
@@ -311,6 +311,55 @@ states are not a claim of implemented transitions.
   before broader use; no publication or eligibility policy is implemented.
 
 ## Next
+
+- **Task-focused local model capability evaluation:** The user wants a focused
+  follow-up to the local inference experiments, targeting GPU execution and
+  models suited to one or two Scryer tasks rather than assuming one model must
+  do everything. This is a research direction, not an implemented multi-model
+  architecture or a decision to change the default provider.
+  - First inventory the actual model-facing tasks and their contracts: at least
+    candidate selection, evidence-grounded factual synthesis, graph-only oracle,
+    speculation and apocrypha. Include output validation, uncertainty, knowledge
+    versus primary-record attribution, conversation context and failure recovery
+    where relevant. Explicit command dispatch and search ranking remain
+    application-owned and should be evaluated separately.
+  - Build reusable, independently reviewable synthetic cases for each task,
+    using realistic Scryer projections, prompts, context sizes and validation
+    rather than generic intelligence benchmarks. Include irrelevant and
+    ambiguous evidence, missing information, conflicts, qualifications and
+    source-copying; distinguish isolated task tests from end-to-end workflow
+    checks. Measure retrieval separately from model selection and composition.
+    Define expected outcomes and manual review criteria before comparing models;
+    valid JSON, model-reported sufficiency and accepted output do not prove
+    relevance, grounding, completeness or narrative quality.
+  - Compare specialist candidates on their intended task with correct
+    model-specific templates, reasoning controls and structured-output handling.
+    Record model and quantization revisions, runtime/backend, settings, context,
+    output limits and fixture version; distinguish model differences from prompt
+    or sampling differences. Measure load, prompt processing, generation,
+    stage and end-to-end latency, memory and failure rates where observable.
+    Verify actual GPU device and offload, and separately report any CPU work or
+    fallback. Establish a CPU comparison only where useful and properly matched.
+  - Preserve the application-owned evidence boundaries, deterministic commands,
+    user choice and failure recovery. Assess how task-specific model assignment,
+    switching costs, context limits and resource ownership might work only after
+    the isolated results justify it. Use synthetic fixtures by default; vault
+    evaluation and external provider use require separate consent.
+
+  **Prior observations, not guarantees:** `local-inference` commit `bbc3138`
+  contains the CPU LLamaSharp prototype and synthetic LFM3 and MiniCPM tests;
+  malformed or incomplete output, selection misses, copying and long waits were
+  observed. `gpu-inference` commit `e0c5a74` contains the separate Vulkan
+  experiments: backend logs reported full offload on a GTX 1650 for LFM3,
+  MiniCPM5 and Qwen3.5-4B, but timings were small, unmatched or single-run
+  observations and GPU reporting was not independent attestation. Qwen
+  mechanically passed a synthetic end-to-end lookup while omitting a requested
+  date; an open-ended article case produced a useful brief definition but copied
+  two sentences and omitted qualifications. A separate-system-message attempt
+  crashed in native code. The portable subprocess is not a .NET provider; the
+  matching LLamaSharp CUDA packages could not be restored during the experiment.
+  Refer to those commits' experiment READMEs for exact fixtures, settings and
+  limitations; none of that experimental code is implemented on `main`.
 
 - **Provider follow-up:** ChatGPT login and explicitly selected composition work
   in initial user-reported Windows sessions. Live refresh, reauthorization and
