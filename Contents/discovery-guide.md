@@ -1,3 +1,7 @@
+---
+hidden: true
+---
+
 # Discovery guide
 
 Design guidance, not a runtime specification or guarantee. For implemented behavior see
@@ -24,7 +28,7 @@ Knowledge articles and diegetic records have different jobs:
   broadly accessible knowledge, including specialist knowledge where
   appropriate. They can say that a belief, interpretation or disagreement
   exists without asserting that it is true. Omniscient editorial voice is not
-  permission to disclose a truth that nobody in Orr knows definitively.
+  permission to disclose a truth that nobody in the setting knows definitively.
 - **Diegetic records** are situated primary sources: documents or other
   authored material made from an in-world perspective. They can show
   observations, decisions, experiences, beliefs and minority or private
@@ -35,7 +39,7 @@ Knowledge articles and diegetic records have different jobs:
   as well as unresolved questions, authorial decisions and discovery pathways.
   They are not evidence available to Scryer or its users.
 
-The rule of thumb is: **if nobody in Orr knows definitively whether a claim is
+The rule of thumb is: **if nobody in the setting knows definitively whether a claim is
 true, do not state it as a definitive fact in Scryer-accessible files**. Instead,
 make an appropriate belief or uncertainty explicit, and let accessible
 evidence support a reader's inference. A direct question does not make hidden
@@ -87,7 +91,7 @@ For an investigation, distinguish:
   inference compelling without a source declaring it true. Where a credible
   source can definitively establish a claim, identify its authority and exactly
   what it confirms; it may establish only part of a hypothesis. Do not require
-  an accessible final answer when nobody in Orr knows it definitively.
+  an accessible final answer when nobody in the setting knows it definitively.
 
 Keep source evidence, user hypotheses and generated speculation distinct.
 Speculation can help a user explore an inference but is not authoritative
@@ -131,6 +135,23 @@ discovery. The earlier direction rejected hard knowledge gates; stateful
 confirmation or gating has since been raised as a possibility for discussion,
 not approved or implemented. Local packaging, ranking, passwords and prompt
 instructions are not secrecy guarantees.
+
+## Creating new pathways from existing lore
+
+1. Choose an existing topic and review what Scryer can currently see.
+Start with an article or to-do item, then look at related knowledge, records, metadata, and relationships. Identify details presented as certain that might instead be secret, disputed, or simply not widely known.
+2. Flesh out the underlying lore together.
+Ask who knows what, what they believe, and what is actually true. Ask the user if the lore is not already clear. The answers may clarify existing lore, change an earlier draft, or leave a question deliberately unresolved—as with how much Vlaakith knows about the afterlife.
+3. Separate author truth from accessible knowledge.
+Preserve the underlying account in hidden author notes, then revise knowledge articles to describe what people in the setting could reasonably know or believe. Also, flag other articles, metadata, or relationships that might still disclose the connection.
+4. Create situated records.
+Turn pieces of the situation into documents with an in-world purpose and plausible route onto the Aethernet: a dispatch, teaching text, research note, or distress call. Each source has a limited perspective; what its creator claims isn’t automatically the whole truth.
+5. Map the possible discoveries.
+In the hidden notes, list the accessible sources, what each contributes, and directions a curious reader might follow between them. Allow multiple starting points rather than prescribing an order.
+6. Assess the bridges and gaps.
+Ask what the evidence actually supports: a fact, a plausible hypothesis, or only a question. Missing bridges may be opportunities for another record, or intentional limits on what can be discovered. Check for accidental early disclosure.
+7. Test and revise separately from the design.
+Compilation and local record searches can check some mechanics, but they don’t prove that a natural investigation works. Record what was tested and leave retrieval, response quality, and disclosure as separate questions.
 
 ## Recording pathways
 
