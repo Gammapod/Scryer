@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `c3142c7` — added persistent provider options and streamed answers.
+**Latest commit:** `f566526` — recorded local inference experiment results and takeaways.
 
 ## Now
 
@@ -67,7 +67,7 @@ The recent-read, provider-grouping, apocrypha and public option-retirement
 slices have been accepted. The user wants knowledge and records authored side
 by side in the vault, with one semantic graph and sidecars connecting both;
 the separate JSON record-store experiment is to be superseded, not retained as
-the intended authoring workflow. Encryption authoring is deferred. An isolated
+the intended authoring workflow. Puzzle-gated record authoring is deferred. An isolated
 synthetic Markdown catalog and mixed-edge experiment has been accepted; it does
 not modify interactive behavior or canon. The current exploratory slice classifies
 records before indexing, warns and skips malformed or ambiguous frontmatter, and
@@ -79,7 +79,7 @@ graph-only oracle projection and interactive preview have been accepted. Oracle 
 expose unopened record types and relationships and opened record metadata; other
 existing graph consumers remain knowledge-only. The JSON runtime store and
 `--records` are retired; the runtime uses the package catalog. The user defers other design work. Identity,
-validation, disclosure and encryption still need eventual design and review; vault
+validation, disclosure and puzzle gating still need eventual design and review; vault
 changes require user authorization and author coordination. Offline checks do
 not establish model quality or confidentiality.
 
@@ -127,35 +127,6 @@ schema; relative priority against the security follow-up remains open.
 - **Truth:** the earlier separate authored truth-score idea remains undecided;
   familiarity is not a truth assessment. Any synthesis use, disclosure and
   evaluation require separate design.
- - **AetherNet files:** explore a separate deterministic protocol for exact
-   retrieval and display of authored in-universe messages, broadcasts and other
-   files, using exact filenames, passwords or similar discovery mechanisms.
-   Define commands, file format, matching, credential handling, failure behavior
-   and whether or how retrieved text enters later scry context. Exact display
-   is intentionally distinct from mediated encyclopedia answers; local
-   packaging and passwords do not guarantee secrecy against a local user.
-   Checkpoint: `experiments/RecordRetrieval` now demonstrates isolated synthetic
-   exact find/open, optional fixture keys, session-only state and safe UTF-8
-   display. It does not read a vault or integrate with any existing workflow.
-   Review provisional matching, ambiguity, display and key choices before any
-    real storage; post-open search, provenance and oracle boundaries remain open.
-    A separate `experiments/ScourPrototype` compares synthetic body search and
-    simulated locked-body search, with metadata-only results and session-only
-    opening. It is not encryption or product integration. The synthetic prototype
-    now tests quoted exact multiword fields and provisional deterministic
-    specificity/field ranking, including crowding and visibility regressions;
-    neither the cap nor relevance is guaranteed. Review syntax and field
-    disclosure before product integration. The interactive slice uses the Markdown
-    package catalog for `scour` and `read`, and session-opened primary sources
-    in scry; the older opt-in JSON runtime store is retired. The current mixed oracle graph excludes record
-     bodies but can expose types, relationships and opened record metadata. Review search relevance,
-    attribution, storage authoring, Unicode matching and usability separately;
-    persistence, reset, broader relationship design and live provider evaluation remain
-    future work. Record-to-record and record-to-knowledge sidecar edges already
-    exist in the mixed graph. Markdown encryption is not implemented; local
-    encryption would not be an access-control guarantee. The
-    implementation checks use synthetic records and no live providers or vault edits.
-
 The portability premise also needs validation: an experiment now derives generic
 semantic associations from resolved wiki links with unique authored endpoint IDs,
 while preserving the separate authored-link graph and sidecar provenance. Ordinary
@@ -367,7 +338,7 @@ states are not a claim of implemented transitions.
   non-Windows credential storage are not implemented. Preserve registration
   recovery and never log secrets. OpenRouter supports the environment key and
   explicit model selection with paid consent; verify pricing and live behavior
-  only with user consent. Investigate OpenRouter OAuth separately.
+  only with user consent.
 - **Local intent decisions:** keep the experimental Ollama adapter opt-in.
   Initial user testing found `tev1:0.8b` fast and reasonably competent; evaluate
   routing accuracy, ambiguity, argument preservation and cold/warm latency on
@@ -388,6 +359,25 @@ states are not a claim of implemented transitions.
 
 ## Later
 
+- **Puzzle-gated records:** Explore a mocked encryption-like interface that gates
+  selected records behind puzzles. This is a game mechanic, not actual encryption
+  or a confidentiality guarantee. Define authoring, matching, failure and recovery,
+  and what `scour`, oracle and later context may expose before and after opening.
+  Current Markdown records are plaintext and unlocked; vault changes require
+  separate authorization and author coordination.
+- **Save and load:** Bundle context history, settings, accessed records, research
+  history and other relevant state changes into a save file that can be loaded or
+  cleared. Define the scope of settings versus existing global provider settings,
+  state boundaries, compatibility, recovery and sensitive data handling before
+  implementation; credentials need not be included. No save-file workflow exists.
+- **Terminal-like game UI:** Defer a full UI rewrite. Prefer an application outside
+  the user's system terminal, with control over fonts, palettes and dimensions.
+  The current shell may remain a successful prototype: a new interface can reuse
+  underlying commands and workflows without turning the shell into an emulator.
+  Explore clickable elements such as hyperlinks, images and graphs, including an
+  oracle/research graph. An image-generation command is a possible future
+  experiment, not an approved feature. The untracked synthetic
+  `experiments/TuiPrototype` is a presentation probe, not the product UI.
 - **Session research inventory:** Re-implement a local map or inventory of where
   the user has been in the current session, rather than extracting the discovery
   branch implementation. Consider showing semantic relationships as well as
@@ -409,40 +399,16 @@ states are not a claim of implemented transitions.
 - **Retrieval arguments:** compare deterministic and model-assisted search-term
   selection while preserving the original inquiry for composition. Evaluate
   subject-only versus aspect-aware searches before wiring either in.
-- **Session and speculation:** evaluate the experimental speculation command
-  with and without direction on live sessions; prior scry evidence now goes by
-  default, while new search and custom opening remain optional. Review context
-  size and evidence eligibility before broader use. The current speculation prompt
-  instructs the model not to treat prior hypotheses as fact, but does not explicitly
-  prohibit invented premises or unsupported attribution; it also lacks explicit insufficient-context
-  and custom-opening instructions. Evaluate and resolve these gaps with the user.
-  No-match or empty selection immediately invokes oracle instead of speculation;
-  automatic speculation may follow insufficient-evidence scrys after color
-  unlocks. Evaluate frequency and quality. Explore
-  random opening phrases later. Strengthen provenance-aware history and tests
-  preventing hypotheses from becoming canon.
 - **Inquiry and navigation:** subject/aspect resolution, false premises,
   ambiguity and back navigation. Allow for bounded
   model-requested operations such as following authored links; runtime
   validation and state remain application-owned.
-- **Typed relationships and edge walk:** retain for separate offline research experiments.
-  The v5 package compiles distributed relationship sidecars and experimental
-  wiki-link-derived associations; offline reports and scripted navigation can inspect them. The
-  former standard `scry` permitted two model-requested hops. One user-reported ChatGPT session exercised
-  that retired workflow; mocks and that session do not establish broad provider
-  compatibility, retrieval quality, grounding or disclosure safety. Review
-  relationship and link warnings, source eligibility and
-  disclosure, and compare initial-result and offer budgets on labeled queries.
-  Future experiments may compare multiple handles per decision, more hops, and
-  bounded model-requested searches; these are ideas, not implemented behavior.
-  Conduct live evaluations only with user consent.
 - **Knowledge and policy:** stable identities, heading context, link resolution,
   diagnostics policy and contextual glossary handling. Compile Markdown and
   frontmatter by default; author-facing material is currently an authorship
   concern. Explore explicit access and epistemic metadata later. If restrictions
   are introduced, filter content and metadata before model access.
-- **Settings and distribution:** support another vault without a general
-  plug-in framework; verify an executable containing the package and resources
+- **Distribution:** verify an executable containing the package and resources
   on selected platforms. Local packaging does not guarantee secrecy.
 - **Models and runtime:** extend provider/model configuration as needed; add
   cancellation, bounded operation requests and useful errors. Keep paid calls
@@ -460,10 +426,6 @@ states are not a claim of implemented transitions.
   materially slows work, or when changes in one responsibility repeatedly
   require disentangling unrelated setup. Add selectable suites only if focused
   runs are needed; folders alone do not provide isolation or coverage.
-- **Authoring agent:** consider a setting-author scope that can work with vault
-  Markdown and an author-facing behavior contract without implementation access.
-  Agent permissions and inherited context must be verified; this is not yet
-  configured.
 - **Deferred concepts:** source precedence and conflicting claims, mundane
-  definitions, rumors, illustrations, session persistence and a reusable
+  definitions, rumors, illustrations and a reusable
   runtime. Decide each from demonstrated product needs.
