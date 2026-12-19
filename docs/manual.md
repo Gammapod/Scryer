@@ -645,6 +645,27 @@ updates the active inquiry; a thrown lookup error does not.
 
 ## Offline development commands
 
+### Synthetic GPU inference
+
+The separate [GPU probe](../experiments/GpuSynthetic/README.md) runs one fixed
+synthetic question against an explicitly selected local Vulkan device and GGUF
+using a separately obtained llama.cpp binary. It verifies backend-reported full
+layer offload before displaying output, but cannot attest hardware execution or
+exclude CPU operations. It does not access the vault or change the interactive
+provider. See the README for setup, measurements and limits.
+The same experiment also offers a matched fixed-synthetic selection and synthesis
+comparison across explicit CPU and Vulkan modes; it is independent of the UI and
+does not use the actual provider adapter or prove model quality.
+The Qwen-specific variant uses fixed synthetic inputs and grammar-constrained
+JSON, with independent fixed-evidence synthesis; details and the CLI trailer
+handling are in the experiment README.
+The .NET end-to-end variant uses synthetic search hits and the actual
+`ScryLookup` selection, projection, parsing and entry checks with an isolated
+local CLI adapter. It does not use the interactive provider or SQLite. Its
+single-user-message prompt differs from hosted provider role separation.
+Its optional `--article` fixture exercises an open-ended fictional multi-paragraph
+summary; see the experiment README for the exact fixture and observed result.
+
 ### Synthetic mixed Markdown graph
 
 `python -B experiments/UnifiedMarkdown/experiment.py` and

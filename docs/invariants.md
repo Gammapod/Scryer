@@ -189,6 +189,61 @@ composing without latest anchor`.
 
 ## Inquiry workflow and evidence
 
+### GPU-SYNTHETIC — Isolated local inference probe
+`experiments/GpuSynthetic` submits one built-in synthetic prompt to an explicitly
+selected local Vulkan device and model, without reading the vault or changing the
+interactive provider. It withholds output unless backend logs report the selected
+device, a nonzero model buffer and full nonzero GPU layer offload. This is
+self-reported logging, not attestation or a guarantee that all operations are on
+GPU. The subprocess and model are trusted local inputs; output is untrusted.
+
+**Tests:** `test_accepts_full_offload`, `test_rejects_missing_wrong_or_partial_device`,
+and `test_fixture_is_fixed_synthetic` in `experiments/GpuSynthetic/test_probe.py`.
+These offline checks do not prove subprocess isolation, hardware activity or model
+quality; observed GPU runs and their limitations are in the experiment README.
+The separate matched comparison submits two fixed synthetic Scryer-style tasks,
+not actual provider requests, in fresh CPU and explicitly selected Vulkan
+processes. Synthesis does not depend on the selector output. CPU and GPU reports
+are withheld if their respective backend offload checks fail; these reports are
+not attestation. Its mechanical checks approximate, rather than invoke, the
+application's response validators.
+**Tests:** `test_cpu_rejects_missing_or_nonzero_offload`,
+`test_selection_schema_and_handle_validation`, and
+`test_synthesis_schema_and_evidence_validation` in
+`experiments/GpuSynthetic/test_compare.py`. They do not prove real process
+isolation, hardware activity or quality.
+The Qwen variant runs the same fixed tasks with per-stage JSON schemas and
+requests non-thinking mode. It removes only the exact completion CLI end marker
+before the experiment's approximate JSON checks; raw output remains in the
+results. Failed processes or unverified GPU offload withhold generated output.
+**Tests:** `test_explicit_device_and_stage`,
+`test_constrained_gpu_command_is_fixed_and_separate`,
+`test_only_exact_cli_trailer_removed`,
+`test_failed_or_unverified_device_withholds_output`, and
+`test_verified_device_validates_cli_payload` in
+`experiments/GpuSynthetic/test_qwen.py`. These mocked tests do not establish
+hardware execution, model behavior, grammar coverage or grounding.
+The separate .NET end-to-end experiment injects a fixed synthetic search and
+local CLI adapter into production `ScryLookup`; selection drives the evidence
+subsequently grouped for synthesis. The bridge withholds output on process
+failure or unverified backend GPU offload and attempts a 300-second process-tree
+timeout. It uses one user message for instructions and input, not a hosted
+provider's role separation. Backend stderr failure diagnostics can expose local
+paths or synthetic content. Timeout enforcement and live GPU execution are not
+established by offline tests.
+**Tests:** `E2E selected evidence provenance and grouped projection`,
+`E2E invalid selection stops synthesis`, `E2E invalid evidence IDs stop workflow`,
+`E2E complete source copy rejected`, `E2E empty selection stops synthesis`,
+`E2E backend failure stops subsequent stage`, `E2E backend GPU log verification
+rejects fallback`, `E2E completion trailer exact removal`, and `E2E failed
+process withholds output` in `experiments/GpuSynthetic/EndToEnd --self-test`.
+These scripted checks use actual workflow validation but do not establish model
+quality, subprocess timeout behavior or hardware activity.
+The optional article fixture uses two built-in synthetic multi-paragraph
+sections; selection still drives synthesis through the same production workflow.
+**Test:** `E2E article selection projects complete selected fixture only`.
+This scripted selection check does not establish retrieval or live summary quality.
+
 ### UNIFIED-SPIKE — Isolated mixed Markdown graph
 `experiments/UnifiedMarkdown` uses embedded synthetic strings only; it does not
 read a vault or change the application. Its provisional, deliberately narrow

@@ -12,9 +12,34 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `13da62e` — added a provider connection menu.
+**Latest commit:** `c3142c7` — added persistent provider options and streamed answers.
 
 ## Now
+
+**Isolated GPU inference:** A synthetic-only Vulkan llama.cpp probe reports full
+layer offload for the local LFM3 and MiniCPM5 files on GTX 1650; see
+[the experiment](../experiments/GpuSynthetic/README.md) for measurements and
+important quality and integrity limits. A fresh LLamaSharp CUDA 1.1.1 restore
+still fails on missing matching platform dependencies. This is not a .NET integration or a
+replacement interactive provider. Explore matching managed/native versions and
+repeat representative controlled comparisons before choosing product work.
+An eight-cell matched synthetic CPU/Vulkan selection and synthesis comparison
+produced no valid JSON at the fixed 256-token limit: both models emitted
+reasoning despite the off request. Investigate model-template reasoning control
+and structured-output options separately before drawing quality conclusions.
+A separate Qwen3.5-4B synthetic Vulkan probe with its non-thinking template and
+JSON grammar produced mechanically valid selection and fixed-evidence synthesis;
+the synthesis had a date-attachment ambiguity. This is not an end-to-end Scryer
+run, broad quality evidence or approval for provider integration.
+The subsequent synthetic end-to-end `ScryLookup` probe selected an irrelevant
+bridge hit and returned a mechanically accepted answer omitting the requested
+date while claiming sufficiency. The CLI system-prompt form crashed locally;
+the experiment combines instructions and data in one message instead. Investigate
+quality and local transport separately; neither is an interactive provider.
+An additional open-ended synthetic multi-paragraph article run selected the
+relevant article and produced an accepted short definition, but copied its
+first two sentences and omitted history and caveats. It is one observed
+response, not evidence of general summarization or live-vault quality.
 
 **Provider settings experiment:** Bare `connect` opens a one-action menu for
 offline/provider selection, model selection and confirmed credential
