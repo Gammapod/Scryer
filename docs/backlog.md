@@ -16,6 +16,12 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+**Workflow reference:** The implemented inquiry flow and stage/policy inventory
+are collected in [state-machine.md](state-machine.md), with potential variables
+identified as experiments rather than approved changes. The manual retains
+operational detail; review the boundaries and prospective experiments with the
+user before changing behavior.
+
 **Conversation projection checkpoint:** Scry synthesis, speculation and apocrypha
 now present retained exchanges as ordered provider messages with response-mode
 labels and command-turn grouping in one assistant message per completed command.

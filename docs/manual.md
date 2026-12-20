@@ -451,6 +451,10 @@ instructions, not by a model-enforced security boundary.
 
 ## Current scry workflow
 
+The [state-machine reference](state-machine.md) contains the workflow graph,
+stage contracts and transitions. This section retains operational details,
+context limits and provider behavior.
+
 The static startup greeting is sent as labeled interface context to the selector,
 scry synthesis and oracle, including automatic oracle. It is not source evidence
 or a recorded exchange; dynamic boot/provider status is not included. The offline
@@ -630,30 +634,6 @@ and creative fresh-search paths; these are not interactive commands.
 
 Inquiry and source text are untrusted, and prompts cannot guarantee model
 compliance. Live compatibility and quality remain unverified.
-
-```mermaid
-flowchart TD
-    READY[Ready] --> SEARCH[Search]
-    SEARCH --> ASSESS[Assess]
-    ASSESS -->|no candidates| EARLY[Run oracle without color]
-    ASSESS -->|candidates| SELECT[Select starting evidence]
-    SELECT -->|selected| COMPOSE[Synthesize]
-    SELECT -->|none selected| EARLY
-    SELECT -->|provider failure| READY
-    COMPOSE -->|response| VALIDATE[Validate]
-    COMPOSE -->|provider failure| READY
-    SEARCH -->|package or search failure| READY
-    VALIDATE -->|accepted| COLOR
-    VALIDATE -->|rejected| COLOR
-    COLOR -->|speculation check succeeds| SPECULATE[Run speculate]
-    COLOR -->|otherwise| APOCHECK[Apocrypha check]
-    SPECULATE --> APOCHECK
-    APOCHECK -->|eligible check succeeds| APOCRYPHA[Run apocrypha]
-    APOCHECK -->|otherwise| DONE[Done]
-    APOCRYPHA --> DONE
-    EARLY --> DONE
-    DONE --> READY
-```
 
 Selected sections and introductions are used without match-count-driven
 full-article substitution. They may include author-facing material; there is no
