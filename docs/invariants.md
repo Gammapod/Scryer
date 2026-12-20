@@ -544,6 +544,33 @@ access policy is implemented.
 
 ## Knowledge compilation and search
 
+### MERMAID-01 — Offline unified graph export
+`--export-mermaid <package>` reads the versioned unified graph;
+`--export-mermaid --vault <directory>` compiles the vault and uses its in-memory
+unified graph without creating an intermediate package. Both make no provider
+calls or package writes and emit one deterministic Mermaid flowchart on stdout.
+The vault form writes compilation warnings to stderr; compilation failure emits
+no graph and returns nonzero. It includes every
+stored node (including isolated nodes) and directed predicate-labeled edge;
+node identities are local generated identifiers and labels contain kind and
+authored ID. Untrusted label syntax is encoded and control/format characters are
+rendered visibly. Missing or incomplete extensions fail without legacy fallback
+or partial graph output. This is not a complete vault inventory: compilation can
+omit files and relationships. Time and provenance are not shown. IDs, record
+existence and relationships are disclosed; no access filter is applied.
+
+**Tests:** Run `dotnet run --project tests/MermaidExportChecks`: `MERMAID mixed
+directed edges and isolated node`, `MERMAID deterministic read-only export`,
+`MERMAID untrusted label cannot inject syntax or terminal controls`, `MERMAID
+usage errors have no graph output`, `MERMAID missing package fails closed`,
+`MERMAID incomplete extension fails closed`, and `MERMAID absent extension fails
+without legacy fallback`; `MERMAID CLI vault export matches package and sends
+warnings to stderr`; `MERMAID CLI vault export leaves no intermediate package or
+vault changes`; `MERMAID CLI vault failure has no graph or temporary package`;
+`MERMAID CLI compilation error has no graph or temporary package`; `MERMAID CLI
+package export remains available`; and `MERMAID CLI vault usage fails closed`.
+These are synthetic offline checks, not renderer or disclosure-safety guarantees.
+
 ### DISCOVERY-01 — Experimental article ranking weight
 For each matched article, SQLite search parses `discoverability` from retained
 Markdown frontmatter. Exact scalar digits 1–5 multiply the positive BM25 score by

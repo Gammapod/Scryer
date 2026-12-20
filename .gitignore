@@ -6,3 +6,4 @@ scryer-session.log
 scryer-local.ps1
 Contents/*/
 artifacts/
+*.mmd

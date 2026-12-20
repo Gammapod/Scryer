@@ -645,6 +645,39 @@ updates the active inquiry; a thrown lookup error does not.
 
 ## Offline development commands
 
+### Export the unified graph
+
+```powershell
+dotnet build src/Scryer
+dotnet run --no-build --project src/Scryer -- --export-mermaid scryer-vault.sqlite > graph.mmd
+dotnet run --no-build --project src/Scryer -- --export-mermaid --vault path/to/vault > graph.mmd
+```
+
+The first export reads an existing package; the second compiles the specified
+vault directly in memory without creating an intermediate SQLite package.
+Compilation warnings go to stderr and can contain paths and authored text;
+fatal compilation errors return a nonzero exit and no graph. Warnings do not
+necessarily stop compilation, so review them for omissions. Both forms are
+standalone, make no provider call and write one Mermaid `flowchart LR` to stdout.
+Nodes use authored IDs
+and a knowledge/record label; directed edges show predicates, including repeated
+edges and isolated nodes. Output order is deterministic for the stored graph.
+Unsafe label characters are encoded; control and formatting characters are
+shown as `U+` codes. Rendering depends on the Mermaid viewer, and large graphs
+may be difficult to render. Edge time, provenance and sources are not depicted.
+
+This is the complete **compiled unified graph**, not every vault file: compilation
+can exclude hidden, invalid, protected or ambiguous material and nodes without
+eligible authored identities. Review compilation warnings separately. Missing,
+incomplete or invalid unified graph extensions fail on stderr with a nonzero
+exit rather than falling back to the older knowledge-only graph. Export does not
+write to the package; choose a different output path when redirecting stdout.
+Build separately as shown so build messages do not enter the redirected graph;
+shell redirection can create or truncate the destination even if export fails.
+The graph exposes IDs, record existence, relationships and predicates, including
+unopened records; it is not an access-controlled or disclosure-filtered view.
+Review the output before sharing. It contains no article or record bodies.
+
 ### Synthetic mixed Markdown graph
 
 `python -B experiments/UnifiedMarkdown/experiment.py` and

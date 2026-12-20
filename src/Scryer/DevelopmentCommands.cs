@@ -9,6 +9,35 @@ public static class DevelopmentCommands
         if (args.Length == 0) return false;
         switch (args[0])
         {
+            case "--export-mermaid":
+                if (!(args.Length == 2 && args[1] != "--vault" && !string.IsNullOrWhiteSpace(args[1])) &&
+                    !(args.Length == 3 && args[1] == "--vault" && !string.IsNullOrWhiteSpace(args[2])))
+                {
+                    error.WriteLine("Usage: --export-mermaid <package-path> | --export-mermaid --vault <vault-directory>");
+                    exitCode = 1;
+                    return true;
+                }
+                try
+                {
+                    UnifiedGraph graph;
+                    if (args.Length == 3)
+                    {
+                        var compilation = VaultCompiler.Compile(args[2]);
+                        graph = compilation.UnifiedGraph
+                            ?? throw new ScryException("Compilation did not produce a unified graph.");
+                        foreach (var warning in compilation.Warnings) error.WriteLine($"WARNING: {warning}");
+                    }
+                    else
+                        graph = UnifiedGraphPackage.Load(args[1])
+                            ?? throw new ScryException("Unified graph is absent; rebuild the package before exporting.");
+                    var mermaid = MermaidGraphExport.Render(graph);
+                    output.Write(mermaid);
+                }
+                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                { error.WriteLine($"Could not export Mermaid graph: {e.Message}"); exitCode = 1; }
+                return true;
+
             case "--experiment-oracle-packet":
                 if (args.Length > 2 || (args.Length == 2 &&
                     args[1] is not ("session" or "fallback" or "empty" or "missing" or "ambiguous")))

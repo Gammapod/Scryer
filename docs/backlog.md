@@ -16,6 +16,14 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+**Unified graph Mermaid export experiment:** An offline `--export-mermaid`
+command now emits the stored mixed graph or compiles a vault directly in memory
+for export, without an intermediate package. Synthetic CLI checks cover warnings,
+failure and cleanup as well as direction, isolated nodes, escaping and missing
+extensions. Review usefulness,
+large-graph rendering and disclosure before treating the format as settled.
+It does not reconstruct material omitted during compilation or call providers.
+
 **Provider settings experiment:** Bare `connect` opens a one-action menu for
 offline/provider selection, model selection and confirmed credential
 removal. OpenRouter model choices are session-only and non-free names require
