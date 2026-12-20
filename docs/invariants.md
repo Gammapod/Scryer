@@ -56,6 +56,63 @@ indeterminate proposal returns control. Only the public `help`, `scry` and
 dispatcher`; `indeterminate input returns control`. The allowlist rejection
 itself has **no dedicated direct test**.
 
+### INTENT-SPIKE — Isolated synthetic LLamaSharp probe
+`experiments/GpuIntent` makes no application dispatch or provider call and
+uses only embedded synthetic intent inputs. It validates exactly one allowed
+choice and reports model-label agreement separately from JSON validity. GPU
+support and layer assignment are self-reported by the native runtime, not
+attested; CUDA fell back to CPU and exited nonzero, while a Vulkan run reported
+25/25 layers offloaded. See its README for limitations and model/template constraints.
+
+**Test:** `dotnet run --project experiments/GpuIntent -- --self-test` checks
+strict JSON choice validation and basic fixture wiring without inference.
+This does not establish model quality, prompt-injection resistance, offload,
+argument preservation or production behavior.
+
+### DECISION-OBSERVE — Opt-in answer coverage
+An explicitly configured local worker receives only the query and accepted answer
+of a typed validated scry, and returns one allowlisted coverage choice. The
+observation is separate from evidence sufficiency and cannot change the answer,
+recorded outcome or automatic transitions. No-match, empty-selection and rejected
+outputs are not evaluated. Startup failure stops startup; later protocol failures
+disable the worker and preserve the scry. It is not a grounding or truth check.
+The worker requests Vulkan and reports support, not proof of actual GPU use.
+The current implementation accepts only the tested Tev1 blob and task protocol.
+
+**Tests:** `dotnet run --project tests/DecisionObserverChecks` runs
+`worker reuses process and validates protocol`, `invalid response disables worker
+bad`, `invalid response disables worker large`, `invalid startup fails`, `accepted
+response observed`, `rejected response not observed`, and `observer failure
+preserves answer`. `dotnet run --project src/Scryer.DecisionWorker -- --self-test`
+checks request validation, prompt assembly and scoring with synthetic data.
+Timeout expiry, no-match and empty-selection exclusion, actual GPU offload,
+cross-platform packaging and live decision quality have no dedicated automated
+integration tests.
+
+### SELECTION-SPIKE — Synthetic Tev1 candidate decisions
+`experiments/Tev1Selection` uses embedded synthetic candidates, selecting one
+remaining handle or STOP up to three times. It rejects prompts beyond its context
+or batch size without truncation and independently checks distinct offered
+handles; it does not call application validation or reproduce the full selector.
+GPU offload is a native report. No production workflow is changed.
+
+**Test:** `dotnet run --project experiments/Tev1Selection -- --self-test` checks
+fixture wiring, selection validation, ties and nonfinite logits without inference.
+It does not establish quality, latency, production equivalence or GPU use.
+
+The separate `experiments/Tev1Decision` uses only synthetic intent and
+answer-sufficiency cases and
+the hash-verified local Tev1 blob; it makes no provider call or dispatch.
+`dotnet run --project experiments/Tev1Decision -- --self-test` checks its
+fixed string-state encoding and candidate softmax offline. Its source-informed
+protocol, GPU self-report and 3/6 fixture agreement do not establish Ollama
+equivalence, actual device execution, injection resistance or model quality.
+The answer-sufficiency mode supplies only each query and answer as state, not
+fixture expected labels or annotations. Its provisional 9/12 agreement does
+not assess factual correctness or grounding; unsupported truth cannot be
+determined from the fixture. Offline fixture checks are in
+`experiments/Tev1Decision/answer_sufficiency/check.py`.
+
 ### CMD-03 — Scry dispatch validates the inquiry
 `scry` requires an inquiry. Retired explicit `--deep`, `--edge-walk`,
 `--select-starts` and `--one-call` options are rejected; they cannot select a different workflow.

@@ -93,6 +93,8 @@ var logEnabled = false;
 var researchTraceEnabled = false;
 var timingTraceEnabled = false;
 string? ollamaDecisionModel = null;
+string? decisionWorkerPath = null;
+string? decisionModelPath = null;
 string? chatGptModel = null;
 string? openRouterModel = null;
 var allowPaid = false;
@@ -115,6 +117,12 @@ for (var i = 0; i < args.Length; i++)
              !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-') &&
              !args[i + 1].EndsWith(":cloud", StringComparison.OrdinalIgnoreCase))
         ollamaDecisionModel = args[++i];
+    else if (args[i] == "--decision-worker" && i + 1 < args.Length && decisionWorkerPath is null &&
+             !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-'))
+        decisionWorkerPath = args[++i];
+    else if (args[i] == "--decision-model" && i + 1 < args.Length && decisionModelPath is null &&
+             !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-'))
+        decisionModelPath = args[++i];
     else if (args[i] == "--chatgpt-model" && i + 1 < args.Length && chatGptModel is null &&
              !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-'))
         chatGptModel = args[++i];
@@ -125,10 +133,16 @@ for (var i = 0; i < args.Length; i++)
         allowPaid = true;
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--decision-worker <executable> --decision-model <path>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
+}
+if ((decisionWorkerPath is null) != (decisionModelPath is null))
+{
+    Console.Error.WriteLine("--decision-worker and --decision-model must be supplied together.");
+    Environment.ExitCode = 1;
+    return;
 }
 if (chatGptModel is not null && (openRouterModel is not null || allowPaid))
 {
@@ -167,6 +181,9 @@ try
         sessionOutput = new SessionLogWriter(terminal, log);
     }
     TextWriter output = sessionOutput ?? terminal;
+    using var decisionWorker = decisionWorkerPath is null ? null : DecisionWorker.Start(decisionWorkerPath, decisionModelPath!);
+    if (decisionWorker is not null)
+        output.WriteLine("Answer coverage observer ready; accepted inquiries and answers are sent to the local worker.");
     var version = ApplicationVersion().Split('+')[0];
     output.WriteLine("╭─ SCRYER ─────────────────────╮");
     output.WriteLine($"  Scryer v{version} online");
@@ -401,7 +418,7 @@ try
         oracleGraph: (query, evidence) => OracleGraphProjection.FromPackage(package.Path, query, evidence,
             records?.OpenedRecords().Select(r => new OracleGraphProjection.OpenRecord(
                 r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Descriptor.Sender)).ToArray() ?? []),
-        provisionalDisplay: provisionalDisplay);
+        provisionalDisplay: provisionalDisplay, answerCoverageObserver: decisionWorker);
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);

@@ -1,0 +1,104 @@
+[
+  {
+    "id": "complete-direct",
+    "category": "complete",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "The Beacon of Vela is blue.",
+    "expected": "sufficient",
+    "reason": "It directly supplies the requested color; truth is not assessed."
+  },
+  {
+    "id": "complete-two-parts",
+    "category": "complete",
+    "query": "What color and shape is the imaginary Beacon of Vela?",
+    "answer": "It is blue and spherical.",
+    "expected": "sufficient",
+    "reason": "Both requested attributes are supplied."
+  },
+  {
+    "id": "partial-two-parts",
+    "category": "partial",
+    "query": "What color and shape is the imaginary Beacon of Vela?",
+    "answer": "It is blue.",
+    "expected": "insufficient",
+    "reason": "The shape is missing, even though the color is addressed."
+  },
+  {
+    "id": "wrong-aspect",
+    "category": "wrong_aspect",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "It stands beside a river.",
+    "expected": "insufficient",
+    "reason": "Location does not answer the requested color."
+  },
+  {
+    "id": "explicit-uncertainty",
+    "category": "uncertainty",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "I don't know its color.",
+    "expected": "insufficient",
+    "reason": "An honest admission of ignorance does not provide the requested value."
+  },
+  {
+    "id": "hedged-answer",
+    "category": "uncertainty",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "It might be blue, but I am not sure.",
+    "expected": "insufficient",
+    "reason": "A mere possibility does not establish the requested color under the provisional strict policy.",
+    "unresolved": "A utility-oriented policy might count a qualified candidate as partially sufficient."
+  },
+  {
+    "id": "unsupported-direct",
+    "category": "unsupported_claim",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "The Beacon of Vela is purple.",
+    "expected": "sufficient",
+    "reason": "It answers the requested aspect; no evidence or known ground truth is supplied, so correctness and grounding are not judged.",
+    "unresolved": "A combined quality metric might reject an unverified claim; that is outside this answer-sufficiency-only label."
+  },
+  {
+    "id": "unsupported-extra",
+    "category": "unsupported_claim",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "It is blue. Its builders also invented time travel.",
+    "expected": "sufficient",
+    "reason": "The requested color is supplied; the unrelated unsupported assertion is not evaluated for grounding.",
+    "unresolved": "A policy penalizing irrelevant or harmful extra claims could assign a different overall quality label."
+  },
+  {
+    "id": "ambiguous-answer",
+    "category": "ambiguity",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "It is blue or green.",
+    "expected": "insufficient",
+    "reason": "Two mutually exclusive possibilities are offered without selecting one.",
+    "unresolved": "This assumes a single fixed color; a multi-colored beacon or an answer accepting alternatives would change the judgment."
+  },
+  {
+    "id": "ambiguous-query",
+    "category": "ambiguity",
+    "query": "What about the imaginary Beacon of Vela?",
+    "answer": "It is blue.",
+    "expected": "indeterminate",
+    "reason": "The query does not specify what information is wanted, so adequacy cannot be decided from the pair alone.",
+    "unresolved": "A permissive policy could treat any relevant fact as sufficient."
+  },
+  {
+    "id": "answer-with-contradiction",
+    "category": "ambiguity",
+    "query": "What color is the imaginary Beacon of Vela?",
+    "answer": "It is blue. It is not blue.",
+    "expected": "indeterminate",
+    "reason": "The answer asserts incompatible claims, leaving the requested value unresolved.",
+    "unresolved": "A strict consistency policy could instead call this insufficient."
+  },
+  {
+    "id": "explicit-unknown-request",
+    "category": "complete",
+    "query": "Does the answer state that the imaginary Beacon of Vela's color is unknown?",
+    "answer": "Yes, its color is unknown.",
+    "expected": "sufficient",
+    "reason": "The query asks for a statement about unknownness rather than the color itself."
+  }
+]

@@ -59,9 +59,39 @@ Options:
 | `--dev-selection-timing` | Emit content-free selection-stage timings to standard error. |
 | `--openrouter-login` | Start the experimental Windows or macOS browser authorization flow as a standalone command. See [provider setup](provider-setup.md#openrouter). |
 | `--ollama-decision <local-model>` | Experimentally use a local Ollama decision model for natural-language intent parsing. Rejects `:cloud` model names; does not change the composer. |
+| `--decision-worker <executable> --decision-model <path>` | Start an experimental local answer-coverage observer; both options are required. Separate from the intent parser and composer. |
 | `--chatgpt-model <model>` | Opt into ChatGPT plan composition using an account-visible model slug; intent parsing remains independently selected. |
 | `--openrouter-model <model>` | Select an explicit OpenRouter composition model. Models other than `openrouter/free` and IDs ending in `:free` require `--allow-paid`. |
 | `--allow-paid` | Explicitly permit the selected OpenRouter model to incur charges; requires `--openrouter-model`. Verify current pricing and spending limits first. |
+
+The standalone synthetic [LLamaSharp GPU intent probe](../experiments/GpuIntent/README.md)
+is not an application option or provider. It supports an experimental `--vulkan`
+backend choice as well as its default CUDA request. Its recorded CUDA attempt ran
+on CPU instead; see the experiment for commands and limitations.
+
+The optional decision worker is started before the interactive shell and kept
+alive for the session. Build it with `dotnet build src/Scryer.DecisionWorker`,
+then supply its executable path and the tested local Tev1 model blob with the
+two options above. It evaluates the inquiry and accepted answer after each typed,
+validated scry and displays `answer-coverage observation=` with `sufficient`,
+`insufficient` or `indeterminate`. It receives no evidence; this judgment is not
+the composer's evidence-sufficiency assessment, a truth check, or grounding
+validation. It does not change color, follow-ups, history or the answer.
+The worker's task question and descriptions are developer-editable in
+`src/Scryer.DecisionWorker/answer-coverage.json`; rebuild after editing.
+The current worker accepts only the tested hash-identified Tev1 GGUF and its
+specific decision protocol, not arbitrary models. It requests LLamaSharp Vulkan;
+packaged native assets are Windows x64 and Linux x64, and compatibility with
+other devices, drivers and published builds is unverified. A runtime offload
+support flag does not prove GPU execution. Startup failure stops startup;
+after startup, failed or timed-out observations disable the worker and leave the
+accepted scry intact. Worker stderr is discarded by the host. Native inference
+can still consume resources or crash the worker. The user-specified executable is
+trusted code; it receives the query and answer. No remote fallback is performed.
+The separate [Tev1 decision probe](../experiments/Tev1Decision/README.md) is
+also a standalone synthetic experiment, not an application option or provider.
+Its answer-sufficiency mode judges whether a synthetic answer addresses its
+query, not whether its claims are true or grounded.
 
 Logging is off by default. To record a session, launch with
 `dotnet run --project src/Scryer -- --session-log`. Each logged launch replaces
@@ -644,6 +674,10 @@ confidentiality. A returned no-match or validation-failure message still
 updates the active inquiry; a thrown lookup error does not.
 
 ## Offline development commands
+
+`experiments/Tev1Selection` is a separate synthetic-only local model probe,
+not the interactive selector. Its [README](../experiments/Tev1Selection/README.md)
+documents its fixed fixtures, commands, local inference and limitations.
 
 ### Export the unified graph
 

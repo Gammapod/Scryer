@@ -51,7 +51,8 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
     ScourStore.RecordSession? records = null,
     Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null,
-    ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null)
+    ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null,
+    IAnswerCoverageObserver? answerCoverageObserver = null)
 {
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
@@ -421,6 +422,20 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     output.WriteLine();
                 }
                 else output.WriteLine();
+                if (typedOutcome && accepted && !noMatch && !emptySelection && answerCoverageObserver is not null)
+                {
+                    try
+                    {
+                        var observation = answerCoverageObserver.Observe(argument, result);
+                        if (observation is not ("sufficient" or "insufficient" or "indeterminate"))
+                            throw new InvalidOperationException();
+                        output.WriteLine($"  · answer-coverage observation={observation}");
+                    }
+                    catch (Exception)
+                    {
+                        output.WriteLine("  · answer-coverage observation failed.");
+                    }
+                }
                 if (noMatch || emptySelection)
                 {
                     color.AutomaticOracleInvoked();

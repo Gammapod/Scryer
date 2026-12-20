@@ -16,6 +16,44 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+**Synthetic local selection probe:** `experiments/Tev1Selection` tests
+repeated Tev1 candidate-or-STOP decisions on small synthetic offers. One local
+Vulkan run matched four of five nonempty, non-overflow cases on each of two
+passes, missing one item in a three-selection case. An oversized prompt was
+rejected; the setup used a 2,048-token context and 512-token batch. This is not
+the production selector projection or a provider speed comparison. Review
+realistic synthetic offers, token budgets, batch processing, independent
+expected sets, position bias and paired timings before considering integration.
+
+**Local decision observation:** The first opt-in application integration starts a
+separate Tev1 Vulkan worker and observes answer coverage after accepted typed
+scrys without changing evidence sufficiency or follow-up transitions. Its task
+wording is developer-editable; the adapter only supports the tested hash-identified
+model, not arbitrary decision models. A synthetic direct-worker run succeeded on
+the local machine; protocol and shell behavior have offline checks. Evaluate actual
+workflow usefulness separately with consent. Verify Windows/Linux x64 published
+artifacts, device/driver behavior, CPU fallback detection, timeout and startup
+recovery before making portability claims. Decide a model adapter and configuration
+approach when another decision model is identified.
+
+**LLamaSharp GPU intent probe:** An isolated synthetic intent experiment restores
+matching 1.1.2 packages but initially fell back to CPU when CUDA dependencies
+were missing. With existing Ollama CUDA libraries on a diagnostic process PATH,
+the backend reported GTX 1650 offload, then crashed before inference with
+unsupported PTX on driver 560.94. A compatible driver or backend and deliberate
+runtime dependency packaging need investigation. The LLamaSharp Vulkan backend
+completed synthetic inference with 25/25 layers reported offloaded, but the
+tested model chose `error` on all six inputs. GPU offload is self-reported and
+useful intent accuracy is not established. See `experiments/GpuIntent/README.md`.
+The separate [Tev1 decision probe](../experiments/Tev1Decision/README.md)
+uses the existing Ollama GGUF and source-informed letter-logit scoring; Vulkan
+reported 26/26 layers, and 3/6 provisional labels matched. Ollama equivalence,
+actual offload and safe routing remain unproven.
+Its separate 12-case synthetic answer-sufficiency run matched 9 provisional
+labels, missing both indeterminate cases and accepting one partial answer.
+This is not comparable to intent accuracy and does not assess factual truth or
+grounding; review policy and broader cases before drawing conclusions.
+
 **Unified graph Mermaid export experiment:** An offline `--export-mermaid`
 command now emits the stored mixed graph or compiles a vault directly in memory
 for export, without an intermediate package. Synthetic CLI checks cover warnings,
@@ -351,6 +389,11 @@ states are not a claim of implemented transitions.
   Initial user testing found `tev1:0.8b` fast and reasonably competent; evaluate
   routing accuracy, ambiguity, argument preservation and cold/warm latency on
   labeled inputs before considering a default change.
+  The isolated [LLamaSharp intent probe](../experiments/GpuIntent/README.md)
+  restored matching 1.1.2 CUDA packages, but CUDA loading failed locally and
+  the runtime reported CPU-only execution. Six synthetic outputs were valid
+  but only two matched provisional labels; no GPU performance or routing
+  quality conclusion follows. Investigate CUDA dependencies separately.
 - Use the evidence boundary to improve task-specific context assembly and
   evaluate grounding and narrow scope without exposing retrieval internals.
   Design internal evidence references and eligibility policies when those

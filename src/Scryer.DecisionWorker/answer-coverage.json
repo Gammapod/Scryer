@@ -1,0 +1,8 @@
+{
+  "question": "Does the answer sufficiently address the query? Judge only whether the requested information is supplied, not its truth or grounding. A mere possibility or multiple unchosen alternatives is insufficient; a vague query or contradictory answer is indeterminate.",
+  "options": [
+    { "key": "sufficient", "description": "The answer supplies all information requested by the query, including when the query asks whether something is unknown." },
+    { "key": "insufficient", "description": "The answer misses requested information, addresses the wrong aspect, admits ignorance, or offers only an unconfirmed possibility or unchosen alternatives." },
+    { "key": "indeterminate", "description": "Adequacy cannot be decided because the query is vague or the answer contradicts itself." }
+  ]
+}
