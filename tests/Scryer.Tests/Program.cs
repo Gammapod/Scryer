@@ -10,6 +10,73 @@ void Check(bool condition, string name)
     Console.WriteLine($"PASS: {name}");
 }
 
+using (var conversationRed = System.Text.Json.JsonDocument.Parse(ChatGptCompositionRequest.Create(
+    "model", "instructions", "current", [], [new SessionExchange("scry", "prior", "answer")])))
+    Check(conversationRed.RootElement.GetProperty("input").GetArrayLength() == 3,
+        "CONVERSATION creative request separates ordered exchanges from current task");
+var conversationHistory = new[] {
+    new SessionExchange("scry", "prior", "answer"),
+    new SessionExchange("speculate", "prior", "UNIQUE_HYPOTHESIS_MARKER") { StartsTurn = false },
+    new SessionExchange("apocrypha", "prior", "PRIOR_ANECDOTE") { StartsTurn = false },
+    new SessionExchange("oracle", "other", "UNIQUE_DIRECTION_MARKER"),
+    new SessionExchange("scry", "current", "CURRENT_PART") { CurrentTurn = true },
+    new SessionExchange("speculate", "current", "CURRENT_SPECULATION") { StartsTurn = false, CurrentTurn = true }
+};
+var conversationRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"entry\":\"new answer\",\"evidence_ids\":[],\"sufficient_evidence\":true}"}}]}""" };
+var conversationChatHandler = new ChatGptHandler { Entry = """{"entry":"new answer","evidence_ids":[],"sufficient_evidence":true}""" };
+var conversationRouter = new OpenRouterComposer("key", new HttpClient(conversationRouterHandler));
+var conversationChat = new ChatGptComposer("token", "model", new HttpClient(conversationChatHandler));
+bool CheckConversation(string body, bool chat)
+{
+    using var json = System.Text.Json.JsonDocument.Parse(body);
+    var messages = json.RootElement.GetProperty(chat ? "input" : "messages");
+    var offset = chat ? 0 : 1;
+    var roles = messages.EnumerateArray().Skip(offset).Select(m => m.GetProperty("role").GetString()).ToArray();
+    var content = messages.EnumerateArray().Skip(offset).Select(m => m.GetProperty("content").GetString()!).ToArray();
+    return roles.SequenceEqual(["user", "assistant", "user", "assistant", "user"]) &&
+        content[1].Contains("scry") && content[1].Contains("speculate") && content[1].Contains("apocrypha") && content[3].Contains("oracle") &&
+        content[4].Contains("current") && content[4].Contains("response_so_far") &&
+        content[4].Contains("CURRENT_PART") && content[4].Contains("CURRENT_SPECULATION") &&
+        body.Contains("not source evidence");
+}
+using (var questionless = System.Text.Json.JsonDocument.Parse(ChatGptCompositionRequest.Create(
+    "model", "instructions", "reused", [],
+    [new SessionExchange("scry", "reused", "first"), new SessionExchange("speculate", "reused", "later")])))
+{
+    var turns = questionless.RootElement.GetProperty("input");
+    Check(turns.GetArrayLength() == 5 && turns[2].GetProperty("role").GetString() == "user" &&
+        turns[2].GetProperty("content").GetString()!.Contains("recorded_effective_inquiry") &&
+        !turns[2].GetProperty("content").GetString()!.Contains("raw_command"),
+        "CONVERSATION explicit questionless command is a distinct effective inquiry turn");
+}
+conversationRouter.ComposeScry("current", [], conversationHistory);
+conversationChat.ComposeScry("current", [], conversationHistory);
+Check(CheckConversation(conversationRouterHandler.Body, false) && CheckConversation(conversationChatHandler.Body, true),
+    "CONVERSATION factual providers preserve ordered modes and automatic grouping");
+conversationRouterHandler.Response = """{"choices":[{"message":{"content":"{\"entry\":\"new answer\",\"evidence_ids\":[]}"}}]}""";
+conversationChatHandler.Entry = """{"entry":"new answer","evidence_ids":[]}""";
+foreach (var mode in new[] { "speculate", "apocrypha" })
+{
+    if (mode == "speculate") { conversationRouter.Speculate("current", conversationHistory, []); conversationChat.Speculate("current", conversationHistory, []); }
+    else { conversationRouter.Apocrypha("current", conversationHistory, []); conversationChat.Apocrypha("current", conversationHistory, []); }
+    Check(CheckConversation(conversationRouterHandler.Body, false) && CheckConversation(conversationChatHandler.Body, true),
+        $"CONVERSATION {mode} providers preserve ordered modes and automatic grouping");
+}
+using (var conversationOracleRequest = System.Text.Json.JsonDocument.Parse(ChatGptCompositionRequest.Create(
+    "model", "oracle", "current", [], conversationHistory, includeGreeting: true)))
+{
+    var conversationOracleMessages = conversationOracleRequest.RootElement.GetProperty("input");
+    Check(conversationOracleMessages.GetArrayLength() == 1 &&
+        !conversationOracleMessages[0].GetProperty("content").GetString()!.Contains("UNIQUE_HYPOTHESIS_MARKER"),
+        "CONVERSATION oracle request excludes supplied history");
+}
+var conversationOraclePacket = OfflineOraclePacket.FromGraph("current", [], [], []);
+conversationRouter.Oracle(conversationOraclePacket);
+conversationChat.Oracle(conversationOraclePacket);
+Check(!conversationRouterHandler.Body.Contains("UNIQUE_HYPOTHESIS_MARKER") && !conversationChatHandler.Body.Contains("UNIQUE_HYPOTHESIS_MARKER") &&
+    !conversationRouterHandler.Body.Contains("UNIQUE_DIRECTION_MARKER") && !conversationChatHandler.Body.Contains("UNIQUE_DIRECTION_MARKER"),
+    "CONVERSATION oracle providers do not reuse previous conversation");
+
 var classificationRoot = Path.Combine(Path.GetTempPath(), "scry-classification-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(classificationRoot);
 var classificationPackage = classificationRoot + ".sqlite";
@@ -379,16 +446,33 @@ var typedRouter = new OpenRouterComposer("key", new HttpClient(typedRouterHandle
 var typedChat = new ChatGptComposer("token", "model", new HttpClient(typedChatHandler));
 foreach (var typedComposer in new IEntryComposer[] { typedRouter, typedChat })
     new ScryLookup(typedSearch, new SelectedComposer { Current = typedComposer }).LookupOutcome("question", new ScryOptions(OneCall: true), typedHistory, [], _ => { });
+bool ConversationalPayload(string body, bool chat)
+{
+    using var json = System.Text.Json.JsonDocument.Parse(body);
+    var messages = json.RootElement.GetProperty(chat ? "input" : "messages");
+    var offset = chat ? 0 : 1;
+    return messages.GetArrayLength() == offset + 3 &&
+        messages[offset].GetProperty("role").GetString() == "user" &&
+        messages[offset].GetProperty("content").GetString()!.Contains("earlier") &&
+        messages[offset + 1].GetProperty("role").GetString() == "assistant" &&
+        messages[offset + 1].GetProperty("content").GetString()!.Contains("scry") &&
+        messages[offset + 1].GetProperty("content").GetString()!.Contains("earlier response") &&
+        messages[offset + 2].GetProperty("role").GetString() == "user" &&
+        messages[offset + 2].GetProperty("content").GetString()!.Contains("knowledge_evidence") &&
+        !messages[offset + 2].GetProperty("content").GetString()!.Contains("\"history\"");
+}
+Check(ConversationalPayload(typedRouterHandler.Body, false) && ConversationalPayload(typedChatHandler.Body, true),
+    "CONVERSATION both factual providers send ordered history separately from current evidence");
 bool TypedPayload(string body, bool chat)
 {
     using var outer = System.Text.Json.JsonDocument.Parse(body);
-    var input = chat ? outer.RootElement.GetProperty("input")[0].GetProperty("content").GetString() :
-        outer.RootElement.GetProperty("messages")[1].GetProperty("content").GetString();
+    var messages = outer.RootElement.GetProperty(chat ? "input" : "messages");
+    var input = messages[messages.GetArrayLength() - 1].GetProperty("content").GetString();
     using var json = System.Text.Json.JsonDocument.Parse(input!);
     var root = json.RootElement;
     return root.GetProperty("record_evidence")[0].GetProperty("id").GetInt32() == 1 &&
         root.GetProperty("knowledge_evidence")[0].GetProperty("id").GetInt32() == 2 &&
-        root.GetProperty("history")[0].GetProperty("Response").GetString() == "earlier response" &&
+        body.Contains("earlier response") &&
         !input!.Contains("private/") && !input.Contains("secret-handle") && body.Contains("mistaken");
 }
 Check(TypedPayload(typedRouterHandler.Body, false) && TypedPayload(typedChatHandler.Body, true),
@@ -417,8 +501,8 @@ foreach (var isChat in new[] { false, true })
     string Input(string body)
     {
         using var envelope = System.Text.Json.JsonDocument.Parse(body);
-        return (isChat ? envelope.RootElement.GetProperty("input")[0].GetProperty("content") :
-            envelope.RootElement.GetProperty("messages")[1].GetProperty("content")).GetString()!;
+        var messages = envelope.RootElement.GetProperty(isChat ? "input" : "messages");
+        return messages[messages.GetArrayLength() - 1].GetProperty("content").GetString()!;
     }
     var selectorInput = Input(typedHandler.Bodies[0]);
     var synthesisInput = Input(typedHandler.Bodies[1]);
@@ -2409,8 +2493,9 @@ try
     syntheticShell.Execute("scry anchorzircon");
     syntheticShell.Execute("apocrypha a story");
     using var requestEnvelope = System.Text.Json.JsonDocument.Parse(syntheticHandler.Body);
+    var apocryphaMessages = requestEnvelope.RootElement.GetProperty("messages");
     using var requestInput = System.Text.Json.JsonDocument.Parse(
-        requestEnvelope.RootElement.GetProperty("messages")[1].GetProperty("content").GetString()!);
+        apocryphaMessages[apocryphaMessages.GetArrayLength() - 1].GetProperty("content").GetString()!);
     var sentEvidence = requestInput.RootElement.GetProperty("evidence").EnumerateArray().ToArray();
     var sentTexts = sentEvidence.Select(e => e.GetProperty("text").GetString()!).ToArray();
     Check(syntheticCorpus.Relationships!.Count == 21 && syntheticSearch.GetEdges("priorquartz.md").Count == 17 &&
@@ -2596,15 +2681,15 @@ foreach (var mode in new[] { "edge-walk", "speculate", "apocrypha" })
     var root = assembled.RootElement;
     var instructions = provider == "OpenRouter" ? root.GetProperty("messages")[0].GetProperty("content").GetString()! :
         root.GetProperty("instructions").GetString()!;
-    var input = provider == "OpenRouter" ? root.GetProperty("messages")[1].GetProperty("content").GetString()! :
-        root.GetProperty("input")[0].GetProperty("content").GetString()!;
+    var taskMessages = root.GetProperty(provider == "OpenRouter" ? "messages" : "input");
+    var input = taskMessages[taskMessages.GetArrayLength() - 1].GetProperty("content").GetString()!;
     var task = mode == "edge-walk" ? "scry-edge-walk.md" : $"{mode}.md";
     var schema = provider == "OpenRouter" ? root.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema") :
         root.GetProperty("text").GetProperty("format").GetProperty("schema");
     Check(instructions.StartsWith(PromptFiles.Read("contract.md")) &&
         instructions.Contains(PromptFiles.Read(task)) &&
-        (mode != "apocrypha" || instructions == string.Join("\n\n",
-            PromptFiles.Read("contract.md"), PromptFiles.Read("entry-output.md"), PromptFiles.Read("apocrypha.md"))) &&
+        (mode != "apocrypha" || instructions.StartsWith(string.Join("\n\n",
+            PromptFiles.Read("contract.md"), PromptFiles.Read("entry-output.md"), PromptFiles.Read("apocrypha.md")))) &&
         instructions.Contains(PromptFiles.Read(mode == "edge-walk" ? "scry-factual.md" : "entry-output.md")) &&
         (mode == "edge-walk" ? !instructions.Contains(PromptFiles.Read("entry-output.md")) :
             instructions.Contains(PromptFiles.Read("entry-output.md"))) &&
@@ -3288,7 +3373,7 @@ using (var gptRequest = System.Text.Json.JsonDocument.Parse(ChatGptCompositionRe
         root.GetProperty("store").ValueKind == System.Text.Json.JsonValueKind.False &&
         root.GetProperty("stream").ValueKind == System.Text.Json.JsonValueKind.True &&
         !root.TryGetProperty("max_output_tokens", out _) &&
-        root.GetProperty("instructions").GetString() == "test instructions" &&
+        root.GetProperty("instructions").GetString()!.StartsWith("test instructions") &&
         root.GetProperty("text").GetProperty("format").GetProperty("type").GetString() == "json_schema" &&
         payload.Contains("Where?") && payload.Contains("Title") && payload.Contains("Text"),
         "GPT-04 request uses preview fields and projected evidence");

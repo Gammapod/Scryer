@@ -13,15 +13,17 @@ public static class ChatGptCompositionRequest
         var projected = evidence.Select((item, index) =>
             new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text });
         var input = JsonSerializer.Serialize(separateEvidence
-            ? (object)new { inquiry, history, start_label = startLabel, knowledge_evidence = SingleScryProtocol.Group(evidence, false, false), record_evidence = SingleScryProtocol.Group(evidence, true, false) }
+            ? (object)new { inquiry, start_label = startLabel, knowledge_evidence = SingleScryProtocol.Group(evidence, false, false), record_evidence = SingleScryProtocol.Group(evidence, true, false) }
             : includeGreeting
-            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history, start_label = startLabel, evidence = projected }
-            : new { inquiry, history, start_label = startLabel, evidence = projected });
+            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history = Array.Empty<SessionExchange>(), start_label = startLabel, evidence = projected }
+            : new { inquiry, start_label = startLabel, evidence = projected });
         return JsonSerializer.Serialize(new
         {
             model,
-            instructions,
-            input = new[] { new { role = "user", content = input } },
+            instructions = includeGreeting ? instructions : instructions + CompositionConversation.Boundary,
+            input = includeGreeting
+                ? new object[] { new { role = "user", content = input } }
+                : CompositionConversation.Messages(history ?? [], input),
             store = false,
             stream = true,
             text = new

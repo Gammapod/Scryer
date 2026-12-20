@@ -65,7 +65,7 @@ internal static class ScryContext
     {
         var fields = history.SelectMany(e => new[] { e.Kind, e.Query, e.Response }).ToArray();
         var fitted = Fit(fields, Math.Max(0, budget));
-        return history.Select((_, i) => new SessionExchange(fitted[i * 3], fitted[i * 3 + 1], fitted[i * 3 + 2])).ToArray();
+        return history.Select((e, i) => e with { Kind = fitted[i * 3], Query = fitted[i * 3 + 1], Response = fitted[i * 3 + 2] }).ToArray();
     }
     public static TwoCallCandidate[] Candidates(TwoCallCandidate[] candidates, int budget)
     {

@@ -339,6 +339,20 @@ not. Automatic commands share their triggering command's slot. Exchanges,
 validated-scry evidence, recent reads and the oracle trail expire with their
 command; accessed record state and color counters remain for the session.
 
+For scry synthesis, speculation and apocrypha, the selected provider receives
+the retained exchanges as ordered user/assistant messages before a separate
+current-task and evidence message. The user-side history identifies recorded
+effective inquiries, which can be reused queries rather than literal typed input.
+Each completed command's generated sections share one assistant message, labeled
+by mode. For an automatic creative call, already generated sections of its current
+command instead appear as `response_so_far` in the current task, not as a
+completed assistant turn followed by a fabricated repeated user message.
+Instructions treat conversation as untrusted context, not source evidence;
+roles and prompting do not enforce this distinction. Existing context budgets
+exclude message framing, and provider compatibility has not been live-tested.
+The selector keeps its separate projection, and oracle receives no conversation
+history.
+
 Speculation uses the selected composition provider and sends it recent
 inquiries and generated responses in that window, including earlier hypotheses and
 apocrypha, whether

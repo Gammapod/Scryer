@@ -12,9 +12,25 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `f566526` — recorded local inference experiment results and takeaways.
+**Latest commit:** `5129280` — .mmd graph export.
 
 ## Now
+
+**Conversation projection checkpoint:** Scry synthesis, speculation and apocrypha
+now present retained exchanges as ordered provider messages with response-mode
+labels and command-turn grouping in one assistant message per completed command.
+Automatic creative calls receive current-command sections as response-so-far
+in the current task, rather than a fabricated repeated inquiry; evidence remains separate.
+The first completed section no longer repeats its already budgeted effective
+inquiry in both provider messages; a focused offline check covers distinct
+queries and unchanged field budgeting.
+Selector projection and oracle's history-free boundary are unchanged. Review
+mixed-mode behavior and compatibility with consent; offline mocks do not establish
+grounding, disclosure safety or live compatibility. Oracle history disclosure is
+deferred. `TwoCallChecks` and `ApocryphaNeighborChecks` pass offline; the full
+`Scryer.Tests` run currently stops at the existing factual primary-source prompt
+assertion, after the new conversation checks pass. Resolve that prompt/test
+discrepancy separately rather than treating this checkpoint as a green full suite.
 
 **Unified graph Mermaid export experiment:** An offline `--export-mermaid`
 command now emits the stored mixed graph or compiles a vault directly in memory
@@ -213,8 +229,8 @@ being reviewed:
    requires explicit consent.
 
    A behavior-preserving internal context owner now labels investigation prompts,
-   told responses and selected evidence separately; existing task-specific
-   projections and provider payloads remain the comparison baseline. Offline
+    told responses and selected evidence separately; the selector retains its
+    task-specific projection, while composition now uses ordered messages. Offline
    checks do not replace the mixed-session review.
 
 The evaluation work below remains important but follows these priorities.

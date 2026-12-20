@@ -417,6 +417,41 @@ The latter characterizes selector serialization; CMD-04, APO-01, SW-03 and FLAT-
 the existing mixed-session, provenance, budget and provider-boundary checks.
 These checks do not establish semantic grounding.
 
+### CONVERSATION-01 — Composition conversation is not evidence
+Scry synthesis, speculation and apocrypha send the retained exchanges as ordered
+user/assistant messages to both providers, followed by a separate current-task
+message containing evidence. User messages identify recorded effective inquiries,
+which need not be literal typed text; assistant messages label response mode.
+Multiple exchanges in a completed command turn are sections in one assistant
+message, not invented repeated user messages. For an automatic creative call,
+earlier sections of the current command appear in the current task as
+`response_so_far`, not as a completed assistant turn. Changed effective inquiries remain labeled
+on the relevant section. Existing window, field budgets, evidence
+selection and selector projection are unchanged. Instructions explicitly mark
+history as untrusted, not evidence. Oracle receives no conversation history.
+The first section reuses the preceding user message's effective inquiry instead
+of serializing that budgeted field twice; later sections and current
+`response_so_far` retain their own inquiry fields.
+Message roles and instructions do not guarantee model compliance or provider
+compatibility; serialized framing is outside existing character budgets.
+
+**Tests:** `CONVERSATION creative request separates ordered exchanges from current
+task`; `CONVERSATION factual providers preserve ordered modes and automatic
+grouping`; `CONVERSATION speculate providers preserve ordered modes and automatic
+grouping`; `CONVERSATION apocrypha providers preserve ordered modes and automatic
+grouping`; `CONVERSATION oracle request excludes supplied history`;
+`CONVERSATION oracle providers do not reuse previous conversation` in
+`Scryer.Tests`; `CONVERSATION explicit questionless command is a distinct effective inquiry turn`;
+`CONVERSATION automatic sections belong to current response`;
+`CONVERSATION automatic request sends current sections without fabricated turn`;
+`CONVERSATION completed command has one assistant with three sections`; and
+`CONVERSATION query projection does not duplicate budgeted first inquiry`;
+`CONVERSATION turn provenance survives budgeting and stays outside
+selector serialization` in `TwoCallChecks`. Mocked requests are not live provider
+or grounding tests. The current full `Scryer.Tests` run stops at the pre-existing
+`RECORD-SEARCH factual instructions distinguish fallible primary sources` failure;
+the new checks above run before that failure.
+
 ### SW-02 — Search-entry failure returns before the workflow
 A search adapter's entry-validation failure prevents search and composition.
 Vault metadata warnings do not currently block package creation.

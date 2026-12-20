@@ -2,6 +2,65 @@ using Scryer;
 using System.Text.Json;
 using ScourStore;
 
+{
+    var original = new[] {
+        new SessionExchange("scry", "FIRST_UNIQUE_QUERY", "answer"),
+        new SessionExchange("speculate", "SECOND_UNIQUE_QUERY", "hypothesis") { StartsTurn = false },
+        new SessionExchange("apocrypha", "CURRENT_UNIQUE_QUERY", "current") { CurrentTurn = true }
+    };
+    var budget = original.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length);
+    var fitted = ScryContext.History(original, budget);
+    using var request = JsonDocument.Parse(ChatGptCompositionRequest.Create("mock", "instructions", "task", [], fitted));
+    var input = request.RootElement.GetProperty("input");
+    using var user = JsonDocument.Parse(input[0].GetProperty("content").GetString()!);
+    using var assistant = JsonDocument.Parse(input[1].GetProperty("content").GetString()!);
+    using var current = JsonDocument.Parse(input[2].GetProperty("content").GetString()!);
+    var sections = assistant.RootElement.GetProperty("sections");
+    Check(fitted.SequenceEqual(original) &&
+        user.RootElement.GetProperty("recorded_effective_inquiry").GetString() == "FIRST_UNIQUE_QUERY" &&
+        !sections[0].TryGetProperty("effective_inquiry", out _) &&
+        sections[1].GetProperty("effective_inquiry").GetString() == "SECOND_UNIQUE_QUERY" &&
+        current.RootElement.GetProperty("response_so_far")[0].GetProperty("effective_inquiry").GetString() == "CURRENT_UNIQUE_QUERY" &&
+        !assistant.RootElement.ToString().Contains("FIRST_UNIQUE_QUERY"),
+        "CONVERSATION query projection does not duplicate budgeted first inquiry");
+}
+
+var conversationTurns = new SessionContext();
+conversationTurns.BeginTurn();
+conversationTurns.RecordExchange("scry", "first", "answer");
+conversationTurns.RecordExchange("speculate", "first", "automatic");
+Check(conversationTurns.RecentExchanges().All(e => e.CurrentTurn),
+    "CONVERSATION automatic sections belong to current response");
+using (var automatic = JsonDocument.Parse(ChatGptCompositionRequest.Create(
+    "mock", "instructions", "first", [], conversationTurns.RecentExchanges())))
+{
+    var input = automatic.RootElement.GetProperty("input");
+    using var task = JsonDocument.Parse(input[0].GetProperty("content").GetString()!);
+    Check(input.GetArrayLength() == 1 &&
+        task.RootElement.GetProperty("response_so_far").EnumerateArray()
+            .Select(e => e.GetProperty("response_mode").GetString()).SequenceEqual(["scry", "speculate"]),
+        "CONVERSATION automatic request sends current sections without fabricated turn");
+}
+conversationTurns.RecordExchange("apocrypha", "first", "automatic anecdote");
+conversationTurns.BeginTurn();
+conversationTurns.RecordExchange("apocrypha", "second", "anecdote");
+var conversationFitted = ScryContext.History(conversationTurns.RecentExchanges(), 60000);
+using (var completed = JsonDocument.Parse(ChatGptCompositionRequest.Create(
+    "mock", "instructions", "second", [], conversationFitted)))
+{
+    var input = completed.RootElement.GetProperty("input");
+    using var assistant = JsonDocument.Parse(input[1].GetProperty("content").GetString()!);
+    Check(input.GetArrayLength() == 3 && input[1].GetProperty("role").GetString() == "assistant" &&
+        assistant.RootElement.GetProperty("sections").EnumerateArray()
+            .Select(e => e.GetProperty("response_mode").GetString()).SequenceEqual(["scry", "speculate", "apocrypha"]),
+        "CONVERSATION completed command has one assistant with three sections");
+}
+Check(conversationFitted.Select(e => e.StartsTurn).SequenceEqual([true, false, false, true]) &&
+    conversationFitted.Select(e => e.CurrentTurn).SequenceEqual([false, false, false, true]) &&
+    !JsonSerializer.Serialize(conversationFitted).Contains("StartsTurn") &&
+    !JsonSerializer.Serialize(conversationFitted).Contains("CurrentTurn"),
+    "CONVERSATION turn provenance survives budgeting and stays outside selector serialization");
+
 var readViews = new SessionContext();
 readViews.BeginTurn();
 readViews.RecordRead(RecordKnowledgeSearch.Evidence(new("fixture", "note", "memo", "body")));
@@ -164,7 +223,7 @@ for (var i = 0; i < exchanges.Length; i++)
     sessionContext.RecordExchange(exchanges[i].Kind, exchanges[i].Query, exchanges[i].Response);
     if (i < batches.Length) sessionContext.RecordEvidence(batches[i]);
 }
-var expectedExchanges = exchanges.TakeLast(10).ToArray();
+var expectedExchanges = exchanges.TakeLast(10).Select((e, i) => e with { CurrentTurn = i == 9 }).ToArray();
 var expectedBatches = batches.Skip(1).ToArray();
 Check(sessionContext.InvestigationPrompts.SequenceEqual(expectedExchanges.Select(e => (e.Kind, e.Query))) &&
     sessionContext.ToldResponses.SequenceEqual(expectedExchanges.Select(e => e.Response)) &&

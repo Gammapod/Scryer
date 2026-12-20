@@ -149,7 +149,7 @@ public sealed class ScryLookup : IAssessedLookup, ILocalEvidenceLookup, IScryOut
             if (length > 0 && char.IsHighSurrogate(value[length - 1]) && char.IsLowSurrogate(value[length])) length--;
             return value[..length] + marker;
         }
-        var recent = ScryContext.History(history.Select(e => new SessionExchange(Limit(e.Kind, 32), Limit(e.Query, 2000), Limit(e.Response, 3000))).ToArray(),
+        var recent = ScryContext.History(history.Select(e => e with { Kind = Limit(e.Kind, 32), Query = Limit(e.Query, 2000), Response = Limit(e.Response, 3000) }).ToArray(),
             Math.Min(60000, EdgeWalk.MaxContext - inquiry.Length));
         var historyTruncated = !history.SequenceEqual(recent);
         var budget = EdgeWalk.MaxContext - inquiry.Length - recent.Sum(e => e.Kind.Length + e.Query.Length + e.Response.Length);
@@ -385,10 +385,10 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         if (string.IsNullOrWhiteSpace(ApiKey)) throw new ScryException("Connect OpenRouter to enable scry composition.");
         try
         {
-            var input = JsonSerializer.Serialize(new { inquiry, interface_context = InterfaceContext.GreetingContext, history, knowledge_evidence = SingleScryProtocol.Group(evidence, false), record_evidence = SingleScryProtocol.Group(evidence, true) });
+            var input = JsonSerializer.Serialize(new { inquiry, interface_context = InterfaceContext.GreetingContext, knowledge_evidence = SingleScryProtocol.Group(evidence, false), record_evidence = SingleScryProtocol.Group(evidence, true) });
             var body = new { model, provider = model == "openrouter/free"
                     ? (object)new { require_parameters = true } : new { require_parameters = true, allow_fallbacks = false },
-                messages = new[] { new { role = "system", content = SingleScryProtocol.Instructions(evidence) }, new { role = "user", content = input } },
+                messages = CompositionConversation.Messages(history, input, SingleScryProtocol.Instructions(evidence)),
                 response_format = new { type = "json_schema", json_schema = new { name = "single_scry", strict = true, schema = SingleScryProtocol.Schema } },
                 max_tokens = 3072 };
             using var message = new HttpRequestMessage(HttpMethod.Post, "https://openrouter.ai/api/v1/chat/completions");
@@ -525,21 +525,19 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         // grounding or prompt-injection guarantee.
         var projected = evidence.Select((item, index) => new { id = index + 1, title = item.Title, heading = item.Heading, text = item.Text });
         var input = JsonSerializer.Serialize(task == "speculate"
-            ? (object)new { inquiry, history, start_label = startLabel, knowledge_evidence = SingleScryProtocol.Group(evidence, false, false), record_evidence = SingleScryProtocol.Group(evidence, true, false) }
+            ? (object)new { inquiry, start_label = startLabel, knowledge_evidence = SingleScryProtocol.Group(evidence, false, false), record_evidence = SingleScryProtocol.Group(evidence, true, false) }
             : task == "oracle"
-            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history, start_label = startLabel, evidence = projected }
-            : new { inquiry, history, start_label = startLabel, evidence = projected });
+            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history = Array.Empty<SessionExchange>(), start_label = startLabel, evidence = projected }
+            : new { inquiry, start_label = startLabel, evidence = projected });
         var body = new
         {
             model,
             provider = model == "openrouter/free"
                 ? (object)new { require_parameters = true }
                 : new { require_parameters = true, allow_fallbacks = false },
-            messages = new object[]
-            {
-                new { role = "system", content = instructions },
-                new { role = "user", content = input }
-            },
+            messages = task == "oracle"
+                ? new object[] { new { role = "system", content = instructions }, new { role = "user", content = input } }
+                : CompositionConversation.Messages(history, input, instructions),
             response_format = new
             {
                 type = "json_schema",

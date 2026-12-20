@@ -36,11 +36,12 @@ internal sealed class SessionContext
         .Select(item => item.Evidence with { IsPrimaryRecord = item.IsPrimaryRecord }).ToArray();
     public bool HasExchanges => Exchanges.Any();
     public string LatestQuery => Exchanges.Last().Query;
-    public SessionExchange[] RecentExchanges() => Exchanges.ToArray();
+    public SessionExchange[] RecentExchanges() => turns.SelectMany(t =>
+        t.Exchanges.Select(e => e with { CurrentTurn = ReferenceEquals(t, Current) })).ToArray();
     public CompositionEvidence[] PastEvidence() =>
         SelectedEvidence.SelectMany(items => items).Select(item => item.Evidence).ToArray();
     public void RecordExchange(string kind, string query, string response) =>
-        Current.Exchanges.Add(new(kind, query, response));
+        Current.Exchanges.Add(new SessionExchange(kind, query, response) { StartsTurn = Current.Exchanges.Count == 0 });
     public void RecordEvidence(IReadOnlyList<LocalEvidence> selected) => Current.Evidence.Add(selected);
     public void RecordRead(LocalEvidence item) => Current.Reads.Add(item);
 

@@ -1,6 +1,13 @@
 namespace Scryer;
 
-public sealed record SessionExchange(string Kind, string Query, string Response);
+public sealed record SessionExchange(string Kind, string Query, string Response)
+{
+    // Local provenance only: multiple exchanges can belong to one player command.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool StartsTurn { get; init; } = true;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CurrentTurn { get; init; }
+}
 
 public interface IOracleComposer
 {
