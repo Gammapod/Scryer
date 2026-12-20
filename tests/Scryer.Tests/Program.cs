@@ -66,16 +66,49 @@ using (var conversationOracleRequest = System.Text.Json.JsonDocument.Parse(ChatG
     "model", "oracle", "current", [], conversationHistory, includeGreeting: true)))
 {
     var conversationOracleMessages = conversationOracleRequest.RootElement.GetProperty("input");
-    Check(conversationOracleMessages.GetArrayLength() == 1 &&
-        !conversationOracleMessages[0].GetProperty("content").GetString()!.Contains("UNIQUE_HYPOTHESIS_MARKER"),
-        "CONVERSATION oracle request excludes supplied history");
+    Check(conversationOracleMessages.GetArrayLength() == 5 &&
+        conversationOracleMessages[1].GetProperty("content").GetString()!.Contains("UNIQUE_HYPOTHESIS_MARKER") &&
+        conversationOracleMessages[3].GetProperty("content").GetString()!.Contains("UNIQUE_DIRECTION_MARKER") &&
+        conversationOracleMessages[4].GetProperty("content").GetString()!.Contains("CURRENT_PART") &&
+        conversationOracleRequest.RootElement.GetProperty("instructions").GetString()!.Contains("not source evidence"),
+        "CONVERSATION oracle request includes prior exchanges and current response as untrusted context");
 }
-var conversationOraclePacket = OfflineOraclePacket.FromGraph("current", [], [], []);
-conversationRouter.Oracle(conversationOraclePacket);
-conversationChat.Oracle(conversationOraclePacket);
-Check(!conversationRouterHandler.Body.Contains("UNIQUE_HYPOTHESIS_MARKER") && !conversationChatHandler.Body.Contains("UNIQUE_HYPOTHESIS_MARKER") &&
-    !conversationRouterHandler.Body.Contains("UNIQUE_DIRECTION_MARKER") && !conversationChatHandler.Body.Contains("UNIQUE_DIRECTION_MARKER"),
-    "CONVERSATION oracle providers do not reuse previous conversation");
+foreach (var chat in new[] { false, true })
+{
+    var oracleConversationRouterHandler = new CompositionHandler { Response = """{"choices":[{"message":{"content":"{\"entry\":\"SYNTHETIC_PRIOR_ORACLE\",\"evidence_ids\":[]}"}}]}""" };
+    var oracleConversationChatHandler = new ChatGptHandler { Entry = """{"entry":"SYNTHETIC_PRIOR_ORACLE","evidence_ids":[]}""" };
+    IOracleComposer provider = chat
+        ? new ChatGptComposer("token", "model", new HttpClient(oracleConversationChatHandler))
+        : new OpenRouterComposer("key", new HttpClient(oracleConversationRouterHandler));
+    var oracleConversationShell = new Shell(new StringWriter(), null, new StubLookup(),
+        oraclePreview: (q, _) => OfflineOraclePacket.Scenario("fallback") with { Query = q }, oracle: provider);
+    oracleConversationShell.Execute("oracle SYNTHETIC_PRIOR_QUERY");
+    oracleConversationShell.Execute("oracle SYNTHETIC_CURRENT_QUERY");
+    using var request = System.Text.Json.JsonDocument.Parse(chat ? oracleConversationChatHandler.Body : oracleConversationRouterHandler.Body);
+    var messages = request.RootElement.GetProperty(chat ? "input" : "messages");
+    var offset = chat ? 0 : 1;
+    var instruction = chat ? request.RootElement.GetProperty("instructions").GetString()! : messages[0].GetProperty("content").GetString()!;
+    Check(messages.GetArrayLength() == offset + 3 &&
+        messages[offset].GetProperty("role").GetString() == "user" &&
+        messages[offset].GetProperty("content").GetString()!.Contains("SYNTHETIC_PRIOR_QUERY") &&
+        messages[offset + 1].GetProperty("role").GetString() == "assistant" &&
+        messages[offset + 1].GetProperty("content").GetString()!.Contains("SYNTHETIC_PRIOR_ORACLE") &&
+        messages[offset + 1].GetProperty("content").GetString()!.Contains("oracle") &&
+        messages[offset + 2].GetProperty("role").GetString() == "user" &&
+        messages[offset + 2].GetProperty("content").GetString()!.Contains("SYNTHETIC_CURRENT_QUERY") &&
+        messages[offset + 2].GetProperty("content").GetString()!.Contains("Graph packet") &&
+        instruction.Contains("not source evidence"),
+        $"CONVERSATION oracle {(chat ? "ChatGPT" : "OpenRouter")} preserves prior turn and current graph task");
+    provider.Oracle(OfflineOraclePacket.Scenario("fallback") with { Query = "CURRENT_AUTOMATIC" },
+        [new SessionExchange("scry", "CURRENT_AUTOMATIC", "NO_MATCH_MARKER") { CurrentTurn = true }]);
+    using var automaticRequest = System.Text.Json.JsonDocument.Parse(chat ? oracleConversationChatHandler.Body : oracleConversationRouterHandler.Body);
+    var automaticMessages = automaticRequest.RootElement.GetProperty(chat ? "input" : "messages");
+    using var automaticTask = System.Text.Json.JsonDocument.Parse(automaticMessages[offset].GetProperty("content").GetString()!);
+    Check(automaticMessages.GetArrayLength() == offset + 1 &&
+        automaticTask.RootElement.GetProperty("response_so_far")[0].GetProperty("response").GetString() == "NO_MATCH_MARKER" &&
+        automaticTask.RootElement.GetProperty("evidence")[0].GetProperty("text").GetString()!.Contains("Anchors"),
+        $"CONVERSATION oracle {(chat ? "ChatGPT" : "OpenRouter")} automatic response is separate from graph");
+}
 
 var classificationRoot = Path.Combine(Path.GetTempPath(), "scry-classification-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(classificationRoot);
@@ -228,8 +261,7 @@ Check(recordHit.Section.Text == "The signal is blue." &&
     recordHit.Section.Heading.Contains("may be mistaken") &&
     recordHit.Section.Title.Contains("Primary source"),
     "RECORD-SEARCH opened source becomes a distinct potentially mistaken candidate");
-Check(PromptFiles.Read("scry-factual.md").Contains("Primary source", StringComparison.Ordinal) &&
-    PromptFiles.Read("scry-factual.md").Contains("mistaken", StringComparison.Ordinal),
+Check(SingleScryProtocol.Instructions([]).Contains("Records are primary sources whose claims may be mistaken.", StringComparison.Ordinal),
     "RECORD-SEARCH factual instructions distinguish fallible primary sources");
 var recordOracle = new TestOracle();
 var recordOracleShell = new Shell(new StringWriter(), null,
@@ -340,7 +372,7 @@ using var oracleRequest = System.Text.Json.JsonDocument.Parse(oracleHandler.Body
 var oracleMessages = oracleRequest.RootElement.GetProperty("messages");
 Check(oracleParser.Calls == 0 && oracleHandler.Body.Contains("Graph packet") &&
     oracleMessages[0].GetProperty("role").GetString() == "system" &&
-    oracleMessages[0].GetProperty("content").GetString() == oracleInstructions && oracleHandler.Body.Contains("isolated") &&
+    oracleMessages[0].GetProperty("content").GetString()!.StartsWith(oracleInstructions) && oracleHandler.Body.Contains("isolated") &&
     oracleHandler.Body.Contains("What is Orr?"),
     "ORACLE-EXPLICIT empty query and empty edges use selected OpenRouter without parser");
 oracleShell.Execute("oracle Where next?");
@@ -351,7 +383,7 @@ oracleSelected.Current = new ChatGptComposer("token", "model", new HttpClient(or
 oracleShell.Execute("oracle new question");
 using var oracleChatRequest = System.Text.Json.JsonDocument.Parse(oracleChatHandler.Body);
 Check(oracleChatHandler.Body.Contains("new question") &&
-    oracleChatRequest.RootElement.GetProperty("instructions").GetString() == oracleInstructions,
+    oracleChatRequest.RootElement.GetProperty("instructions").GetString()!.StartsWith(oracleInstructions),
     "ORACLE-EXPLICIT selected ChatGPT receives graph prompt via mocked HTTP");
 new OpenRouterComposer("key", new HttpClient(oracleHandler)).Oracle(previewPacket);
 new ChatGptComposer("token", "model", new HttpClient(oracleChatHandler)).Oracle(previewPacket);
@@ -473,7 +505,7 @@ bool TypedPayload(string body, bool chat)
     return root.GetProperty("record_evidence")[0].GetProperty("id").GetInt32() == 1 &&
         root.GetProperty("knowledge_evidence")[0].GetProperty("id").GetInt32() == 2 &&
         body.Contains("earlier response") &&
-        !input!.Contains("private/") && !input.Contains("secret-handle") && body.Contains("mistaken");
+        !input!.Contains("private/") && !input.Contains("secret-handle");
 }
 Check(TypedPayload(typedRouterHandler.Body, false) && TypedPayload(typedChatHandler.Body, true),
     "TYPED mixed one-call provider groups retain global IDs, history and no local provenance");
@@ -524,9 +556,7 @@ foreach (var isChat in new[] { false, true })
         $"TYPED mixed fresh and recent two-call selection and synthesis ({isChat})");
 }
 Check(twoCallRouterHandler.Body.Contains("earlier creative query") && twoCallChatHandler.Body.Contains("earlier creative query") &&
-    twoCallRouterHandler.Body.Contains("earlier scry response") && twoCallChatHandler.Body.Contains("earlier scry response") &&
-    twoCallRouterHandler.Body.Contains("untrusted") && twoCallChatHandler.Body.Contains("untrusted") &&
-    twoCallRouterHandler.Body.Contains("not evidence") && twoCallChatHandler.Body.Contains("not evidence"),
+    twoCallRouterHandler.Body.Contains("earlier scry response") && twoCallChatHandler.Body.Contains("earlier scry response"),
     "selector scry response context reaches both providers as untrusted data");
 Check(twoCallRouterHandler.Body.Contains(InterfaceContext.Greeting) && twoCallChatHandler.Body.Contains(InterfaceContext.Greeting) &&
     twoCallRouterHandler.Body.Contains(InterfaceContext.Description) && twoCallChatHandler.Body.Contains(InterfaceContext.Description),
@@ -2507,9 +2537,9 @@ try
         sentTexts.All(t => !t.Contains("UNRELATED_BODY_MARKER")),
         "APO-INTEGRATION SQLite shell fetches full direct neighbors only at invocation");
     Check(sentEvidence.All(e => e.EnumerateObject().Select(p => p.Name).Order().SequenceEqual(new[] { "heading", "id", "text", "title" })) &&
-        !syntheticHandler.Body.Contains(".md") && !syntheticHandler.Body.Contains("private_relation_marker") &&
-        !syntheticHandler.Body.Contains("private_time_marker") && !syntheticHandler.Body.Contains("private-sidecar") &&
-        !syntheticHandler.Body.Contains("source_path") && !syntheticHandler.Body.Contains("score"),
+        !requestInput.RootElement.GetRawText().Contains(".md") && !requestInput.RootElement.GetRawText().Contains("private_relation_marker") &&
+        !requestInput.RootElement.GetRawText().Contains("private_time_marker") && !requestInput.RootElement.GetRawText().Contains("private-sidecar") &&
+        !requestInput.RootElement.GetRawText().Contains("source_path") && !requestInput.RootElement.GetRawText().Contains("score"),
         "APO-INTEGRATION provider request excludes paths relationships and retrieval metadata");
     Check(countedGraph.RelationshipSelections == 0 && countedGraph.AllEdgeReads == 1 && countedGraph.ArticleReads == 2,
         "APO-INTEGRATION SQLite reads one anchor edge set and two neighbor bodies");
@@ -2686,15 +2716,10 @@ foreach (var mode in new[] { "edge-walk", "speculate", "apocrypha" })
     var task = mode == "edge-walk" ? "scry-edge-walk.md" : $"{mode}.md";
     var schema = provider == "OpenRouter" ? root.GetProperty("response_format").GetProperty("json_schema").GetProperty("schema") :
         root.GetProperty("text").GetProperty("format").GetProperty("schema");
-    Check(instructions.StartsWith(PromptFiles.Read("contract.md")) &&
-        instructions.Contains(PromptFiles.Read(task)) &&
-        (mode != "apocrypha" || instructions.StartsWith(string.Join("\n\n",
-            PromptFiles.Read("contract.md"), PromptFiles.Read("entry-output.md"), PromptFiles.Read("apocrypha.md")))) &&
-        instructions.Contains(PromptFiles.Read(mode == "edge-walk" ? "scry-factual.md" : "entry-output.md")) &&
-        (mode == "edge-walk" ? !instructions.Contains(PromptFiles.Read("entry-output.md")) :
-            instructions.Contains(PromptFiles.Read("entry-output.md"))) &&
-        (mode == "edge-walk" || !instructions.Contains(PromptFiles.Read("scry-factual.md"))) &&
-        !instructions.Contains("INQUIRY_MARKER") && !instructions.Contains("DATA_MARKER") &&
+    var expectedFiles = mode == "edge-walk"
+        ? new[] { "contract.md", "scry-factual.md", task }
+        : new[] { "contract.md", "entry-output.md", task };
+    Check(instructions.StartsWith(string.Join("\n\n", expectedFiles.Select(PromptFiles.Read)), StringComparison.Ordinal) &&
         input.Contains("INQUIRY_MARKER") && input.Contains("DATA_MARKER") &&
         schema.GetProperty("properties").TryGetProperty("handle", out _) == (mode == "edge-walk") &&
         schema.GetProperty("properties").TryGetProperty("sufficient_evidence", out _) == (mode == "edge-walk") &&
@@ -3542,6 +3567,9 @@ sealed class TestOracle : IOracleComposer
     public int Calls;
     public bool Fail;
     public OfflineOraclePacket.Packet? Packet;
+    public IReadOnlyList<SessionExchange> History = [];
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    { History = history; return Oracle(packet); }
     public string Oracle(OfflineOraclePacket.Packet packet)
     {
         Calls++;

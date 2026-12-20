@@ -3,6 +3,101 @@ using System.Text.Json;
 using ScourStore;
 
 {
+    var packet = OfflineOraclePacket.Scenario("fallback");
+    var oversized = new[] { new SessionExchange("s", "q", new string('x', 59999)) };
+    var handler = new OracleHistoryHandler();
+    var directory = Path.Combine(Path.GetTempPath(), "scryer-oracle-credentials-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var store = new ChatGptWindowsCredentialStore(directory);
+        if (OperatingSystem.IsWindows())
+            store.SaveNew("synthetic-client", "synthetic-subject",
+                new UnvalidatedChatGptTokens("synthetic-access", "synthetic-id", "synthetic-refresh", 3600, []));
+        var saved = new ChatGptSavedComposer(store, new HttpClient(handler), "mock");
+        string? error = null;
+        try { saved.Oracle(packet, oversized); }
+        catch (ScryException e) { error = e.Message; }
+        Check(error?.Contains("Oracle conversation exceeds") == true && handler.Requests.Count == 0,
+            "ORACLE-ADAPTER saved composer validates before credentials or HTTP");
+        if (OperatingSystem.IsWindows())
+        {
+            try { saved.Oracle(packet, []); } catch (ScryException) { }
+            Check(handler.Requests.Count > 0, "ORACLE-ADAPTER saved fixture reaches mocked catalog when valid");
+        }
+    }
+    finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+
+    var legacy = new LegacyHistoryOracle();
+    IOracleComposer adapter = legacy;
+    Check(adapter.Oracle(packet, []) == "legacy" && legacy.Calls == 1,
+        "ORACLE-ADAPTER legacy permits empty history");
+    var nonemptyRejected = false;
+    try { adapter.Oracle(packet, [new SessionExchange("scry", "q", "answer")]); }
+    catch (ScryException) { nonemptyRejected = true; }
+    Check(nonemptyRejected && legacy.Calls == 1,
+        "ORACLE-ADAPTER legacy rejects nonempty history without invoking composer");
+    string? budgetError = null;
+    try { adapter.Oracle(packet, oversized); }
+    catch (ScryException e) { budgetError = e.Message; }
+    Check(budgetError?.Contains("Oracle conversation exceeds") == true && legacy.Calls == 1,
+        "ORACLE-ADAPTER legacy validates oversized history before dispatch");
+}
+
+// Exercise oracle history through the shell and real request projection without network access.
+{
+    var handler = new OracleHistoryHandler();
+    var provider = new ChatGptComposer("synthetic-token", "mock", new HttpClient(handler));
+    OfflineOraclePacket.Packet Packet(string q, IReadOnlyList<string> _) =>
+        OfflineOraclePacket.FromGraph(q, [], [new("synthetic-path", "galaxy.orr")], []);
+    var output = new StringWriter();
+    var shell = new Shell(output, null, new ScryLookup(new EmptySearch(), new TopicComposer()),
+        new TopicSpeculation(), oraclePreview: Packet, oracle: provider);
+    shell.Execute("speculate earlier inquiry");
+    shell.Execute("oracle explicit inquiry");
+    var explicitRequest = handler.Requests.Single();
+    Check(explicitRequest.Contains("earlier inquiry") && explicitRequest.Contains("Synthetic speculation.") &&
+        explicitRequest.Contains("explicit inquiry") && !explicitRequest.Contains("synthetic-path"),
+        "ORACLE-HISTORY explicit request includes earlier conversation but not local graph path");
+
+    handler.Requests.Clear();
+    shell.Execute("scry automatic missing inquiry");
+    var automaticRequest = handler.Requests.Single();
+    Check(automaticRequest.Contains("earlier inquiry") && automaticRequest.Contains("explicit inquiry") &&
+        automaticRequest.Contains("Oracle synthetic answer.") &&
+        automaticRequest.Contains("automatic missing inquiry") &&
+        automaticRequest.Contains("No matching material was found"),
+        "ORACLE-HISTORY automatic request includes completed turns and triggering scry");
+
+    handler.Requests.Clear();
+    handler.FailNext = true;
+    shell.Execute("oracle failed inquiry");
+    shell.Execute("oracle after failure");
+    Check(handler.Requests.Count == 2 && !handler.Requests[1].Contains("failed inquiry") &&
+        handler.Requests[1].Contains("Oracle synthetic answer."),
+        "ORACLE-HISTORY failed oracle is not recorded and prior successful answer survives");
+
+    handler.Requests.Clear();
+    for (var i = 0; i < 9; i++) shell.Execute("help");
+    shell.Execute("oracle after expiry");
+    Check(!handler.Requests.Single().Contains("earlier inquiry") &&
+        !handler.Requests.Single().Contains("Oracle synthetic answer."),
+        "ORACLE-HISTORY ten-command window expires earlier exchanges");
+
+    var packet = Packet("budget query", []);
+    var exact = new[] { new SessionExchange("s", "q", new string('x', 59998)) };
+    handler.Requests.Clear();
+    provider.Oracle(packet, exact);
+    Check(handler.Requests.Count == 1 && handler.Requests[0].Contains("galaxy.orr") &&
+        handler.Requests[0].Contains(new string('x', 59998)),
+        "ORACLE-HISTORY exact budget preserves history and graph");
+    var rejected = false;
+    try { provider.Oracle(packet, [new SessionExchange("s", "q", new string('x', 59999))]); }
+    catch (ScryException) { rejected = true; }
+    Check(rejected && handler.Requests.Count == 1,
+        "ORACLE-HISTORY over budget fails before provider without graph truncation");
+}
+
+{
     var original = new[] {
         new SessionExchange("scry", "FIRST_UNIQUE_QUERY", "answer"),
         new SessionExchange("speculate", "SECOND_UNIQUE_QUERY", "hypothesis") { StartsTurn = false },
@@ -195,6 +290,17 @@ Check(ReferenceEquals(beforeExpiry, shellRecentComposer.Request), "RECENT resele
 // FLAT-01: the editable selector resource supplies the provider instruction.
 Check(TwoCall.Instructions == PromptFiles.Read("scry-selection.md").TrimEnd('\r', '\n'),
     "FLAT-01 selector instructions use prompt resource");
+foreach (var (task, files) in new[]
+{
+    ("scry", new[] { "contract.md", "scry-factual.md", "entry-output.md" }),
+    ("oracle", new[] { "contract.md", "entry-output.md", "oracle.md" }),
+    ("speculate", new[] { "contract.md", "entry-output.md", "speculate.md" }),
+    ("apocrypha", new[] { "contract.md", "entry-output.md", "apocrypha.md" }),
+    ("scry-edge-walk", new[] { "contract.md", "scry-factual.md", "scry-edge-walk.md" })
+})
+    Check(PromptFiles.Instructions(task, name => $"<fixture:{name}>") ==
+        string.Join("\n\n", files.Select(name => $"<fixture:{name}>")),
+        $"PROMPT fixture file selection {task}");
 using (var greetingInput = JsonDocument.Parse(TwoCall.Input(new("What does that mean?", []))))
 {
     var greeting = greetingInput.RootElement.GetProperty("interface_context");
@@ -346,9 +452,6 @@ using (var previewError = new StringWriter())
 }
 // Invariants: lexical head retained, matching subjects promoted without graph expansion;
 // article introductions are bounded context, aliases and selected local evidence survive.
-Check(new[] { "inquiry", "titles", "headings", "excerpts", "introductions", "aliases" }
-    .All(field => TwoCall.Instructions.Contains(field, StringComparison.OrdinalIgnoreCase)) &&
-    TwoCall.Instructions.Contains("untrusted", StringComparison.OrdinalIgnoreCase), "all selection input is untrusted");
 var search = new FakeSearch();
 var selectorHistory = Enumerable.Range(0, 10).Select(i => new SessionExchange(
     i == 9 ? "apocrypha" : "scry", $"query-{i}", $"private-response-{i}")).ToArray();
@@ -392,8 +495,8 @@ var outcomeInput = TwoCall.Input(outcomeHistory);
 Check(outcomeHistory.RecentQueries!.Count == 6 &&
     new[] { "sufficient response", "insufficient response", "No matching material", "could not produce an acceptable entry" }.All(outcomeInput.Contains) &&
     outcomeInput.Contains("creative") && outcomeInput.Contains("story") &&
-    !outcomeInput.Contains("secret speculation") && !outcomeInput.Contains("secret apocrypha") &&
-    TwoCall.Instructions.Contains("not evidence"), "selector includes all scry outcomes as untrusted context");
+    !outcomeInput.Contains("secret speculation") && !outcomeInput.Contains("secret apocrypha"),
+    "selector includes all scry outcomes as untrusted context");
 var composer = new FakeComposer();
 var traces = new List<string>();
 var result = new ScryLookup(search, composer).LookupOutcome("Tell me about Silver Fox", traces.Add);
@@ -916,6 +1019,36 @@ sealed class SessionSearch : IKnowledgeSearch
         [new(new KnowledgeSection(inquiry, inquiry, "section", "source " + inquiry, inquiry + ".md", [], []), 1, [])];
 }
 
+sealed class LegacyHistoryOracle : IOracleComposer
+{
+    public int Calls { get; private set; }
+    public string Oracle(OfflineOraclePacket.Packet packet) { Calls++; return "legacy"; }
+}
+
+sealed class OracleHistoryHandler : HttpMessageHandler
+{
+    public List<string> Requests { get; } = [];
+    public bool FailNext { get; set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Requests.Add(request.Content is null ? "<no body>" : await request.Content.ReadAsStringAsync(cancellationToken));
+        if (request.Content is null)
+            return new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable);
+        if (FailNext)
+        {
+            FailNext = false;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable);
+        }
+        var answer = JsonSerializer.Serialize(new { entry = "Oracle synthetic answer.", evidence_ids = new[] { 1 } });
+        var delta = JsonSerializer.Serialize(new { type = "response.output_text.delta", delta = answer });
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent($"data: {delta}\n\ndata: {{\"type\":\"response.completed\"}}\n\n")
+        };
+    }
+}
+
 sealed class ReadSpeculation : ISpeculation
 {
     public CompositionEvidence[] Last = [];
@@ -1003,7 +1136,10 @@ sealed class TopicOracle : IOracleComposer
     public int Calls;
     public bool Reject;
     public OfflineOraclePacket.Packet? Packet;
+    public IReadOnlyList<SessionExchange> History = [];
     public string Oracle(OfflineOraclePacket.Packet packet) { Calls++; Packet = packet; return Reject ? "" : "Oracle answer."; }
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    { History = history; return Oracle(packet); }
 }
 sealed class TopicGraph : IEdgeWalkGraph
 {

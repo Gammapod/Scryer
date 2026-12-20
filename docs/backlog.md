@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `5129280` — .mmd graph export.
+**Latest commit:** `9395c25` — reworking how history is presented to llm calls.
 
 ## Now
 
@@ -24,13 +24,16 @@ in the current task, rather than a fabricated repeated inquiry; evidence remains
 The first completed section no longer repeats its already budgeted effective
 inquiry in both provider messages; a focused offline check covers distinct
 queries and unchanged field budgeting.
-Selector projection and oracle's history-free boundary are unchanged. Review
+Selector projection remains unchanged. Oracle now receives the same bounded
+conversation projection, with graph evidence separate. Review
 mixed-mode behavior and compatibility with consent; offline mocks do not establish
-grounding, disclosure safety or live compatibility. Oracle history disclosure is
-deferred. `TwoCallChecks` and `ApocryphaNeighborChecks` pass offline; the full
-`Scryer.Tests` run currently stops at the existing factual primary-source prompt
-assertion, after the new conversation checks pass. Resolve that prompt/test
-discrepancy separately rather than treating this checkpoint as a green full suite.
+grounding, disclosure safety or live compatibility. `TwoCallChecks` and `ApocryphaNeighborChecks` passed at the previous checkpoint; the full
+`Scryer.Tests` and all other test projects now pass offline. Prompt-file selection
+is checked with synthetic markers rather than requiring editable prompt wording;
+the fixed application-owned factual instruction is checked separately.
+Review hardening now checks saved-ChatGPT oracle history before credential or
+catalog access and makes unsupported legacy adapters reject nonempty history.
+Offline regression checks cover these boundaries; no live provider was contacted.
 
 **Unified graph Mermaid export experiment:** An offline `--export-mermaid`
 command now emits the stored mixed graph or compiles a vault directly in memory
@@ -202,7 +205,7 @@ Review the revised early-stop experiment: no search candidates or an empty selec
 result immediately invokes oracle without entering color or rolling. After unlock,
 each invocation raises speculation chance by five percentage points, capped at 100%;
 apocrypha chance is unchanged.
-It sends graph metadata and excerpts and can incur provider costs. Evaluate output,
+It sends graph metadata and recent conversation and can incur provider costs. Evaluate output,
 disclosure and cost separately with consent.
 
 Questionless speculation and apocrypha now reuse the latest recorded exchange's

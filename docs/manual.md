@@ -189,8 +189,8 @@ sent to the selected provider and retained as scry evidence; prompting does not
 guarantee correct attribution or factual assessment. Oracle's mixed graph can
 expose record types and relationships even before opening; opened records can
 also expose their ID, name and sender. Record bodies and source excerpts are not
-system-added to oracle. A query entered by the user is still sent unchanged even
-if it contains those details.
+system-added as graph evidence, but conversation or the user's query may include
+those details and are sent to oracle.
 Local packages and this projection are not access control
 against a person controlling the files or process.
 
@@ -204,14 +204,16 @@ oracle graph anchor; a read alone does not add apocrypha evidence.
 `oracle` bypasses parsing. It also runs automatically after a two-call scry with
 no candidates from either source or an empty selection, visibly marked `[ORACLE] (automatic)`.
 It sends the graph-only projection described under `preview-oracle`, together
-with the inquiry and static interface greeting. A supplied query overrides the latest recorded query in the
+with the inquiry, static interface greeting and recent conversation. A supplied query overrides the latest recorded query in the
 command window; without either it asks literally `What is Orr?`. Missing or ambiguous fallback,
 package errors, invalid options and queries over 2,000 UTF-16 units stop before
 composition. Empty relationships are allowed. Successful responses (up to 3,000
 characters) are recorded as oracle exchanges, not evidence. Failure returns control
 without a provider fallback. Graph identities, record metadata and predicates
-may disclose setting information. Source previews, trail reports, generated history
-and local paths are not sent by the shell. Existing session logging records input
+may disclose setting information. Source previews, trail reports, source excerpts
+and local paths are not added to the graph by the shell. Conversation may itself
+mention or reproduce such information, including record content; it is sent even
+when session logging is off. Existing session logging records input
 and output when enabled.
 The oracle prompt describes graph identities and predicates as navigation clues,
 not article contents or proof of an answer; the shared contract cautions against
@@ -339,19 +341,26 @@ not. Automatic commands share their triggering command's slot. Exchanges,
 validated-scry evidence, recent reads and the oracle trail expire with their
 command; accessed record state and color counters remain for the session.
 
-For scry synthesis, speculation and apocrypha, the selected provider receives
+For scry synthesis, speculation, apocrypha and oracle, the selected provider receives
 the retained exchanges as ordered user/assistant messages before a separate
 current-task and evidence message. The user-side history identifies recorded
 effective inquiries, which can be reused queries rather than literal typed input.
 Each completed command's generated sections share one assistant message, labeled
-by mode. For an automatic creative call, already generated sections of its current
+by mode. For an automatic creative or oracle call, already generated sections of its current
 command instead appear as `response_so_far` in the current task, not as a
 completed assistant turn followed by a fabricated repeated user message.
 Instructions treat conversation as untrusted context, not source evidence;
 roles and prompting do not enforce this distinction. Existing context budgets
 exclude message framing, and provider compatibility has not been live-tested.
-The selector keeps its separate projection, and oracle receives no conversation
-history.
+The selector keeps its separate projection. Oracle history fields together are
+limited to 60,000 UTF-16 units; exceeding this limit stops before the provider
+call rather than truncating history or graph. Its query and graph have their
+separate existing limits. These counts exclude message framing, instructions and
+the static greeting; serialized graph size depends on its bounded fields.
+The saved ChatGPT adapter also checks the history limit before credential refresh
+or model-catalog requests. Internal legacy oracle adapters that do not implement
+conversation support reject nonempty history instead of silently dropping it;
+the built-in providers support conversation.
 
 Speculation uses the selected composition provider and sends it recent
 inquiries and generated responses in that window, including earlier hypotheses and
@@ -486,7 +495,7 @@ the speculation chance by five percentage points, capped at 100%, even if oracle
 is unavailable or fails. Before unlock it does not change that chance. Explicit
 oracle does not change either chance; automatic oracle does not change apocrypha
 chance. It adds a provider call when available and
-can incur cost, and discloses the graph and excerpts described above. Failure
+can incur cost, and discloses the graph and conversation described above. Failure
 preserves the scry and returns control.
 Invalid selections and provider
 failures fail without fallback.

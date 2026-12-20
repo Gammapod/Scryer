@@ -173,7 +173,13 @@ public sealed class ChatGptComposer(string accessToken, string model, HttpClient
         ComposeAsync("apocrypha", query ?? "", evidence, history, startLabel).GetAwaiter().GetResult();
 
     public string Oracle(OfflineOraclePacket.Packet packet) =>
-        ComposeAsync("oracle", packet.Query, OracleInput.Evidence(packet), [], null).GetAwaiter().GetResult();
+        Oracle(packet, []);
+
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    {
+        OracleInput.ValidateHistory(history);
+        return ComposeAsync("oracle", packet.Query, OracleInput.Evidence(packet), history, null).GetAwaiter().GetResult();
+    }
 
     private async Task<string> ComposeAsync(string task, string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {

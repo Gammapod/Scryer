@@ -200,8 +200,10 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     if (packet.Status != "ok" || packet.Anchors.Count == 0)
                     { output.WriteLine($"Oracle graph unavailable ({packet.Status})."); break; }
                     packet = packet with { Previews = [], PreviewsOmitted = false, TrailReport = null };
+                    var oracleHistory = context.RecentExchanges();
+                    OracleInput.ValidateHistory(oracleHistory);
                     if (!automatic) output.WriteLine("[ORACLE]");
-                    var answer = oracle.Oracle(packet).Trim();
+                    var answer = oracle.Oracle(packet, oracleHistory).Trim();
                     var validOracle = answer.Length is > 0 and <= 3000;
                     var oracleStreamed = provisionalDisplay?.Finish() == true;
                     if (oracleStreamed)

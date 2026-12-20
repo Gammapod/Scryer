@@ -505,7 +505,13 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         => Send("apocrypha", query ?? "", evidence, history, startLabel);
 
     public string Oracle(OfflineOraclePacket.Packet packet) =>
-        Send("oracle", packet.Query, OracleInput.Evidence(packet), [], null);
+        Oracle(packet, []);
+
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    {
+        OracleInput.ValidateHistory(history);
+        return Send("oracle", packet.Query, OracleInput.Evidence(packet), history, null);
+    }
 
     private string Send(string task, string inquiry, IReadOnlyList<CompositionEvidence> evidence, IReadOnlyList<SessionExchange> history, string? startLabel)
     {
@@ -527,7 +533,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
         var input = JsonSerializer.Serialize(task == "speculate"
             ? (object)new { inquiry, start_label = startLabel, knowledge_evidence = SingleScryProtocol.Group(evidence, false, false), record_evidence = SingleScryProtocol.Group(evidence, true, false) }
             : task == "oracle"
-            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, history = Array.Empty<SessionExchange>(), start_label = startLabel, evidence = projected }
+            ? (object)new { inquiry, interface_context = InterfaceContext.GreetingContext, start_label = startLabel, evidence = projected }
             : new { inquiry, start_label = startLabel, evidence = projected });
         var body = new
         {
@@ -535,9 +541,7 @@ public sealed class OpenRouterComposer(string? apiKey, HttpClient client, TextWr
             provider = model == "openrouter/free"
                 ? (object)new { require_parameters = true }
                 : new { require_parameters = true, allow_fallbacks = false },
-            messages = task == "oracle"
-                ? new object[] { new { role = "system", content = instructions }, new { role = "user", content = input } }
-                : CompositionConversation.Messages(history, input, instructions),
+            messages = CompositionConversation.Messages(history, input, instructions),
             response_format = new
             {
                 type = "json_schema",

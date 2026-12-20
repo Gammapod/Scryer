@@ -317,7 +317,8 @@ separation; it does not establish model behavior.
 ### RECORD-BOUNDARY — Opened primary sources and oracle projection
 Opened records can be added to article search as separately marked primary
 sources; both normal two-call and one-call selections preserve the local marker.
-Record evidence text and trail are not sent by the shell to oracle. The mixed
+Record evidence text and trail are not added to oracle's graph evidence. Recent
+conversation can independently contain record details or reproduced text. The mixed
 graph projection can include record types and edges for unopened nodes and ID,
 name and sender for opened nodes; paths are replaced by opaque record handles.
 The user's query remains unchanged, including any record content the user enters.
@@ -325,7 +326,8 @@ These mechanical projections are not a general secrecy or model-quality guarante
 
 **Tests:** `RECORD-SEARCH preserves ordinary results before opening`;
 `RECORD-SEARCH opened source becomes a distinct potentially mistaken candidate`;
-`RECORD-SEARCH factual instructions distinguish fallible primary sources`;
+`RECORD-SEARCH factual instructions distinguish fallible primary sources` checks
+the application-owned fixed instruction, not editable prompt prose;
 `RECORD-ORACLE source marker survives selection and one-call`;
 `RECORD-ORACLE record trail omits source title and heading`;
 `RECORD-ORACLE record evidence is excluded from oracle previews`;
@@ -418,17 +420,24 @@ the existing mixed-session, provenance, budget and provider-boundary checks.
 These checks do not establish semantic grounding.
 
 ### CONVERSATION-01 — Composition conversation is not evidence
-Scry synthesis, speculation and apocrypha send the retained exchanges as ordered
+Scry synthesis, speculation, apocrypha and oracle send the retained exchanges as ordered
 user/assistant messages to both providers, followed by a separate current-task
 message containing evidence. User messages identify recorded effective inquiries,
 which need not be literal typed text; assistant messages label response mode.
 Multiple exchanges in a completed command turn are sections in one assistant
-message, not invented repeated user messages. For an automatic creative call,
+message, not invented repeated user messages. For an automatic creative or oracle call,
 earlier sections of the current command appear in the current task as
 `response_so_far`, not as a completed assistant turn. Changed effective inquiries remain labeled
 on the relevant section. Existing window, field budgets, evidence
 selection and selector projection are unchanged. Instructions explicitly mark
-history as untrusted, not evidence. Oracle receives no conversation history.
+history as untrusted, not evidence. Oracle uses conversation for orientation,
+not factual graph evidence, and fails before composition if the sum of history
+kind, query and response fields exceeds 60,000 UTF-16 units. This separate limit
+does not truncate the graph or query; serialization and instructions are excluded.
+The saved ChatGPT adapter checks this limit before credential refresh or model
+catalog requests. The default compatibility overload for legacy oracle composers
+validates history and rejects nonempty history rather than silently discarding it;
+empty history can still use the legacy method.
 The first section reuses the preceding user message's effective inquiry instead
 of serializing that budgeted field twice; later sections and current
 `response_so_far` retain their own inquiry fields.
@@ -439,18 +448,31 @@ compatibility; serialized framing is outside existing character budgets.
 task`; `CONVERSATION factual providers preserve ordered modes and automatic
 grouping`; `CONVERSATION speculate providers preserve ordered modes and automatic
 grouping`; `CONVERSATION apocrypha providers preserve ordered modes and automatic
-grouping`; `CONVERSATION oracle request excludes supplied history`;
-`CONVERSATION oracle providers do not reuse previous conversation` in
+grouping`; `CONVERSATION oracle request includes prior exchanges and current response as untrusted context`;
+`CONVERSATION oracle OpenRouter preserves prior turn and current graph task`;
+`CONVERSATION oracle ChatGPT preserves prior turn and current graph task`;
+`CONVERSATION oracle OpenRouter automatic response is separate from graph`;
+`CONVERSATION oracle ChatGPT automatic response is separate from graph` in
 `Scryer.Tests`; `CONVERSATION explicit questionless command is a distinct effective inquiry turn`;
 `CONVERSATION automatic sections belong to current response`;
 `CONVERSATION automatic request sends current sections without fabricated turn`;
 `CONVERSATION completed command has one assistant with three sections`; and
 `CONVERSATION query projection does not duplicate budgeted first inquiry`;
 `CONVERSATION turn provenance survives budgeting and stays outside
-selector serialization` in `TwoCallChecks`. Mocked requests are not live provider
-or grounding tests. The current full `Scryer.Tests` run stops at the pre-existing
-`RECORD-SEARCH factual instructions distinguish fallible primary sources` failure;
-the new checks above run before that failure.
+selector serialization`; `ORACLE-HISTORY explicit request includes earlier conversation but not local graph path`;
+`ORACLE-HISTORY automatic request includes completed turns and triggering scry`;
+`ORACLE-HISTORY failed oracle is not recorded and prior successful answer survives`;
+`ORACLE-HISTORY ten-command window expires earlier exchanges`;
+`ORACLE-HISTORY exact budget preserves history and graph`;
+`ORACLE-HISTORY over budget fails before provider without graph truncation`;
+`ORACLE-ADAPTER saved composer validates before credentials or HTTP`;
+`ORACLE-ADAPTER saved fixture reaches mocked catalog when valid` (Windows only);
+`ORACLE-ADAPTER legacy permits empty history`;
+`ORACLE-ADAPTER legacy rejects nonempty history without invoking composer`;
+`ORACLE-ADAPTER legacy validates oversized history before dispatch` in `TwoCallChecks`.
+The direct budget checks use ChatGPT; OpenRouter applies the same validator but
+has no dedicated over-budget provider test. Mocked requests are not live provider
+or grounding tests.
 
 ### SW-02 — Search-entry failure returns before the workflow
 A search adapter's entry-validation failure prevents search and composition.
@@ -504,8 +526,10 @@ separate structured command requests, not text composition.
 `PROMPT-01 OpenRouter apocrypha request assembles contract and task`;
 `PROMPT-01 ChatGPT speculate request assembles contract and task`;
 `PROMPT-01 ChatGPT apocrypha request assembles contract and task`.
-These mocked requests establish creative-mode assembly, not provider compliance
-or grounding. The separate edge-walk prompt checks exercise the retained legacy
+`TwoCallChecks` checks `PROMPT fixture file selection scry`, `oracle`, `speculate`,
+`apocrypha` and `scry-edge-walk` with synthetic file contents. Provider checks
+compare the assembled prefix with the selected files, without pinning their prose.
+These checks establish assembly, not provider compliance or grounding. The separate edge-walk prompt checks exercise the retained legacy
 adapter, not the interactive scry path.
 
 ### SW-05 — No-match and trace reflect actual execution
@@ -698,8 +722,9 @@ separate from `tests/Scryer.Tests`. Provider selection uses mocked checks
 scry outcomes as untrusted context`, and `selector history and candidates
 share Unicode-safe budget and trace` cover the selector history projection in
 `TwoCallChecks`; provider requests are checked by
-`selector scry response context reaches both providers as untrusted data`. These checks are
-offline, not live model evaluation.
+`selector scry response context reaches both providers as untrusted data`. These
+checks cover data projection and prompt file selection, not the wording of the
+editable selector prompt or live model evaluation.
 
 ### EVAL-01 — Model-reported evidence sufficiency
 The synthesis response must include `sufficient_evidence` as a boolean.
@@ -959,7 +984,8 @@ directed edges, with omission flags; graphs over 10,000 nodes or edges fail.
 Knowledge identities and predicates are visible; record nodes have request-local
 opaque handles and types, including unopened neighbors. Opened records may expose
 ID, name and sender. Bodies, paths, sidecar provenance, source previews and trail
-reports are not projected. Legacy packages without the extension use the
+reports are not projected as graph evidence. Conversation can independently
+contain such details. Legacy packages without the extension use the
 knowledge-only graph without inferring records. Invalid or incomplete extensions
 fail. `preview-oracle` displays the graph projection offline, without a provider
 call; its fallback display includes status and anchor source. Graph and user query

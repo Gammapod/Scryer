@@ -40,6 +40,9 @@ public sealed class SelectedComposer : IEntryComposer, ISpeculationComposer, IAp
     public string Oracle(OfflineOraclePacket.Packet packet) =>
         (Current as IOracleComposer ?? throw new ScryException("Oracle is unavailable for the selected provider."))
         .Oracle(packet);
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history) =>
+        (Current as IOracleComposer ?? throw new ScryException("Oracle is unavailable for the selected provider."))
+        .Oracle(packet, history);
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request) =>
         (Current as ITwoCallSelector ?? throw new ScryException("Two-call selection is unavailable for the selected provider."))
         .SelectTwoCall(request);

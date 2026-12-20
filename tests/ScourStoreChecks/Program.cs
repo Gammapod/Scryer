@@ -444,5 +444,8 @@ sealed class RelatedRecordLookup : IScryOutcomeLookup, IEvidenceRelationships
 
 sealed class OfflineOracle : IOracleComposer
 {
+    public IReadOnlyList<SessionExchange> History { get; private set; } = [];
     public string Oracle(OfflineOraclePacket.Packet packet) => "offline";
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    { History = history; return Oracle(packet); }
 }

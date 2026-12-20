@@ -243,7 +243,10 @@ sealed class CaptureOracle : IOracleComposer
 {
     public int Calls { get; private set; }
     public OfflineOraclePacket.Packet? Packet { get; private set; }
+    public IReadOnlyList<SessionExchange> History { get; private set; } = [];
     public string Oracle(OfflineOraclePacket.Packet packet) { Calls++; Packet = packet; return "answer"; }
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    { History = history; return Oracle(packet); }
 }
 
 sealed class MixedOutcome(LocalEvidence evidence) : IScryOutcomeLookup

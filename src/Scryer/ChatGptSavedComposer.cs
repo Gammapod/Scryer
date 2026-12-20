@@ -41,6 +41,11 @@ public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, Ht
         => Run(composer => composer.Apocrypha(query, history, evidence, startLabel));
 
     public string Oracle(OfflineOraclePacket.Packet packet) => Run(composer => composer.Oracle(packet));
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    {
+        OracleInput.ValidateHistory(history);
+        return Run(composer => composer.Oracle(packet, history));
+    }
 
     private string Run(Func<ChatGptComposer, string> compose)
     {

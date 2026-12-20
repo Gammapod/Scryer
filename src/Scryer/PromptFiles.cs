@@ -2,7 +2,9 @@ namespace Scryer;
 
 public static class PromptFiles
 {
-    public static string Instructions(string task) => string.Join("\n\n",
+    public static string Instructions(string task) => Instructions(task, Read);
+
+    internal static string Instructions(string task, Func<string, string> read) => string.Join("\n\n",
         (task == "oracle"
             ? new[] { "contract.md", "entry-output.md", "oracle.md" }
             : task == "speculate"
@@ -12,7 +14,7 @@ public static class PromptFiles
             : task == "scry-edge-walk"
                 ? new[] { "contract.md", "scry-factual.md", "scry-edge-walk.md" }
                 : new[] { "contract.md", "scry-factual.md", "entry-output.md" })
-        .Select(Read));
+        .Select(read));
 
     public static string Read(string name)
     {

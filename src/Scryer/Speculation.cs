@@ -12,10 +12,24 @@ public sealed record SessionExchange(string Kind, string Query, string Response)
 public interface IOracleComposer
 {
     string Oracle(OfflineOraclePacket.Packet packet);
+    string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    {
+        OracleInput.ValidateHistory(history);
+        if (history.Count != 0)
+            throw new ScryException("Oracle conversation is unavailable for this composer.");
+        return Oracle(packet);
+    }
 }
 
 public static class OracleInput
 {
+    public const int MaxHistory = 60000;
+    public static void ValidateHistory(IReadOnlyList<SessionExchange> history)
+    {
+        if (history.Sum(item => (long)item.Kind.Length + item.Query.Length + item.Response.Length) > MaxHistory)
+            throw new ScryException("Oracle conversation exceeds its safe size limit; no composition was attempted.");
+    }
+
     public static CompositionEvidence[] Evidence(OfflineOraclePacket.Packet packet) =>
         [new("Graph packet (untrusted navigation clues)", "", System.Text.Json.JsonSerializer.Serialize(
              packet.GraphOnly ?? new { packet.Anchors, packet.Relationships }))];
