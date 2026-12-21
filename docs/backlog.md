@@ -16,6 +16,15 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+**Documentation consolidation checkpoint:** The CLI and vault/compilation
+guides separate user and author guidance. Provider operation, in-process display
+integration and offline development tools have their own references. Workflow
+details and implementation notes are maintained in the state machine and
+invariants; the former manual is now a reference index. Review these boundaries
+when documentation changes, retaining operational limits, disclosure warnings
+and invariant-to-test traces. This is documentation-only, not a change to command
+or provider behavior.
+
 **Headless UI session API — first running-session slice implemented.** Before building an
 Avalonia view, prove that two consumers can present one running inquiry without
 parsing terminal output. Start with `scry` returning no matches and invoking

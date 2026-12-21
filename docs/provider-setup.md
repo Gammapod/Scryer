@@ -8,12 +8,110 @@ when_to_update: "When provider setup, authentication, model selection, or limita
 
 By default, Scryer treats unrecognized input as a scry without a parser and
 uses OpenRouter for composition. Ollama can provide an optional intent parser,
-and a ChatGPT plan can replace the composer. Explicit commands bypass parsing. See the
-[manual](manual.md) for commands and workflows.
+and a ChatGPT plan can replace the composer. Explicit commands bypass parsing.
+See the [CLI guide](cli.md) for commands and the
+[state machine](state-machine.md) for workflows.
 
 Selected vault excerpts or full article bodies are sent to the composition
 provider. Speculation can also send recent exchanges. Full-vault compilation is
 not an access-control mechanism; review sensitive material before use.
+
+## Provider settings and streaming
+
+The selected provider and disconnected state persist across launches. Connecting
+another provider does not change the selection until setup succeeds. An explicit
+provider model startup option overrides the saved selection for that launch.
+The `connect` menu performs one action per visit; blank or invalid choices cancel.
+Offline retains credentials. ChatGPT model selection can contact the provider and
+requires Windows; a successful model choice also selects ChatGPT. Guided OpenRouter management supports Windows and experimental
+macOS. The menu accepts an OpenRouter model ID for this session only, without
+connecting or changing the selected provider. It replaces any startup model for
+the rest of the session; restarting returns to the default or a new startup option.
+IDs other than `openrouter/free` or those ending in `:free` require an explicit
+confirmation that calls may be paid. This naming convention does not verify
+pricing; check current prices and spending limits. The model is not persisted,
+and model choice itself makes no provider request. Provider/model setup may have
+already signed in or refreshed credentials even if later selection or saving fails.
+Removing credentials for the active provider first selects offline; failed ChatGPT
+revocation retains credentials but does not restore the provider selection.
+The menu can request OpenRouter reasoning effort `low` or restore provider
+default for the displayed OpenRouter model. The choice persists per model in
+`%LOCALAPPDATA%\Scryer\openrouter-model-settings.json`, separately from credentials
+and provider selection; the initial choice is provider default, not low. Earlier
+session-only overrides do not carry over. There is currently no verified
+capability source for automatically selecting low. If the settings file is
+invalid or unreadable, OpenRouter requests and settings changes fail until it
+is repaired; a failed save leaves the active choice unchanged. It adds
+`reasoning: {"effort":"low"}` to every
+OpenRouter composition and selection request and retains `require_parameters`.
+Unsupported requests can fail; the app cannot verify whether a provider actually
+honors the setting. It does not switch composition providers or retry without the
+setting. Reasoning can consume the existing output token budget.
+
+ChatGPT has a separate per-model setting to request `reasoning.effort: low`
+or leave effort at provider default. Provider default is the initial choice:
+the model catalog does not establish support for low. The request is sent on
+ChatGPT selection, factual and creative composition, oracle and retained
+edge-walk calls. Unsupported settings can be rejected or ignored; Scryer does
+not verify model compliance, silently retry without the option, or switch
+providers. Reasoning can affect token usage and costs.
+
+The menu also enables or disables experimental **ChatGPT answer** provisional
+streaming for the displayed ChatGPT model, **on by default**. The streaming
+and reasoning choices are stored per model in
+`%LOCALAPPDATA%\Scryer\chatgpt-model-settings.json` (under the platform's
+local application-data directory). No credentials are stored in this file.
+An existing session-only off choice from the earlier experiment does not carry
+over; turn it off again to save an override. If the file is unreadable or
+invalid, streaming is off and reasoning uses provider default; changes are
+refused until the file is repaired. A failed save leaves current settings
+unchanged. Each stored model entry must explicitly contain boolean `Streaming`
+and `LowReasoning` fields; a settings-directory path that is a file is unavailable.
+Provider selection and both per-model settings stores are loaded into each
+process and saved without cross-process locking or merging. Concurrent instances
+can retain stale settings and a later save can overwrite another instance's
+changes; avoid changing settings in multiple running instances and restart to
+reload. This only changes display: ChatGPT transport continues to use SSE
+even when provisional display is off.
+When enabled, the application extracts the `entry` string incrementally from
+the provider's streamed structured JSON; it does not display selection, metadata
+or reasoning provisionally. This covers factual scry, oracle, speculation and
+apocrypha, including automatic invocations. Fragments are written inline as one
+message, without a provisional label. They have not yet been validated. Controls,
+line separators and format characters
+are rendered as escape sequences. Chunk boundaries are provider-dependent and
+the displayed fragments may be incomplete; malformed data or a missing entry
+can prevent them from appearing.
+
+Completion and the existing answer validation still run. The trace reports
+`state=validate valid=true` or `valid=false`; successful streamed text is not
+printed again. A rejected answer is followed by an error. If a stream fails after
+display has started but before validation completes, the trace reports
+`valid=false reason=incomplete` and the provider error; this means the answer
+did not pass the gate, not that validation completed. No-match and empty
+selection do not reach validation. Rejected or interrupted
+provisional text is not added to session history or evidence, but it cannot be
+withdrawn from the terminal. Session logging **does record** provisional text
+and markers; external terminal capture may also record it. It can expose material
+that final validation would reject, including source reproduction. Enable only
+if that disclosure is acceptable. This is not a security or grounding guarantee.
+Oracle still validates its completed response for nonempty text and a 3,000-unit
+limit, and the adapter checks evidence IDs; those checks do not establish
+grounding or disclosure safety. A streamed oracle prints the same validation
+trace and error behavior; accepted output enters oracle history only after
+validation and is not printed again. Explicit oracle displays its heading
+before the provider call, including when that call fails.
+For streamed speculation and apocrypha, the normal creative validation still
+checks nonempty and bounded text and complete source reproduction; successful
+entries are recorded in their existing history kind, not as evidence. A custom
+`--start-label` is placed once before the continuation, including when the model
+repeats it. While comparing a fragmented opening, initial characters may be held
+until they can be distinguished from the label. Labels containing a backslash,
+surrogate code units (including emoji), format or separator characters use
+buffered presentation instead, preserving the existing label behavior. OpenRouter
+output remains buffered; the streaming setting does not change provider requests.
+Offline mocks do not establish live compatibility.
+The old `connect <provider>` and `disconnect` commands are rejected, not inquiries.
 
 ## OpenRouter
 
@@ -57,18 +155,7 @@ session-only override, including over a startup choice, and does not select a
 provider or make a network request. The same name-based free rule applies;
 other IDs require a fresh confirmation of potential paid calls. It does not
 verify pricing. Both free and paid menu choices are forgotten on restart.
-The menu also offers a persistent, per-model OpenRouter `low` reasoning request.
-Provider default is the initial setting because there is no verified capability
-source for automatically selecting low. Existing session-only overrides are not
-migrated. Settings live separately from credentials in
-`openrouter-model-settings.json` under Scryer's local application-data directory;
-invalid or unreadable settings prevent OpenRouter requests and changes until
-repaired. A low request is
-included on selection and composition calls with `require_parameters`; the
-application cannot verify the provider honors it, and an unsupported request can
-fail rather than automatically retrying without it. It does not select or switch
-a composition provider. Reasoning can use part of the existing output token
-budget. OpenRouter live answer streaming is not implemented.
+OpenRouter live answer streaming is not implemented.
 
 For composition troubleshooting, set `$env:SCRYER_DIAGNOSTICS = "1"` before
 launching. Scryer prints the HTTP status, up to 32 KiB of the raw provider
@@ -78,21 +165,6 @@ enable them for ordinary users. Scryer does not intentionally log the API key
 or request body. Disable with `Remove-Item Env:SCRYER_DIAGNOSTICS`.
 
 ## Experimental ChatGPT plan sign-in
-
-The `connect` menu controls provisional streaming for the selected ChatGPT
-model's factual scry, oracle, speculation and apocrypha answers, including
-automatic invocations. It is on by default;
-per-model off choices persist.
-Provisional fragments appear before validation and are recorded in enabled
-session logs; failed or rejected answers receive a failed validation trace and
-error but cannot be retracted. Selection remains buffered; some custom creative
-openings use buffered presentation as described in the manual.
-Per-model ChatGPT reasoning can be explicitly requested as low; provider default
-is the initial setting because catalog capability information is unavailable.
-The request may fail or be ignored and is never silently retried without it.
-Both options persist separately from credentials. Invalid/unreadable settings
-fail safely with streaming off, default reasoning and no settings writes.
-See the [manual](manual.md) for its limits and disclosure warning.
 
 On Windows, the `connect` menu selects ChatGPT, signs in if necessary, and asks
 for a model when needed; a separate menu action changes the model. Select offline

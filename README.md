@@ -6,7 +6,12 @@ package at startup.
 
 ## Documentation
 
-- [Manual](docs/manual.md): implemented commands, workflows and limitations.
+- [CLI guide](docs/cli.md): launch and interactive commands.
+- [Vault and compilation manual](docs/vault-compile.md): authoring formats and compilation.
+- [Inquiry state machine](docs/state-machine.md): implemented workflow stages.
+- [Inquiry display integration](docs/inquiry-display.md): experimental frontend session API.
+- [Development tools](docs/development-tools.md): offline diagnostics and experiments.
+- [Manual](docs/manual.md): remaining detailed operational behavior.
 - [Provider setup](docs/provider-setup.md): configuration, sign-in and provider limitations.
 - [Contents and search](docs/contents.md): vault compilation and search overview.
 - [Feedback builds](docs/feedback-build.md): packaging, smoke tests and distribution limitations.
@@ -26,7 +31,7 @@ package at startup.
 
 3. At the prompt, enter `scry what is a lighthouse`. Enter `exit` to quit.
 
-The default vault is `Contents`; the [manual](docs/manual.md) describes how to
+The default vault is `Contents`; the [CLI guide](docs/cli.md) describes how to
 choose another vault and use other commands. Selected excerpts or full article
 bodies are sent to the composition provider. Responses are experimental and may
 be inaccurate; validation does not guarantee grounding or confidentiality.

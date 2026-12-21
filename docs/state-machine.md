@@ -8,9 +8,9 @@ when_to_update: "When implemented stages, inputs, outputs, or transitions change
 
 This describes the **implemented prototype**, not a proposed release design.
 The stage names are useful boundaries for discussion; not all are independently
-implemented state objects. See the [manual](manual.md#current-scry-workflow)
-for limits, provider context, options, and operational detail, and
-[invariants](invariants.md) for test traces. Potential changes below are
+implemented state objects. See [invariants](invariants.md) for implementation
+details, limits and test traces, and the [CLI guide](cli.md) for commands.
+Potential changes below are
 experiments, not settings that necessarily exist today.
 
 ## Flow
@@ -69,8 +69,20 @@ triggering command's slot. Opened-record state and color counters last for the
 session. Generated text is not source evidence; instructions and validation do
 not guarantee models respect that boundary.
 
-Explicit and automatic creative calls use the selected provider; no automatic
-provider fallback is introduced. Provider, graph, search and validation errors
-have different recovery paths. Detailed conditions, budgets, menu behavior and
-disclosure limitations are maintained in the [manual](manual.md); offline
-tests do not establish live relevance, grounding or provider compatibility.
+### Implementation notes
+
+Automatic oracle uses the exact triggering inquiry and the same graph report and
+selected provider as explicit oracle. It can add a paid provider call and disclose
+the graph and conversation described in the [CLI privacy guide](cli.md#responses-and-privacy)
+and [oracle invariant](invariants.md#oracle-02--graph-only-interactive-oracle-and-preview).
+Automatic speculation and apocrypha likewise add provider calls and may incur
+cost. Failure preserves the scry and returns control; no provider fallback is
+introduced. Provider, graph, search and validation errors have different recovery
+paths.
+
+A returned no-match or validation-failure message updates the active inquiry; a
+thrown lookup error does not. No assessment is produced before a finished model
+response. Rejected entries and provider failures do not trigger speculation.
+See [invariants](invariants.md) for budgets, trace details and disclosure
+limitations. Offline tests do not establish live relevance, grounding or provider
+compatibility.

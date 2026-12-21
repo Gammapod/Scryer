@@ -114,6 +114,11 @@ history and question`; `ChatGPT speculation request includes session history`.
 Live speculation quality and history isolation in a full mixed session are
 **untested**.
 
+**Implementation notes:** Accumulated speculation evidence has no aggregate
+size cap and can exceed provider context limits. Identical title, heading and
+text items are deduplicated, but overlapping different excerpts are not. Failed
+speculation is not recorded; there is no randomly selected opening.
+
 ### APO-01 — Explicit apocrypha uses creative session context
 `apocrypha [question] [--start-label <label>]` bypasses semantic
 parsing and shares speculation's command window, deduplication, validation and
@@ -145,6 +150,10 @@ omission and excess neighbor counts are traced. Oversized history and inquiry,
 or an unfit first latest-scry evidence item, stop before composition. Complete graph scans and full Markdown loads can exceed
 these provider-context bounds. There is no general access policy.
 Prompting and record kinds do not prove semantic separation from fact.
+
+**Implementation notes:** SQLite loads each selected neighbor's complete
+Markdown before truncation, and graph scans are not bounded by the three-neighbor
+limit. Their performance and memory use are unmeasured.
 
 **Tests:** `APO-01 explicit apocrypha bypasses parser and receives scry context`;
 `APO-02 apocrypha history retains its distinct kind`; `APO-03 invalid apocrypha
@@ -252,6 +261,12 @@ Open state is in memory only. The session log redacts read inputs, but can recor
 payload output; terminal echo and external capture are outside its control.
 This is not a security guarantee.
 
+**Implementation notes:** `src/Scryer/ScourDisplayPolicy.cs` is code
+configuration, not an interactive setting. Adding a new display metadata field
+requires separate application and catalog work. Runtime search uses .NET
+invariant lowercase rather than the Python experiment's Unicode casefold; see
+the [store README](../experiments/ScourStore/README.md) for ranking details.
+
 The experimental session API's typed scour projects the configured safe
 metadata columns only, in display order, without opening a record or returning
 its payload. `SESSION record search exposes only configured safe metadata`,
@@ -345,6 +360,11 @@ graph projection can include record types and edges for unopened nodes and ID,
 name and sender for opened nodes; paths are replaced by opaque record handles.
 The user's query remains unchanged, including any record content the user enters.
 These mechanical projections are not a general secrecy or model-quality guarantee.
+
+**Implementation notes:** Article results precede opened-record matches in the
+combined 50-result bound, which can exclude records. Selected record excerpts
+can be sent to the provider and retained as scry evidence; the primary-source
+label does not guarantee correct attribution or assessment.
 
 **Tests:** `RECORD-SEARCH preserves ordinary results before opening`;
 `RECORD-SEARCH opened source becomes a distinct potentially mistaken candidate`;
@@ -465,6 +485,9 @@ of serializing that budgeted field twice; later sections and current
 `response_so_far` retain their own inquiry fields.
 Message roles and instructions do not guarantee model compliance or provider
 compatibility; serialized framing is outside existing character budgets.
+The oracle budget also excludes the static greeting; graph serialization size
+depends on its separately bounded fields. Live provider compatibility remains
+unverified.
 
 **Tests:** `CONVERSATION creative request separates ordered exchanges from current
 task`; `CONVERSATION factual providers preserve ordered modes and automatic
@@ -564,6 +587,10 @@ nonexistence`; `SW-05 no-match trace`; `SW-07 SQLite no-match skips composition`
 ### SW-06 — Failure and response validation return safely
 Provider failure returns control; empty, oversized or complete verbatim-section
 responses are rejected. The provider adapter rejects fabricated evidence IDs.
+
+**Implementation notes:** The entry limit is 3,000 UTF-16 characters.
+Validation does not independently resolve subject or aspect, or apply a
+confidence threshold. It does not guarantee semantic scope or confidentiality.
 
 **Tests:** `SW-06 provider failure returns control`; `K-10: reject direct
 complete evidence reproduction`; `V-17: fabricated evidence identifiers
@@ -723,6 +750,15 @@ No candidates from either source makes no selection or synthesis call; empty
 selection makes no synthesis call. Either invokes automatic oracle when the graph
 and provider are available. The internal `TwoCallAugury` boundary prepares offers
 and validates selected handles. No local source paths enter the provider request.
+
+**Implementation notes:** Selector excerpts are leading section prefixes rather
+than query-centered snippets. The normal trace reports `context=truncated` and
+the stage when truncation occurs; omitted material may be relevant. Aliases are
+naming metadata associated with the evidence ID: instructions treat them as
+canonical names subject to prose taking precedence and shared aliases remaining
+ambiguous. They do not establish uniqueness or guarantee grounding. Selected
+text can contain author-facing material; compilation filtering is not a general
+publication or access policy.
 
 **Tests:** `FLAT-01 default scry selects then synthesizes without an edge walk`;
 `TwoCallChecks` checks `RECENT no search match selects deduplicated record with provenance only`,
@@ -908,6 +944,9 @@ callback failures do not change workflow. It never reports credentials or raw
 provider responses. It may expose sensitive inquiries, paths and complete source
 text on standard error. The offline edge-walk trace above is separate.
 
+**Implementation notes:** The startup switch is `--dev-research-trace`; its
+JSON events are not the session log. Redirect or share them with care.
+
 **Tests:** `TwoCallChecks` TRACE checks cover projections, promotion, selected
 handles, sufficiency, no-match, invalid selection and throwing sink; EW-20–22
 check shell routing and opt-in. These are offline and do not establish provider
@@ -922,6 +961,11 @@ emits preparation only; one-call emits no selection timings. A failing timing
 sink does not change the outcome. Selector time includes adapter and network
 waiting, not just inference. Timing may reveal operational patterns and is not
 a quality measurement.
+
+**Implementation notes:** Output is `[timing]` JSON on standard error with
+`stage`, `milliseconds` and `status` fields. It does not separate HTTP phases,
+enable the research trace or enter the session log; offline checks do not
+establish a speedup.
 
 **Tests:** `TwoCallChecks`: `TIMING-01 selection stages are content-free and successful`;
 `TIMING-01 invalid selection reports content-free failure`;
@@ -951,6 +995,17 @@ The workflow validates the answer and retains accepted local evidence for
 session use. The coordinated normal trace uses
 `state=assess candidates=...` including no match and `state=select-starts` for
 selection. No live proof of relevance, grounding or disclosure exists.
+
+**Implementation notes:** `--snippets` and `--alias` apply only to explicit
+scrys, do not alter ranking, and are not disclosure filters. Snippets offer up
+to three query-matching runtime chunks per candidate without selector
+introductions; synthesis still receives selected full sections and available
+deduplicated introductions. Both calls use the selected provider. The retained
+legacy one-call and creative fresh-search APIs are not interactive commands.
+The normal trace groups search, selection and response under `DOWSING`,
+`AUGURY` and `SCRY`; a `SCRY` heading on a no-match or empty-selection message
+does not imply synthesis. On synthesis, `state=compose prompt=scry-one-call`
+is a retained internal label, not a public one-call option.
 
 ### NAV-01 — Offline synthetic navigation experiment
 The standalone experiment starts at a built-in synthetic article, offers

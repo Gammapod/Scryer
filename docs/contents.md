@@ -17,4 +17,5 @@ Non-Markdown files and filesystem reparse points are ignored.
 Search uses SQLite full-text indexing with English stemming and experimental
 ranking. It can use headings, text, titles, aliases and frontmatter; it does
 not guarantee relevance or access control. Selected excerpts may be sent to
-the configured model provider. See [the manual](manual.md) for details.
+the configured model provider. See the [vault and compilation manual](vault-compile.md)
+for authoring and compilation details.

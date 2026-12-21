@@ -49,6 +49,6 @@ work; changes require coordination with the application owner.
   retains its own bounded model-facing history separately.
 
 Host construction, provider selection and consent remain application-owned.
-The authoritative operational behavior and limitations are maintained in
-[`docs/manual.md`](../../docs/manual.md); invariant-to-test traces are in
+Detailed host integration behavior and limitations are in
+[`docs/inquiry-display.md`](../../docs/inquiry-display.md); invariant-to-test traces are in
 [`docs/invariants.md`](../../docs/invariants.md).

@@ -2,11 +2,6 @@
 hidden: true
 ---
 
-# Discovery guide
-
-Design guidance, not a runtime specification or guarantee. For implemented behavior see
-[`manual.md`](manual.md); for current work and earlier direction see [`backlog.md`](backlog.md).
-
 ## Purpose
 
 Scryer should reward curiosity and let people make connections for themselves,
