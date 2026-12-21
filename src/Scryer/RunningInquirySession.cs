@@ -1,0 +1,244 @@
+using System.Threading.Channels;
+
+namespace Scryer;
+
+// The factory supplies a fresh, exclusively owned shell with this session's sink.
+// The host still owns provider choice, authorization and any package lifetime.
+public sealed class RunningInquirySession : IInquirySession
+{
+    private readonly object gate = new();
+    private readonly Shell shell;
+    private readonly List<ChannelWriter<InquirySnapshot>> writers = [];
+    private InquirySnapshot state = new(0, InquiryActivity.Ready, [], []);
+    private long turn;
+    private bool projectionFinished;
+
+    public RunningInquirySession(Func<Action<HandoffUpdate>, Shell> createShell)
+        => shell = createShell(Observe);
+
+    public InquiryView Attach()
+    {
+        lock (gate)
+        {
+            var channel = Channel.CreateBounded<InquirySnapshot>(128);
+            writers.Add(channel.Writer);
+            return new(state, channel.Reader, () =>
+            {
+                lock (gate)
+                {
+                    writers.Remove(channel.Writer);
+                    channel.Writer.TryComplete();
+                }
+            });
+        }
+    }
+
+    // False means busy; an accepted command completes after Ready is published.
+    public Task<bool> SubmitInquiryAsync(string inquiry) => SubmitActionAsync(new(InquiryActionKind.Scry, inquiry));
+
+    public Task<bool> SubmitActionAsync(InquiryAction action)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        if (!Enum.IsDefined(action.Kind)) throw new ArgumentOutOfRangeException(nameof(action));
+        if (action.Kind == InquiryActionKind.RecordSelection) throw new ArgumentException("Use SelectRecordAsync.", nameof(action));
+        return SubmitCore(action, null);
+    }
+
+    private Task<bool> SubmitCore(InquiryAction action, string? selectedRecord)
+    {
+        if (action.Kind == InquiryActionKind.Scry) ArgumentException.ThrowIfNullOrWhiteSpace(action.Query);
+        var query = action.Query?.Trim() ?? "";
+        lock (gate)
+        {
+            if (state.Activity != InquiryActivity.Ready) return Task.FromResult(false);
+            turn++;
+            projectionFinished = false;
+            Publish(state with { Activity = InquiryActivity.Searching,
+                Conversation = state.Conversation.Add(new(turn, null, query, Action: action.Kind)),
+                RelatedTopics = null, RecordSearch = null });
+        }
+        return Task.Run(() =>
+        {
+            var failed = false;
+            try
+            {
+                shell.ExecuteAction(action.Kind, selectedRecord ?? query);
+                if (!projectionFinished)
+                    throw new NotSupportedException("This inquiry took a path not fully supported by the display API.");
+                return true;
+            }
+            catch
+            {
+                failed = true;
+                throw;
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    var lines = state.Conversation;
+                    for (var i = 0; i < lines.Count; i++)
+                    {
+                        var line = lines[i];
+                        if (line.TurnId != turn || line.Status != InquiryResponseStatus.Provisional) continue;
+                        lines = lines.SetItem(i, line with { Text = "The response could not complete. Please try again.",
+                            IsError = true, Status = InquiryResponseStatus.Interrupted,
+                            ScryError = line.ResponseId == HandoffResponseId.Scry ? ScryErrorKind.LookupFailed : null });
+                    }
+                    if (failed)
+                    {
+                        var id = state.Activity switch
+                        {
+                            InquiryActivity.Oracle => HandoffResponseId.Oracle,
+                            InquiryActivity.Speculation => HandoffResponseId.Speculation,
+                            InquiryActivity.Apocrypha => HandoffResponseId.Apocrypha,
+                            _ => action.Kind switch
+                            {
+                                InquiryActionKind.Scry => HandoffResponseId.Scry,
+                                InquiryActionKind.Oracle => HandoffResponseId.Oracle,
+                                InquiryActionKind.Speculation => HandoffResponseId.Speculation,
+                                InquiryActionKind.Apocrypha => HandoffResponseId.Apocrypha,
+                                InquiryActionKind.RecordSelection => HandoffResponseId.Record,
+                                _ => (HandoffResponseId?)null
+                            }
+                        };
+                        if (id is not null && !lines.Any(x => x.TurnId == turn && x.ResponseId == id))
+                            lines = lines.Add(new(turn, id, "The response could not complete. Please try again.",
+                                true, id == HandoffResponseId.Scry ? ScryErrorKind.LookupFailed : null,
+                                InquiryResponseStatus.Interrupted));
+                        if (action.Kind == InquiryActionKind.Scour && state.RecordSearch is null)
+                        {
+                            var report = new RecordSearchReport(turn, RecordSearchStatus.Failed, [], false);
+                            state = state with { RecordSearch = report };
+                            lines = lines.Add(new(turn, HandoffResponseId.RecordSearch, "", true,
+                                Status: InquiryResponseStatus.Interrupted, RecordSearch: report));
+                        }
+                    }
+                    state = state with { Conversation = lines };
+                    Publish(state with { Activity = InquiryActivity.Ready });
+                }
+            }
+        });
+    }
+
+    public Task<bool> SelectRecordAsync(long menuId, int number)
+    {
+        lock (gate)
+        {
+            if (state.Activity != InquiryActivity.Ready || state.RecordSearch?.MenuId != menuId)
+                return Task.FromResult(false);
+            var valid = shell.TryConsumeRecord(menuId, number, out var id);
+            if (!valid)
+            {
+                Publish(state with { RecordSearch = null });
+                return Task.FromResult(false);
+            }
+            return SubmitCore(new(InquiryActionKind.RecordSelection, $"Record {number}"), id);
+        }
+    }
+
+    // A stale ID cannot invalidate a newer offer; an invalid index consumes the matching offer.
+    public Task<bool> SelectRelatedTopicAsync(long menuId, int number)
+    {
+        lock (gate)
+        {
+            if (state.Activity != InquiryActivity.Ready || state.RelatedTopics?.Id != menuId)
+                return Task.FromResult(false);
+            var valid = shell.TryConsumeRelated(menuId, number, out var title);
+            if (!valid)
+            {
+                Publish(state with { RelatedTopics = null });
+                return Task.FromResult(false);
+            }
+            return SubmitInquiryAsync(title);
+        }
+    }
+
+    private void Observe(HandoffUpdate update)
+    {
+        lock (gate)
+        {
+            void SetResponse(InquiryLine line)
+            {
+                var index = state.Conversation.FindLastIndex(x => x.TurnId == line.TurnId &&
+                    x.ResponseId == line.ResponseId);
+                Publish(state with { Conversation = index < 0
+                    ? state.Conversation.Add(line) : state.Conversation.SetItem(index, line) });
+            }
+            switch (update)
+            {
+                case HandoffUpdate.RecordSearchCompleted search:
+                    Publish(state with { RecordSearch = search.Report,
+                        Conversation = state.Conversation.Add(new(search.TurnId, HandoffResponseId.RecordSearch, "",
+                            search.Report.Status != RecordSearchStatus.Success, RecordSearch: search.Report)) });
+                    break;
+                case HandoffUpdate.RecordOutcome record:
+                    SetResponse(new(record.TurnId, HandoffResponseId.Record,
+                        record.Body ?? "Record unavailable.", record.Body is null,
+                        Status: record.Body is null ? InquiryResponseStatus.Interrupted : InquiryResponseStatus.Accepted));
+                    break;
+                case HandoffUpdate.RelatedOffered offer:
+                    Publish(state with { RelatedTopics = new(offer.Id, offer.TurnId, offer.Titles) });
+                    break;
+                case HandoffUpdate.Fragment fragment:
+                    var existing = state.Conversation.LastOrDefault(x => x.TurnId == fragment.TurnId &&
+                        x.ResponseId == fragment.ResponseId && x.Status == InquiryResponseStatus.Provisional);
+                    SetResponse(new(fragment.TurnId, fragment.ResponseId, (existing?.Text ?? "") + fragment.Text,
+                        Status: InquiryResponseStatus.Provisional));
+                    break;
+                case HandoffUpdate.Diagnostic diagnostic:
+                    Publish(state with { Diagnostics = state.Diagnostics.Add(new(diagnostic.TurnId, diagnostic.Kind)) });
+                    break;
+                case HandoffUpdate.StageReached stage:
+                    Publish(state with { Stages = state.Stages.Add(new(stage.TurnId, stage.Stage)) });
+                    break;
+                case HandoffUpdate.ScryError e:
+                    var message = e.Kind == ScryErrorKind.Rejected
+                        ? "The scry response did not pass validation. Please try again."
+                        : "The scry could not complete. Please try again.";
+                    SetResponse(new(e.TurnId, HandoffResponseId.Scry, message, true, e.Kind,
+                        e.Kind == ScryErrorKind.Rejected ? InquiryResponseStatus.Rejected : InquiryResponseStatus.Interrupted));
+                    break;
+                case HandoffUpdate.ScryResult s:
+                    SetResponse(new(s.TurnId, s.ResponseId, s.Text));
+                    break;
+                case HandoffUpdate.Fallback f:
+                    Publish(state with { Trace = state.Trace.Add(new(f.TurnId, f.Reason)) });
+                    break;
+                case HandoffUpdate.OracleStarted:
+                    Publish(state with { Activity = InquiryActivity.Oracle });
+                    break;
+                case HandoffUpdate.OracleOutcome o:
+                    SetResponse(new(o.TurnId, o.ResponseId,
+                        o.IsError ? "The oracle could not complete. Please try again." : o.Text,
+                        o.IsError, Status: o.Status));
+                    break;
+                case HandoffUpdate.CreativeStarted c:
+                    Publish(state with { Activity = c.ResponseId == HandoffResponseId.Speculation
+                        ? InquiryActivity.Speculation : InquiryActivity.Apocrypha });
+                    break;
+                case HandoffUpdate.CreativeOutcome c:
+                    SetResponse(new(c.TurnId, c.ResponseId,
+                        c.Text ?? "The creative response could not be completed. Please try again.", c.Text is null,
+                        Status: c.Text is null && c.Status == InquiryResponseStatus.Accepted
+                            ? InquiryResponseStatus.Interrupted : c.Status));
+                    break;
+                case HandoffUpdate.Ready:
+                    projectionFinished = true;
+                    break;
+            }
+        }
+    }
+
+    // Caller holds gate. Never block the command on a view or silently skip a revision.
+    private void Publish(InquirySnapshot next)
+    {
+        state = next with { Revision = state.Revision + 1 };
+        for (var i = writers.Count - 1; i >= 0; i--)
+        {
+            if (writers[i].TryWrite(state)) continue;
+            writers[i].TryComplete(new InvalidOperationException("Display subscription fell behind. Attach again."));
+            writers.RemoveAt(i);
+        }
+    }
+}

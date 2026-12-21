@@ -818,6 +818,572 @@ OracleTrailPreview.Result OracleTrail(IReadOnlyList<OracleTrailPreview.ScryRecor
     OracleTrailPreview.BuildRecords(trail, omitted, oracleDocs, []);
 var oracleSearch = new OracleTopicSearch();
 var oracleComposer = new TopicOracle();
+{
+    IInquirySession api = new RunningInquirySession(sink =>
+        new Shell(TextWriter.Null, null, new StubLookup(), handoffUpdate: sink));
+    using var subscription = api.Attach();
+    Check(subscription.Initial.Activity == InquiryActivity.Ready, "CONTRACT engine implements frontend interface");
+}
+{
+    var store = RecordStore.FromPlaintext([
+        new("fixture-id", "Synthetic Match", "letter", "Fixture", "searchable body")]);
+    var session = new RunningInquirySession(sink => new Shell(TextWriter.Null, null,
+        new SessionCreativeLookup(true), records: store.CreateSession(), handoffUpdate: sink));
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "Synthetic")).GetAwaiter().GetResult(),
+        "TRANSCRIPT search fixture completes");
+    using var first = session.Attach();
+    var menuId = first.Initial.RecordSearch!.MenuId!.Value;
+    Check(first.Initial.Transcript is [
+        { Action: InquiryActionKind.Scour, Text: "Synthetic" },
+        { ResponseId: HandoffResponseId.RecordSearch, RecordSearch.Status: RecordSearchStatus.Success }],
+        "TRANSCRIPT structured record search follows its input");
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "\"")).GetAwaiter().GetResult() &&
+        session.SubmitInquiryAsync("another question").GetAwaiter().GetResult(),
+        "TRANSCRIPT later actions complete");
+    using var later = session.Attach();
+    Check(later.Initial.RecordSearch is null &&
+        later.Initial.Transcript is [
+            { TurnId: 1, Action: InquiryActionKind.Scour },
+            { TurnId: 1, ResponseId: HandoffResponseId.RecordSearch, RecordSearch: { Status: RecordSearchStatus.Success } },
+            { TurnId: 2, Action: InquiryActionKind.Scour },
+            { TurnId: 2, ResponseId: HandoffResponseId.RecordSearch, RecordSearch: { Status: RecordSearchStatus.InvalidQuery } },
+            { TurnId: 3, Action: InquiryActionKind.Scry },
+            { TurnId: 3, ResponseId: HandoffResponseId.Scry }] &&
+        !session.SelectRecordAsync(menuId, 1).GetAwaiter().GetResult(),
+        "TRANSCRIPT past search blocks persist while old choices expire");
+}
+{
+    var session = new RunningInquirySession(sink => new Shell(TextWriter.Null, null,
+        new ScryLookup(new TopicSearch(), new TopicComposer(), new TopicGraph()),
+        colorRoll: () => 99, handoffUpdate: sink));
+    using var slow = session.Attach();
+    for (var i = 0; i < 30; i++)
+        Check(session.SubmitInquiryAsync($"test {i}").GetAwaiter().GetResult(), "SESSION overflow fixture turn");
+    while (slow.Updates.TryRead(out _)) { }
+    var overflow = false;
+    try { slow.Updates.Completion.GetAwaiter().GetResult(); }
+    catch (InvalidOperationException) { overflow = true; }
+    using var reattached = session.Attach();
+    Check(overflow && reattached.Initial.Activity == InquiryActivity.Ready &&
+        reattached.Initial.Conversation.Any(x => x.TurnId == 30 && x.ResponseId == HandoffResponseId.Scry),
+        "SESSION slow subscriber detaches with error and reattaches to latest snapshot");
+}
+foreach (var explicitOracle in new[] { false, true })
+{
+    var failedSession = new RunningInquirySession(sink => new Shell(TextWriter.Null, null,
+        new ImmediateFailureLookup(), oraclePreview: OraclePacket, oracle: new ImmediateFailureOracle(), handoffUpdate: sink));
+    var failedTask = explicitOracle
+        ? failedSession.SubmitActionAsync(new(InquiryActionKind.Oracle, "test"))
+        : failedSession.SubmitInquiryAsync("test");
+    var propagated = false;
+    try { failedTask.GetAwaiter().GetResult(); } catch (InvalidOperationException) { propagated = true; }
+    using var failedView = failedSession.Attach();
+    Check(propagated && failedView.Initial.Activity == InquiryActivity.Ready &&
+        failedView.Initial.Conversation[^1] is { IsError: true, Status: InquiryResponseStatus.Interrupted } failure &&
+        failure.ResponseId == (explicitOracle ? HandoffResponseId.Oracle : HandoffResponseId.Scry) &&
+        !failure.Text.Contains("private"),
+        $"SESSION unexpected failure before fragments is visible and sanitized (oracle={explicitOracle})");
+}
+{
+    var store = RecordStore.FromPlaintext([
+        new("opaque-a", "Synthetic Alpha", "letter", "Sender", "record payload\n")]);
+    var opened = store.CreateSession();
+    var terminal = new StringWriter();
+    var session = new RunningInquirySession(sink => new Shell(terminal, null, new StubLookup(),
+        records: opened, handoffUpdate: sink));
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "Alpha")).GetAwaiter().GetResult(),
+        "SESSION record selection fixture");
+    using var first = session.Attach();
+    var menuId = first.Initial.RecordSearch!.MenuId!.Value;
+    Check(session.SelectRecordAsync(menuId, 1).GetAwaiter().GetResult(),
+        "SESSION offered record opens");
+    using var view = session.Attach();
+    Check(view.Initial.RecordSearch is null && view.Initial.Conversation[^1] is {
+        ResponseId: HandoffResponseId.Record, Text: "record payload\n", IsError: false } &&
+        opened.IsOpen("opaque-a") && terminal.ToString().EndsWith("record payload\n") &&
+        !session.SelectRecordAsync(menuId, 1).GetAwaiter().GetResult(),
+        "SESSION record payload retained once and choice consumed");
+    Check(view.Initial.Transcript is [
+        { TurnId: 1, Action: InquiryActionKind.Scour },
+        { TurnId: 1, ResponseId: HandoffResponseId.RecordSearch, RecordSearch.Rows.Length: 1 },
+        { TurnId: 2, Action: InquiryActionKind.RecordSelection },
+        { TurnId: 2, ResponseId: HandoffResponseId.Record, Text: "record payload\n" }],
+        "TRANSCRIPT record search precedes selected record without active choice");
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "Alpha")).GetAwaiter().GetResult(),
+        "SESSION record offer refreshed");
+    using var newer = session.Attach();
+    var newerId = newer.Initial.RecordSearch!.MenuId!.Value;
+    Check(newerId != menuId && !session.SelectRecordAsync(menuId, 1).GetAwaiter().GetResult(),
+        "SESSION stale record choice rejected");
+    using var afterStaleRecord = session.Attach();
+    Check(afterStaleRecord.Initial.RecordSearch?.MenuId == newerId &&
+        !session.SelectRecordAsync(newerId, 99).GetAwaiter().GetResult(),
+        "SESSION stale record choice preserves newer offer and invalid consumes it");
+    using var afterInvalidRecord = session.Attach();
+    Check(afterInvalidRecord.Initial.RecordSearch is null &&
+        !session.SelectRecordAsync(newerId, 1).GetAwaiter().GetResult(),
+        "SESSION invalid record choice expires menu");
+}
+{
+    var store = RecordStore.FromPlaintext([
+        new("unsafe-id", "Unsafe Fixture", "letter", "Sender", "bad\u0001payload")]);
+    var recordSession = store.CreateSession();
+    var session = new RunningInquirySession(sink => new Shell(TextWriter.Null, null, new StubLookup(),
+        records: recordSession, handoffUpdate: sink));
+    session.SubmitActionAsync(new(InquiryActionKind.Scour, "Unsafe")).GetAwaiter().GetResult();
+    using var menu = session.Attach();
+    Check(session.SelectRecordAsync(menu.Initial.RecordSearch!.MenuId!.Value, 1).GetAwaiter().GetResult(),
+        "SESSION unsafe record request completes");
+    using var view = session.Attach();
+    Check(view.Initial.Conversation[^1] is { ResponseId: HandoffResponseId.Record, IsError: true } &&
+        !recordSession.IsOpen("unsafe-id") && !view.Initial.Conversation[^1].Text.Contains("payload"),
+        "SESSION unsafe record body is not opened or projected");
+}
+{
+    var recordStore = RecordStore.FromPlaintext([
+        new("id-a", "Synthetic Alpha", "letter", "Synthetic Sender", "secret body keyword"),
+        new("id-b", "Synthetic Beta", "letter", "Synthetic Sender", "another keyword body")]);
+    var terminal = new StringWriter();
+    var recordSession = recordStore.CreateSession();
+    var session = new RunningInquirySession(sink => new Shell(terminal, null, new StubLookup(),
+        records: recordSession, scourPolicy: new ScourDisplayPolicy(1, [ScourColumn.Title]),
+        handoffUpdate: sink));
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "keyword")).GetAwaiter().GetResult(),
+        "SESSION record search completes");
+    using var found = session.Attach();
+    Check(found.Initial.RecordSearch is { Status: RecordSearchStatus.Success, More: true } report &&
+        report.Rows.Length == 1 && report.Rows[0].Cells is [{ Column: ScourColumn.Title }] &&
+        !report.Rows[0].Cells.Any(c => c.Value.Contains("secret") || c.Value.Contains("id-")) &&
+        terminal.ToString().Contains("[more results omitted]") && recordSession.OpenedRecords().Count == 0,
+        "SESSION record search exposes only configured safe metadata");
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "\"")).GetAwaiter().GetResult(),
+        "SESSION invalid record search completes");
+    using var invalid = session.Attach();
+    Check(invalid.Initial.RecordSearch is { Status: RecordSearchStatus.InvalidQuery, Rows.Length: 0 } &&
+        terminal.ToString().Contains("Invalid scour query."),
+        "SESSION invalid record search replaces prior result");
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "nomatchingfixture")).GetAwaiter().GetResult(),
+        "SESSION empty record search completes");
+    using var emptyRecordSearch = session.Attach();
+    Check(emptyRecordSearch.Initial.RecordSearch is { Status: RecordSearchStatus.Success, Rows.Length: 0, More: false },
+        "SESSION no record matches differs from invalid query");
+}
+{
+    var session = new RunningInquirySession(sink => new Shell(TextWriter.Null, null, new StubLookup(), handoffUpdate: sink));
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Scour, "anything")).GetAwaiter().GetResult(),
+        "SESSION unavailable record search completes");
+    using var view = session.Attach();
+    Check(view.Initial.RecordSearch is { Status: RecordSearchStatus.Unavailable, Rows.Length: 0 },
+        "SESSION unavailable record search is explicit");
+}
+{
+    var relatedSearchFixture = new TopicSearch();
+    var terminal = new StringWriter();
+    var session = new RunningInquirySession(sink => new Shell(terminal, null,
+        new ScryLookup(relatedSearchFixture, new TopicComposer(), new TopicGraph()), handoffUpdate: sink));
+    Check(session.SubmitInquiryAsync("initial").GetAwaiter().GetResult(), "SESSION related fixture");
+    using var first = session.Attach();
+    var offered = first.Initial.RelatedTopics!;
+    Check(offered.Titles.SequenceEqual(["--one-call", "Incoming", "Later"]) &&
+        terminal.ToString().Contains("[RELATED TOPICS]"),
+        "SESSION related snapshot matches CLI menu");
+    Check(session.SelectRelatedTopicAsync(offered.Id, 1).GetAwaiter().GetResult() &&
+        relatedSearchFixture.Queries.Last() == "--one-call",
+        "SESSION offered related title selects literal scry");
+    using var next = session.Attach();
+    var replacement = next.Initial.RelatedTopics!;
+    Check(replacement.Id != offered.Id &&
+        !session.SelectRelatedTopicAsync(offered.Id, 1).GetAwaiter().GetResult(),
+        "SESSION stale related choice rejected");
+    using var afterStale = session.Attach();
+    Check(afterStale.Initial.RelatedTopics?.Id == replacement.Id,
+        "SESSION stale related choice does not dismiss current menu");
+    Check(!session.SelectRelatedTopicAsync(replacement.Id, 99).GetAwaiter().GetResult(),
+        "SESSION invalid related index rejected");
+    using var afterInvalid = session.Attach();
+    Check(afterInvalid.Initial.RelatedTopics is null &&
+        !session.SelectRelatedTopicAsync(replacement.Id, 1).GetAwaiter().GetResult(),
+        "SESSION invalid related choice expires its menu");
+    Check(session.SubmitInquiryAsync("another").GetAwaiter().GetResult(), "SESSION new related menu");
+    using var beforeDismiss = session.Attach();
+    var dismissed = beforeDismiss.Initial.RelatedTopics!;
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Speculation, "other")).GetAwaiter().GetResult(),
+        "SESSION other action dismisses related menu");
+    using var afterDismiss = session.Attach();
+    Check(afterDismiss.Initial.RelatedTopics is null &&
+        !session.SelectRelatedTopicAsync(dismissed.Id, 1).GetAwaiter().GetResult(),
+        "SESSION unrelated action expires related menu");
+}
+{
+    var oracleRelatedSearch = new OracleTopicSearch();
+    var relatedTerminal = new StringWriter();
+    var session = new RunningInquirySession(sink => new Shell(relatedTerminal, null,
+        new ScryLookup(oracleRelatedSearch, new TopicComposer(), new TopicGraph()),
+        oraclePreview: OraclePacket, oracle: new TopicOracle(), handoffUpdate: sink));
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Oracle)).GetAwaiter().GetResult(),
+        "SESSION oracle related fixture");
+    using var view = session.Attach();
+    Check(view.Initial.RelatedTopics is { Titles.Length: 3 } menu &&
+        menu.Titles.SequenceEqual(["--one-call", "Incoming", "Later"]) &&
+        relatedTerminal.ToString().Contains("1. --one-call"),
+        "SESSION oracle related menu projected");
+}
+foreach (var mode in new[] { InquiryActionKind.Oracle, InquiryActionKind.Speculation, InquiryActionKind.Apocrypha })
+foreach (var outcome in new[] { "accepted", "rejected", "interrupted", "unexpected" })
+{
+    using var entered = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var terminal = new StringWriter();
+    var display = new ProvisionalDisplay(terminal);
+    display.SetEnabled("synthetic", true);
+    var provider = new StreamingCreativeFixture(display, entered, release, mode == InquiryActionKind.Oracle ? "oracle" : "creative", outcome);
+    var session = new RunningInquirySession(sink => new Shell(terminal, null,
+        new SessionCreativeLookup(true), provider, apocrypha: provider, oraclePreview: OraclePacket,
+        oracle: provider, provisionalDisplay: display, handoffUpdate: sink));
+    if (mode == InquiryActionKind.Apocrypha)
+        Check(session.SubmitInquiryAsync("seed").GetAwaiter().GetResult(), "SESSION explicit apocrypha seed");
+    var task = session.SubmitActionAsync(new(mode, "--literal question"));
+    try
+    {
+        Check(entered.Wait(TimeSpan.FromSeconds(5)), "SESSION explicit provider reached");
+        using var mid = session.Attach();
+        var id = mode switch { InquiryActionKind.Oracle => HandoffResponseId.Oracle,
+            InquiryActionKind.Speculation => HandoffResponseId.Speculation, _ => HandoffResponseId.Apocrypha };
+        Check(mid.Initial.Conversation[^1] is { Text: "draft piece", Status: InquiryResponseStatus.Provisional } line &&
+            line.ResponseId == id && provider.Query == "--literal question" &&
+            mid.Initial.Conversation[^2].Action == mode &&
+            !session.SubmitActionAsync(new(InquiryActionKind.Oracle, "busy")).GetAwaiter().GetResult(),
+            "SESSION explicit typed action preserves literal query and provisional mode");
+        release.Set();
+        if (outcome == "unexpected")
+        {
+            var threw = false;
+            try { task.GetAwaiter().GetResult(); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "SESSION explicit unexpected failure reported");
+        }
+        else Check(task.GetAwaiter().GetResult(), "SESSION explicit command completes");
+        using var final = session.Attach();
+        var explicitResult = final.Initial.Conversation[^1];
+        var status = outcome switch { "accepted" => InquiryResponseStatus.Accepted,
+            "rejected" => InquiryResponseStatus.Rejected, _ => InquiryResponseStatus.Interrupted };
+        Check(explicitResult.ResponseId == id && explicitResult.Status == status &&
+            final.Initial.Activity == InquiryActivity.Ready &&
+            final.Initial.Conversation.Count(x => x.TurnId == explicitResult.TurnId && x.ResponseId == id) == 1 &&
+            terminal.ToString().Split("draft piece").Length == 2,
+            $"SESSION explicit action streaming disposition ({mode}, {outcome})");
+    }
+    finally { release.Set(); }
+}
+{
+    using var entered = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim(true);
+    var terminal = new StringWriter();
+    var display = new ProvisionalDisplay(terminal);
+    var provider = new StreamingCreativeFixture(display, entered, release, "oracle", "accepted");
+    var session = new RunningInquirySession(sink => new Shell(terminal, null,
+        new SessionCreativeLookup(true), provider, apocrypha: provider, oraclePreview: OraclePacket,
+        oracle: provider, provisionalDisplay: display, handoffUpdate: sink));
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Oracle)).GetAwaiter().GetResult() &&
+        provider.Query == "What is Orr?", "SESSION explicit oracle defaults without prior inquiry");
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Speculation)).GetAwaiter().GetResult() &&
+        provider.Query == "What is Orr?", "SESSION explicit questionless speculation uses latest query");
+    Check(session.SubmitActionAsync(new(InquiryActionKind.Apocrypha, "question")).GetAwaiter().GetResult(),
+        "SESSION unqualified apocrypha completes");
+    using var view = session.Attach();
+    Check(view.Initial.Conversation[^1] is { ResponseId: HandoffResponseId.Apocrypha, IsError: true } &&
+        terminal.ToString().Contains("Apocrypha requires a validated"),
+        "SESSION unqualified apocrypha fails before provider and returns ready");
+}
+foreach (var mode in new[] { "oracle", "speculation", "apocrypha" })
+foreach (var outcome in new[] { "accepted", "rejected", "interrupted", "unexpected" })
+{
+    using var entered = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var terminal = new StringWriter();
+    var display = new ProvisionalDisplay(terminal);
+    display.SetEnabled("synthetic", true);
+    var provider = new StreamingCreativeFixture(display, entered, release, mode, outcome);
+    var session = new RunningInquirySession(sink => new Shell(terminal, null,
+        mode == "oracle" ? new ScryLookup(new EmptySearch(), new TopicComposer()) : new SessionCreativeLookup(mode == "apocrypha"),
+        provider, apocrypha: provider, colorRoll: () => 0, oraclePreview: OraclePacket,
+        oracle: provider, provisionalDisplay: display, handoffUpdate: sink));
+    if (mode != "oracle")
+        for (var i = 0; i < 4; i++)
+            Check(session.SubmitInquiryAsync("unlock").GetAwaiter().GetResult(), "SESSION streaming color unlock");
+    var operation = session.SubmitInquiryAsync("trigger");
+    try
+    {
+        Check(entered.Wait(TimeSpan.FromSeconds(5)), "SESSION streaming continuation reached");
+        var turnNumber = mode == "oracle" ? 1 : 5;
+        var id = mode switch { "oracle" => HandoffResponseId.Oracle, "speculation" => HandoffResponseId.Speculation,
+            _ => HandoffResponseId.Apocrypha };
+        using var mid = session.Attach();
+        Check(mid.Initial.Conversation[^1] is { Status: InquiryResponseStatus.Provisional, Text: "draft piece" } line &&
+            line.ResponseId == id && line.TurnId == turnNumber &&
+            !provider.History.Any(x => x.Response.Contains("draft piece")),
+            "SESSION continuation fragment is provisional and excluded from history");
+        release.Set();
+        if (outcome == "unexpected")
+        {
+            var threw = false;
+            try { operation.GetAwaiter().GetResult(); } catch (InvalidOperationException) { threw = true; }
+            Check(threw, "SESSION unexpected continuation failure reported");
+        }
+        else Check(operation.GetAwaiter().GetResult(), "SESSION streaming continuation completes");
+        using var final = session.Attach();
+        var response = final.Initial.Conversation[^1];
+        var status = outcome switch { "accepted" => InquiryResponseStatus.Accepted,
+            "rejected" => InquiryResponseStatus.Rejected, _ => InquiryResponseStatus.Interrupted };
+        Check(final.Initial.Activity == InquiryActivity.Ready && response.TurnId == turnNumber &&
+            response.ResponseId == id && response.Status == status &&
+            final.Initial.Conversation.Count(x => x.TurnId == turnNumber && x.ResponseId == id) == 1 &&
+            (outcome == "accepted" ? response.Text == "final creative" : !response.Text.Contains("draft piece")) &&
+            terminal.ToString().Split("draft piece").Length == 2,
+            $"SESSION continuation replaces provisional once ({mode}, {outcome})");
+    }
+    finally { release.Set(); }
+}
+foreach (var streamOutcome in new[] { "accepted", "rejected", "interrupted", "unexpected" })
+{
+    using var started = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var terminal = new StringWriter();
+    var display = new ProvisionalDisplay(terminal);
+    display.SetEnabled("synthetic", true);
+    var lookup = new SessionStreamingLookup(display, started, release, streamOutcome);
+    var session = new RunningInquirySession(sink => new Shell(terminal, null, lookup,
+        provisionalDisplay: display, handoffUpdate: sink));
+    var operation = session.SubmitInquiryAsync("stream test");
+    try
+    {
+        Check(started.Wait(TimeSpan.FromSeconds(5)), "SESSION factual stream reached");
+        using var view = session.Attach();
+        Check(view.Initial.Conversation is [_, { TurnId: 1, ResponseId: HandoffResponseId.Scry,
+            Text: "draft fragment", Status: InquiryResponseStatus.Provisional }],
+            "SESSION factual fragment visible as provisional on attachment");
+        release.Set();
+        if (streamOutcome == "unexpected")
+        {
+            var failed = false;
+            try { operation.GetAwaiter().GetResult(); } catch (InvalidOperationException) { failed = true; }
+            Check(failed, "SESSION unexpected failure reported");
+        }
+        else Check(operation.GetAwaiter().GetResult(), "SESSION factual stream completes");
+        using var final = session.Attach();
+        var response = final.Initial.Conversation[^1];
+        var expectedStatus = streamOutcome switch {
+            "accepted" => InquiryResponseStatus.Accepted,
+            "rejected" => InquiryResponseStatus.Rejected,
+            _ => InquiryResponseStatus.Interrupted
+        };
+        Check(final.Initial.Activity == InquiryActivity.Ready && final.Initial.Conversation.Count == 2 &&
+            response.ResponseId == HandoffResponseId.Scry && response.Status == expectedStatus &&
+            (streamOutcome == "accepted" ? response.Text == "final answer" : !response.Text.Contains("draft fragment")) &&
+            terminal.ToString().Split("draft fragment").Length == 2,
+            $"SESSION factual stream replaces provisional once ({streamOutcome})");
+    }
+    finally { release.Set(); }
+}
+{
+    foreach (var noHits in new[] { false, true })
+    {
+        var terminal = new StringWriter();
+        IKnowledgeSearch fixture = noHits ? new EmptySearch() : new TopicSearch();
+        var session = new RunningInquirySession(sink => new Shell(terminal, null,
+            new ScryLookup(fixture, new TopicComposer(), new TopicGraph()),
+            oraclePreview: OraclePacket, oracle: new TopicOracle(), handoffUpdate: sink));
+        Check(session.SubmitInquiryAsync("stage test").GetAwaiter().GetResult(), "SESSION stage fixture completes");
+        using var view = session.Attach();
+        var stages = view.Initial.Stages.Select(s => s.Stage).ToArray();
+        var expected = noHits ? new[] { ScryStage.Search } :
+            new[] { ScryStage.Search, ScryStage.Selection, ScryStage.Composition, ScryStage.Validation };
+        Check(stages.SequenceEqual(expected) && view.Initial.Stages.All(s => s.TurnId == 1) &&
+            terminal.ToString().Contains("[DOWSING]") &&
+            terminal.ToString().Contains("[AUGURY]") == !noHits,
+            $"SESSION reports only reached factual stages (no hits={noHits})");
+    }
+}
+foreach (var failLookup in new[] { false, true })
+{
+    var terminal = new StringWriter();
+    var failureSession = new RunningInquirySession(sink => new Shell(terminal, null,
+        new ScryLookup(new TopicSearch(), failLookup ? new TimingFailingSelector() : new TopicComposer { Reject = true }),
+        handoffUpdate: sink));
+    Check(failureSession.SubmitInquiryAsync("synthetic tile").GetAwaiter().GetResult(),
+        "SESSION recoverable scry outcome completes submission");
+    using var failedView = failureSession.Attach();
+    Check(failedView.Initial.Activity == InquiryActivity.Ready && failedView.Initial.Trace.IsEmpty &&
+        failedView.Initial.Conversation is [_, { ResponseId: HandoffResponseId.Scry, IsError: true } errorLine] &&
+        errorLine.ScryError == (failLookup ? ScryErrorKind.LookupFailed : ScryErrorKind.Rejected) &&
+        !errorLine.Text.Contains("private failure") && !errorLine.Text.Contains("source text") &&
+        terminal.ToString().Contains(failLookup ? "private failure" : "could not produce an acceptable entry"),
+        $"SESSION factual error is typed and recoverable (lookup failure={failLookup})");
+}
+{
+    var normalTerminal = new StringWriter();
+    var autoCreative = new TopicSpeculation();
+    var normal = new RunningInquirySession(sink => new Shell(normalTerminal, null,
+        new ScryLookup(new TopicSearch(), new TopicComposer(), new TopicGraph()), autoCreative,
+        colorRoll: () => 0, handoffUpdate: sink));
+    Check(normal.SubmitInquiryAsync("first tile").GetAwaiter().GetResult() &&
+        normal.SubmitInquiryAsync("second tile").GetAwaiter().GetResult(),
+        "SESSION ordinary accepted scrys complete");
+    using var view = normal.Attach();
+    Check(view.Initial.Activity == InquiryActivity.Ready && view.Initial.Trace.IsEmpty &&
+        view.Initial.Conversation is [
+            { TurnId: 1, ResponseId: null, Text: "first tile" },
+            { TurnId: 1, ResponseId: HandoffResponseId.Scry, Text: "A synthesized answer.", IsError: false },
+            { TurnId: 2, ResponseId: null, Text: "second tile" },
+            { TurnId: 2, ResponseId: HandoffResponseId.Scry, Text: "A synthesized answer.", IsError: false }] &&
+        normalTerminal.ToString().Split("A synthesized answer.").Length == 3,
+        "SESSION ordinary scrys present one final answer per turn without an oracle fallback");
+    normal.SubmitInquiryAsync("third tile").GetAwaiter().GetResult();
+    normal.SubmitInquiryAsync("fourth tile").GetAwaiter().GetResult();
+    var completed = normal.SubmitInquiryAsync("fifth tile").GetAwaiter().GetResult();
+    using var afterCreative = normal.Attach();
+    Check(completed && autoCreative.Calls == 1 && afterCreative.Initial.Activity == InquiryActivity.Ready &&
+        afterCreative.Initial.Conversation[^2] is { TurnId: 5, ResponseId: HandoffResponseId.Scry } &&
+        afterCreative.Initial.Conversation[^1] is { TurnId: 5, ResponseId: HandoffResponseId.Speculation, Text: "Synthetic speculation." },
+        "SESSION automatic speculation follows factual answer within the turn");
+}
+foreach (var apoMode in new[] { false, true })
+foreach (var failCreative in new[] { false, true })
+{
+    using var entered = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var creative = new SessionCreativeFixture(entered, release) { Fail = failCreative };
+    var terminal = new StringWriter();
+    var session = new RunningInquirySession(sink => new Shell(terminal, null,
+        new SessionCreativeLookup(apoMode), creative, apocrypha: creative, colorRoll: () => 0,
+        handoffUpdate: sink));
+    for (var i = 0; i < 4; i++)
+        Check(session.SubmitInquiryAsync("unlock").GetAwaiter().GetResult(), "SESSION creative gate unlock");
+    var operation = session.SubmitInquiryAsync("trigger");
+    try
+    {
+        Check(entered.Wait(TimeSpan.FromSeconds(5)), "SESSION creative provider reached");
+        using var view = session.Attach();
+        var responseId = apoMode ? HandoffResponseId.Apocrypha : HandoffResponseId.Speculation;
+        Check(view.Initial.Activity == (apoMode ? InquiryActivity.Apocrypha : InquiryActivity.Speculation) &&
+            view.Initial.Conversation[^1] is { TurnId: 5, ResponseId: HandoffResponseId.Scry },
+            "SESSION creative start is observable after factual answer");
+        release.Set();
+        Check(operation.GetAwaiter().GetResult(), "SESSION creative completion");
+        using var final = session.Attach();
+        var line = final.Initial.Conversation[^1];
+        Check(final.Initial.Activity == InquiryActivity.Ready && line.TurnId == 5 && line.ResponseId == responseId &&
+            line.IsError == failCreative && (failCreative ? !line.Text.Contains("private") : line.Text == "Synthetic creative.") &&
+            terminal.ToString().Contains(failCreative ? "private creative failure" : "Synthetic creative."),
+            $"SESSION creative outcome follows factual answer and preserves CLI (apo={apoMode}, fail={failCreative})");
+    }
+    finally { release.Set(); }
+}
+{
+    var lookup = new TriggerFailureLookup();
+    var creative = new TopicApocrypha();
+    var rolls = 0;
+    var terminal = new StringWriter();
+    var session = new RunningInquirySession(sink => new Shell(terminal, null, lookup,
+        apocrypha: creative, colorRoll: () => { rolls++; return 99; }, handoffUpdate: sink));
+    for (var i = 0; i < 4; i++)
+        Check(session.SubmitInquiryAsync($"prior {i}").GetAwaiter().GetResult(), "SESSION trigger gate unlock");
+    lookup.Fail = true;
+    Check(session.SubmitInquiryAsync("failure").GetAwaiter().GetResult(), "SESSION trigger error completes");
+    using var view = session.Attach();
+    Check(view.Initial.Activity == InquiryActivity.Ready && view.Initial.Conversation[^1] is
+        { TurnId: 5, ResponseId: HandoffResponseId.Scry, Text: "Factual." } &&
+        view.Initial.Diagnostics is [{ TurnId: 5, Kind: InquiryDiagnosticKind.ApocryphaRelationshipFailure }] &&
+        creative.Calls == 0 && rolls == 0 &&
+        terminal.ToString().Contains("Apocrypha could not check evidence relationships.") &&
+        !terminal.ToString().Contains("private graph detail"),
+        "SESSION trigger relationship failure is diagnostic, preserves scry and returns ready");
+    lookup.Fail = false;
+    Check(session.SubmitInquiryAsync("retry").GetAwaiter().GetResult() && lookup.Checks == 2,
+        "SESSION trigger relationship failure allows later inquiry");
+}
+foreach (var rejected in new[] { false, true })
+{
+    using var entered = new ManualResetEventSlim();
+    using var release = new ManualResetEventSlim();
+    var fake = new TopicOracle { Reject = rejected, OnCall = () =>
+    {
+        entered.Set();
+        if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+    }};
+    var running = new RunningInquirySession(sink => new Shell(TextWriter.Null, null,
+        new ScryLookup(new EmptySearch(), new TopicComposer()), oraclePreview: OraclePacket,
+        oracle: fake, handoffUpdate: sink));
+    using var firstView = running.Attach();
+    var execution = running.SubmitInquiryAsync("missing tile");
+    try
+    {
+        Check(entered.Wait(TimeSpan.FromSeconds(5)), "SESSION oracle reached");
+        using var detached = running.Attach();
+        detached.Dispose();
+        using var secondView = running.Attach();
+        var mid = secondView.Initial;
+        Check(mid.Activity == InquiryActivity.Oracle && mid.Conversation is
+            [{ Text: "missing tile" }, { ResponseId: HandoffResponseId.Scry }] &&
+            mid.Trace is [{ Reason: FallbackReason.NoMatch }] &&
+            !running.SubmitInquiryAsync("busy tile").GetAwaiter().GetResult(),
+            "SESSION attachment captures handoff and busy submission starts no turn");
+        release.Set();
+        Check(execution.GetAwaiter().GetResult(), "SESSION command completed");
+        var early = new List<InquirySnapshot>();
+        var late = new List<InquirySnapshot>();
+        while (firstView.Updates.TryRead(out var a)) early.Add(a);
+        while (secondView.Updates.TryRead(out var b)) late.Add(b);
+        Check(firstView.Initial.Revision == 0 && early.Select(x => x.Revision)
+            .SequenceEqual(Enumerable.Range(1, early.Count).Select(x => (long)x)) &&
+            late.Count > 0 && late[0].Revision == mid.Revision + 1 &&
+            early.Where(x => x.Revision > mid.Revision).SequenceEqual(late) &&
+            late[^1].Activity == InquiryActivity.Ready && late[^1].Conversation is
+            [{ Text: "missing tile" }, { ResponseId: HandoffResponseId.Scry },
+             { ResponseId: HandoffResponseId.Oracle, IsError: var error }] && error == rejected &&
+            late[^1].Trace.Length == 1 && fake.Calls == 1 && detached.Updates.Completion.IsCompletedSuccessfully,
+            "SESSION observers converge without gaps across oracle success or rejection");
+    }
+    finally { release.Set(); }
+}
+// Observe the handoff inside the composer, before any answer can be rendered.
+// The host's StringReader does not echo input; prompts here are host output only.
+foreach (var reject in new[] { false, true })
+{
+    const string inquiry = "missing synthetic tile";
+    const string noMatchText = "No matching material was found in the experimental corpus.";
+    var terminal = new StringWriter();
+    string? atHandoff = null;
+    var updates = new List<HandoffUpdate>();
+    var atCall = 0;
+    var controlled = new TopicOracle { Reject = reject, OnCall = () => { atHandoff = terminal.ToString(); atCall = updates.Count; } };
+    var hostShell = new Shell(terminal, null, new ScryLookup(new EmptySearch(), new TopicComposer()),
+        oraclePreview: OraclePacket, oracle: controlled, handoffUpdate: updates.Add);
+    new InteractiveSession(new StringReader($"scry {inquiry}\nhelp\nexit\n"), terminal, hostShell).Run();
+
+    var heading = atHandoff?.IndexOf("[SCRY]", StringComparison.Ordinal) ?? -1;
+    var noMatchPosition = atHandoff?.IndexOf(noMatchText, StringComparison.Ordinal) ?? -1;
+    var handoff = atHandoff?.IndexOf("[ORACLE] (automatic)", StringComparison.Ordinal) ?? -1;
+    Check(heading >= 0 && heading < noMatchPosition && noMatchPosition < handoff && controlled.Calls == 1 &&
+        controlled.Packet?.Query == inquiry && controlled.History is
+            [{ Kind: "scry", Query: inquiry, Response: noMatchText, CurrentTurn: true }],
+        $"UI-HANDOFF no-match displayed and recorded before oracle (reject={reject})");
+    var outcome = reject ? "The oracle could not produce an acceptable response. Please try again." : "Oracle answer.";
+    var handoffUpdates = updates.Where(u => u is not HandoffUpdate.StageReached).ToArray();
+    Check(atCall == 5 && handoffUpdates is [
+        HandoffUpdate.Inquiry { Query: inquiry },
+        HandoffUpdate.ScryResult { Text: noMatchText, ResponseId: var scryId },
+        HandoffUpdate.Fallback { Reason: FallbackReason.NoMatch },
+        HandoffUpdate.OracleStarted { ResponseId: var oracleId },
+        HandoffUpdate.OracleOutcome { ResponseId: var completedId, IsError: var failed, Text: var text },
+        HandoffUpdate.Ready] && scryId != oracleId && oracleId == completedId &&
+        failed == reject && text == outcome && updates.Select(u => u.TurnId).Distinct().Count() == 1,
+        $"UI-HANDOFF typed progress and outcome are ordered within one turn (reject={reject})");
+    var after = terminal.ToString()[(atHandoff?.Length ?? 0)..];
+    Check(after.Split(outcome, StringSplitOptions.None).Length == 2 &&
+        after.IndexOf(outcome, StringComparison.Ordinal) < after.IndexOf("> [HELP]", StringComparison.Ordinal) &&
+        !after.Contains(noMatchText) && after.Contains("> [EXIT]"),
+        $"UI-HANDOFF one oracle outcome before next CLI prompt (reject={reject})");
+}
 var earlyOracle = new TopicOracle();
 var earlyOracleOutput = new StringWriter();
 var earlyOracleShell = new Shell(earlyOracleOutput, null,
@@ -1133,11 +1699,12 @@ sealed class OracleSessionGraph : IEdgeWalkGraph
 }
 sealed class TopicOracle : IOracleComposer
 {
+    public Action? OnCall;
     public int Calls;
     public bool Reject;
     public OfflineOraclePacket.Packet? Packet;
     public IReadOnlyList<SessionExchange> History = [];
-    public string Oracle(OfflineOraclePacket.Packet packet) { Calls++; Packet = packet; return Reject ? "" : "Oracle answer."; }
+    public string Oracle(OfflineOraclePacket.Packet packet) { Calls++; Packet = packet; OnCall?.Invoke(); return Reject ? "" : "Oracle answer."; }
     public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
     { History = history; return Oracle(packet); }
 }
@@ -1161,6 +1728,98 @@ sealed class TopicColorSearch : IKnowledgeSearch
         Calls++;
         return new TopicSearch().Search(inquiry).Select(hit =>
             hit with { Section = hit.Section with { Text = $"source text {inquiry}" } }).ToArray();
+    }
+}
+sealed class ImmediateFailureLookup : ILookup
+{
+    public string Lookup(string inquiry) => throw new InvalidOperationException("private failure");
+}
+sealed class ImmediateFailureOracle : IOracleComposer
+{
+    public string Oracle(OfflineOraclePacket.Packet packet) => throw new InvalidOperationException("private failure");
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history) => Oracle(packet);
+}
+sealed class StreamingCreativeFixture(ProvisionalDisplay display, ManualResetEventSlim entered,
+    ManualResetEventSlim release, string mode, string outcome) : IOracleComposer, ISpeculation, IApocrypha
+{
+    public IReadOnlyList<SessionExchange> History = [];
+    public string? Query;
+    public string Oracle(OfflineOraclePacket.Packet packet) => Run();
+    public string Oracle(OfflineOraclePacket.Packet packet, IReadOnlyList<SessionExchange> history)
+    { History = history.ToArray(); Query = packet.Query; return Run(); }
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
+    { History = history.ToArray(); Query = query; return Run(); }
+    public string Generate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null)
+    { History = history.ToArray(); Query = query; return Run(); }
+    private string Run()
+    {
+        display.Write("synthetic", "draft ");
+        display.Write("synthetic", "piece");
+        entered.Set();
+        if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+        if (outcome == "unexpected") throw new InvalidOperationException("private");
+        if (outcome == "interrupted") throw new ScryException("private");
+        if (outcome == "rejected")
+        {
+            if (mode == "oracle") return "";
+            throw new CreativeValidationException("private");
+        }
+        return "final creative";
+    }
+}
+sealed class SessionStreamingLookup(ProvisionalDisplay display, ManualResetEventSlim started,
+    ManualResetEventSlim release, string outcome) : IScryOutcomeLookup
+{
+    public string Lookup(string inquiry) => throw new NotSupportedException();
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null)
+    {
+        display.Write("synthetic", "draft fragment");
+        started.Set();
+        if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+        if (outcome == "interrupted") throw new ScryException("private interruption");
+        if (outcome == "unexpected") throw new InvalidOperationException("private unexpected failure");
+        trace(outcome == "accepted" ? "state=validate valid=true" : "state=validate valid=false");
+        return new(outcome == "accepted" ? "final answer" : "Rejected.", outcome == "accepted",
+            outcome == "accepted" ? true : null, false, []);
+    }
+}
+sealed class TriggerFailureLookup : IScryOutcomeLookup, IEvidenceRelationships
+{
+    public bool Fail;
+    public int Checks;
+    public string Lookup(string inquiry) => "Factual.";
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
+        new("Factual.", true, true, false, [new LocalEvidence(new CompositionEvidence(inquiry, "", "body"), inquiry)]);
+    public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
+    {
+        Checks++;
+        if (Fail) throw new InvalidOperationException("private graph detail");
+        return new HashSet<string>();
+    }
+}
+sealed class SessionCreativeLookup(bool sufficient) : IScryOutcomeLookup, IApocryphaNeighbors
+{
+    public string Lookup(string inquiry) => "Factual.";
+    public ValidatedScryOutcome LookupOutcome(string inquiry, Action<string> trace, Action<string>? researchTrace = null) =>
+        new("Factual.", true, sufficient, false, Enumerable.Range(0, 6)
+            .Select(i => new LocalEvidence(new CompositionEvidence($"title{i}", "", $"body{i}"), $"path{i}")).ToArray());
+    public ApocryphaNeighbors FetchNeighbors(IReadOnlyCollection<string> anchors) => new([], 0);
+}
+sealed class SessionCreativeFixture(ManualResetEventSlim entered, ManualResetEventSlim release) : ISpeculation, IApocrypha
+{
+    public bool Fail;
+    public string Speculate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null) => Run();
+    public string Generate(string? query, IReadOnlyList<SessionExchange> history,
+        IReadOnlyList<CompositionEvidence> pastEvidence, bool newSearch, string? startLabel = null) => Run();
+    private string Run()
+    {
+        entered.Set();
+        if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+        if (Fail) throw new ScryException("private creative failure");
+        return "Synthetic creative.";
     }
 }
 sealed class TopicSpeculation : ISpeculation

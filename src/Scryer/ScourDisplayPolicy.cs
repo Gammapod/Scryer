@@ -2,8 +2,6 @@ namespace Scryer;
 
 // Application-owned defaults: change the limit or column order here.
 // Only fields already present in the record descriptor can be displayed.
-public enum ScourColumn { Id, Title, Type, Sender }
-
 public sealed class ScourDisplayPolicy
 {
     public static ScourDisplayPolicy Default { get; } = new(10,

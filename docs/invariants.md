@@ -252,6 +252,28 @@ Open state is in memory only. The session log redacts read inputs, but can recor
 payload output; terminal echo and external capture are outside its control.
 This is not a security guarantee.
 
+The experimental session API's typed scour projects the configured safe
+metadata columns only, in display order, without opening a record or returning
+its payload. `SESSION record search exposes only configured safe metadata`,
+`SESSION invalid record search replaces prior result`, `SESSION no record
+matches differs from invalid query`, and `SESSION unavailable record search is
+explicit` in `TwoCallChecks` exercise synthetic result, omission, and failure
+cases. `SESSION record payload retained once and choice consumed`, `SESSION
+stale record choice rejected`, `SESSION stale record choice preserves newer
+offer and invalid consumes it`, `SESSION invalid record choice expires menu`,
+and `SESSION unsafe record body is not opened or projected` cover synthetic
+keyless selection, display scrollback, stale/invalid selection and payload
+validation. Explicit reads by ID and key-bearing reads are not projected.
+Unsafe-metadata omission has no dedicated session-projection test.
+
+`TRANSCRIPT structured record search follows its input`, `TRANSCRIPT past
+search blocks persist while old choices expire`, and `TRANSCRIPT record
+search precedes selected record without active choice` in `TwoCallChecks`
+exercise a structured, ordered transcript result distinct from the ephemeral
+current selection. The transcript retains the same safe displayed metadata,
+not record bodies until opened; expired menu IDs cannot be used for selection.
+The Avalonia transcript presentation remains an experiment awaiting review.
+
 A safe successful read additionally records a labeled primary source in the
 ten-command recent-read view; a successful reread refreshes its position. Failed
 reads do not add or refresh an entry. The recent view is separate from accessed
@@ -764,6 +786,16 @@ dismissal including blank input, out-of-range input expiration, retired one-call
 relationship failure and subsequent recovery, and menu ordering after automatic
 speculation and apocrypha. They are synthetic and offline; they do not assess
 live relevance.
+
+The in-process view projects the shell's offered titles and a menu ID.
+`SESSION related snapshot matches CLI menu`, `SESSION offered related title
+selects literal scry`, `SESSION stale related choice rejected`, `SESSION stale
+related choice does not dismiss current menu`, `SESSION invalid related choice
+expires its menu`, `SESSION unrelated action expires related menu`, and
+`SESSION oracle related menu projected` in `TwoCallChecks` cover the typed
+view and shell-owned choice validation. The typed API rejects stale or invalid
+choices without starting a turn; a stale ID does not consume a newer offer.
+The API's busy-choice boundary has no dedicated check.
 
 **Tests:** `TwoCallChecks` named checks `ORACLE-RELATED fallback ranks direct topics once without extra provider`,
 `ORACLE-RELATED selection is literal scry`, `ORACLE-RELATED session report anchors and latest effective query`,
@@ -1604,6 +1636,10 @@ introduce a no-match response.
 
 **Tests:** `shell presents reached lookup stages in order with trace details`;
 `no-match presentation does not claim selection or composition`;
+`TwoCallChecks`: `UI-HANDOFF no-match displayed and recorded before oracle`
+and `UI-HANDOFF one oracle outcome before next CLI prompt` (both exercised
+with `reject=False` and `reject=True`). These check the CLI at handoff and
+after the oracle returns, not a headless subscription or a live provider;
 `retired one-call stops before lookup`;
 `speculation uses recent inquiry with an explicit heading`;
 `speculation heading displays parsed query without options`;
@@ -1612,6 +1648,82 @@ introduce a no-match response.
 `connection message is omitted for invalid or unavailable connect`;
 `VERSION startup banner displays application version without build metadata`.
 Provider-status variants have **no dedicated direct test**.
+
+### UI-HANDOFF — Typed early-oracle presentation
+Once a scry takes the automatic oracle branch, a consumer can observe the
+effective inquiry, scry response, fallback reason, oracle start, final answer
+or error, and ready in order without reading terminal text. Updates share a
+turn ID; the two response IDs are distinct within that turn. This is not a
+feed of all commands, provisional fragments, or session evidence.
+
+**Tests:** `TwoCallChecks`: `UI-HANDOFF typed progress and outcome are ordered
+within one turn` (`reject=False` and `reject=True`) checks the no-match path;
+the empty-selection reason has no dedicated typed-feed assertion.
+
+### UI-SESSION — Running inquiry observation
+Attaching yields the current display state and subsequent revisions without
+an attachment gap. Busy submissions add no turn, and detaching a view does
+not stop the executing inquiry. Displaying the snapshot never reruns a command.
+`TwoCallChecks`: `SESSION attachment captures handoff and busy submission
+starts no turn` and `SESSION observers converge without gaps across oracle
+success or rejection` exercise a gated synthetic no-match handoff.
+`SESSION ordinary scrys present one final answer per turn without an oracle fallback`
+checks two validated synthetic answers in the terminal and running-session view.
+`SESSION automatic speculation follows factual answer within the turn` checks
+the accepted factual answer and automatic speculation are ordered and share a
+turn. `SESSION creative start is observable after factual answer` and
+`SESSION creative outcome follows factual answer and preserves CLI` use a
+gated synthetic composer for automatic speculation and apocrypha, including
+success and handled failure. They check mid-call attachment, ordering, ready,
+safe snapshot errors and CLI output. `SESSION trigger relationship failure is
+diagnostic, preserves scry and returns ready` and `SESSION trigger relationship
+failure allows later inquiry` exercise relationship-selection failure and
+recovery without a creative call or roll. Automatic speculation requires an
+insufficient scry, while automatic apocrypha requires a sufficient qualifying
+scry; both cannot trigger from the same standard scry.
+`SESSION slow subscriber detaches with error and reattaches to latest snapshot`
+checks overflow recovery without replaying a command. `SESSION unexpected
+failure before fragments is visible and sanitized` checks both scry and
+explicit oracle: the task faults, the snapshot records a generic interrupted
+response, and the session returns to ready. These are offline synthetic checks.
+`SESSION factual error is typed and recoverable` (`lookup failure=False/True`,
+`TwoCallChecks`) verifies distinct error kinds, safe display text, terminal
+messages and ready state for a rejected factual response and a selector
+throwing a handled lookup exception.
+`SESSION factual fragment visible as provisional on attachment` and
+`SESSION factual stream replaces provisional once` in `TwoCallChecks`
+exercise a gated synthetic factual stream through accepted, rejected, handled
+and unexpected failure outcomes. `SESSION continuation fragment is provisional
+and excluded from history` and `SESSION continuation replaces provisional once`
+cover the same lifecycle for automatic oracle, speculation and apocrypha with
+gated synthetic adapters. They verify stable turn/response identity, replacement,
+cleanup, and no duplicated terminal fragment; the existing provisional
+integration checks cover mocked provider streams and history separately. These
+checks do not establish live compatibility or grounding.
+`SESSION explicit typed action preserves literal query and provisional mode`
+and `SESSION explicit action streaming disposition` cover explicit oracle,
+speculation and apocrypha, including success, rejection, handled and unexpected
+failure, busy refusal and no duplicate terminal fragment. `SESSION explicit
+oracle defaults without prior inquiry`, `SESSION explicit questionless
+speculation uses latest query` and `SESSION unqualified apocrypha fails before
+provider and returns ready` cover existing default and qualification behavior.
+Earlier snapshots can retain provisional text.
+`SESSION reports only reached factual stages` (`no hits=False/True`,
+`TwoCallChecks`) verifies stage order on an accepted standard two-call lookup
+and that a no-hit lookup does not claim later stages. Stage events carry no
+raw trace details; other adapters need not emit every stage.
+
+### UI-CONTRACT — Frontend dependency direction
+The frontend-facing `IInquirySession`, snapshot and display types live in
+`Scryer.Contracts`, which does not reference the engine. The application owns
+the implementation and injects it into a frontend. `CONTRACT standalone
+frontend surface passed` (`tests/ContractBoundaryChecks`) compiles and runs a
+synthetic subscriber with only the contract project and checks its direct
+assembly references. `CONTRACT engine implements frontend interface`
+(`TwoCallChecks`) checks engine conformance. `CONTRACT frontend view excludes
+engine passed` (`tests/FrontendBoundaryChecks`) checks the view assembly's
+direct references; the executable's separate fixture host references the engine.
+This project boundary is not an operating-system permission boundary.
 
 ### VERSION-01 — Application version identification
 The project declares application version `0.5.0`; the standalone `--version`

@@ -12,6 +12,8 @@ public sealed class ProvisionalDisplay(TextWriter output, Func<string, bool>? en
     private bool suppressCreative;
     private bool decidingLabel;
     private bool skipLeading;
+    // A session may observe rendered fragments; they remain unvalidated.
+    internal Action<string>? Observer { get; set; }
     public bool IsEnabled(string model) => enabled?.Invoke(model) ?? models.Contains(model);
     public void SetEnabled(string model, bool enabled)
     {
@@ -62,6 +64,7 @@ public sealed class ProvisionalDisplay(TextWriter output, Func<string, bool>? en
         inLine = true;
         output.Write(safeText);
         output.Flush();
+        Observer?.Invoke(safeText);
     }
     public void EndLine()
     {

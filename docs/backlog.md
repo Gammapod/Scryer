@@ -12,9 +12,126 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `9395c25` — reworking how history is presented to llm calls.
+**Latest commit:** `87487dc` — consolidating the state machine description.
 
 ## Now
+
+**Headless UI session API — first running-session slice implemented.** Before building an
+Avalonia view, prove that two consumers can present one running inquiry without
+parsing terminal output. Start with `scry` returning no matches and invoking
+oracle automatically. Keep `Shell` responsible for dispatch and fallback;
+`SessionContext` remains bounded provider/workflow memory, not display history.
+
+1. CLI characterization checkpoint complete: synthetic no-match lookup and a
+   controllable oracle check the on-screen order at handoff, the triggering
+   current-turn history, one answer or rejection and recovery to the next
+   prompt. `TwoCallChecks` and `Scryer.Tests` (525 checks) passed offline.
+   No runtime changes. Keep these and existing trace checks during migration.
+2. Typed handoff checkpoint complete: the shell now projects the effective inquiry
+   when fallback is known, scry result, reason, oracle start, final outcome and
+   ready. A CLI renderer handles the migrated text. The callback is synchronous
+   and intended for a trusted session adapter, not view code; it is not a
+   submission notification, a general CLI output feed or a subscription API.
+   `TwoCallChecks`, `ProvisionalIntegrationChecks` and `Scryer.Tests` passed offline.
+3. `RunningInquirySession` runs one typed inquiry action at a time off the caller
+   thread. `Attach()` supplies an immutable snapshot and subsequent revisions.
+   Session display memory is independent of provider history. See the manual
+   for unsupported paths and slow-reader handling.
+4. The offline gated acceptance check passed for an accepted and a rejected
+   oracle answer, busy rejection, detach and mid-command attachment. Both
+   readers converged and the CLI characterization remains green.
+5. Ordinary typed, accepted scry answers now use the same final-result renderer
+   and session projection, without a fallback trace. Automatic speculation and
+   apocrypha now expose their start and final outcome, retaining shell policy
+   and the originating turn. Synthetic gated checks cover both modes' success
+   and handled provider failure. Trigger relationship-selection failure is a
+   typed diagnostic, not a generated answer. `TwoCallChecks`,
+   `ProvisionalIntegrationChecks`, `ApocryphaNeighborChecks` and
+   `Scryer.Tests` passed offline. No live provider evaluation was performed.
+
+**Avalonia display probe and session hardening:** The user requested a
+small synthetic offline Avalonia view. `experiments/AvaloniaProbe` uses the
+session API without a vault, credentials or provider and renders conversation,
+state/trace and available choice buttons. The project builds using cached
+Avalonia packages; the user has reviewed the initial window and clarified that
+the left panel is a pseudo-terminal transcript, not a chat log. It is not a
+product UI or a real application host. The view currently rebuilds
+controls on each snapshot and requires restart on subscription overflow.
+One architectural review found that an unexpected error before a response
+could leave only an inquiry in the view: the session now publishes a safe
+interrupted result while the task still faults. Offline checks also cover
+slow-reader overflow and reattachment. Review actual visual behavior with
+the user before choosing additional UI or API changes. The current exploratory
+slice retains typed scour result blocks in transcript order after their active
+selection expires; the probe displays these blocks inline. Review the revised
+window with the user before settling the presentation or broader transcript model.
+
+**Frontend contract boundary:** `src/Scryer.Contracts` now contains the
+frontend session interface and display data, with no engine project reference.
+The engine implements `IInquirySession`; `experiments/AvaloniaProbe.View`
+references only the contract and Avalonia, while the existing probe executable
+is the engine-aware synthetic composition host. A contract-only fake and an
+engine conformance check pass offline; the separate view and synthetic host
+build offline. The contract remains experimental and is not a permission or
+security boundary. Moving public types to another assembly and replacing the
+engine-internal trace event types with contract display records can break
+precompiled consumers; rebuild them. No user-facing workflow change is intended.
+
+**UI event migration checklist** (display contract, not a second workflow
+engine). For each item: exercise the real shell branch offline, check the CLI
+mirror separately from the session snapshot, and mark complete only for the
+paths actually projected. Remaining groups are proposed slices, not new commands.
+
+- [x] Literal inquiry submitted; busy refusal without a turn; ready after execution.
+- [x] Factual answer completed; no-match/empty-selection handoff reason;
+  automatic oracle started and final answer or recoverable error.
+- [x] Factual response rejected by validation (no rejected draft in the view).
+- [x] Factual lookup raised a handled `ScryException` (recoverable, without
+  forwarding its raw message). Both error types passed synthetic CLI/session
+  checks; next: automatic speculation before apocrypha.
+- [x] Automatic speculation and apocrypha start and final outcome, including
+  handled failures, on the triggering turn. A trigger relationship-selection
+  failure is a separate diagnostic and does not imply a creative call.
+  Current policy requires an insufficient scry for automatic speculation and
+  a sufficient one for automatic apocrypha, so both cannot be triggered by
+  the same standard scry. Provisional fragments remain separate.
+- [x] Reached inquiry stages for the standard two-call scry: search, selection,
+  composition and validation as typed, turn-tagged status, independent of
+  opt-in diagnostic detail. Synthetic no-hit and accepted-answer checks cover
+  early exit and ordering; other lookup adapters report only the stages they emit.
+- [x] Provisional response lifecycle for the supported running-inquiry paths:
+  factual scry and automatic oracle, speculation and apocrypha use one
+  turn-and-response-scoped provisional line, replaced on acceptance, rejection
+  or interruption. Gated synthetic checks cover attachment, history boundary,
+  terminal and handled/unexpected failure; decoder checks remain separate.
+  Explicit oracle, speculation and apocrypha now have gated streaming coverage
+  too. Earlier snapshots can retain drafts.
+- [ ] Explicit actions: oracle, speculation and apocrypha now accept typed literal
+  optional questions and project start, outcome, provisional output and recovery.
+  Separately typed creative start-labels are not implemented. Preview, help,
+  invalid input and exit remain unimplemented interface actions.
+- [x] Related-topic choices offered, selected, expired or invalidated. A
+  shell-owned menu ID and numbered selection prevent stale views from selecting
+  or dismissing a newer offer. Synthetic checks cover scry and explicit oracle
+  menus, literal selection, replacement, invalid index and other-action expiry.
+- [x] Record search and keyless selection: typed `Scour` projects only configured,
+  terminal-safe metadata columns, row order, lock flags and omission indicators,
+  with distinct invalid/unavailable results; it does not open a record or expose
+  record IDs outside configured columns. Shell-owned menu IDs validate choices;
+  safe opened payloads enter session display scrollback as requested by the user.
+  Synthetic checks cover success, unsafe bodies, stale and invalid selection,
+  empty search, failure and configured column restrictions.
+- [ ] Explicit read by previously offered ID and key-bearing read remain
+  unsupported in the session API. Design sensitive input and logging handling
+  before exposing them; keyless selection is implemented.
+- [ ] Provider/settings choices, confirmation required, consent/decline,
+  connection change and recoverable failure; no credentials in display history.
+
+Review this slice before expanding the contract to provisional fragments and
+validation, expiring choices, consent prompts, or record reads. These need
+explicit disclosure and lifecycle rules; an unmigrated command is not a
+supported headless operation. Scrollback limits, cancellation UX, persistence
+and building the actual Avalonia application are outside this milestone.
 
 **Workflow reference:** The implemented inquiry flow and stage/policy inventory
 are collected in [state-machine.md](state-machine.md), with potential variables

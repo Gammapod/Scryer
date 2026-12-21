@@ -51,12 +51,19 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
     ScourStore.RecordSession? records = null,
     Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null,
-    ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null)
+    ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null,
+    Action<HandoffUpdate>? handoffUpdate = null)
 {
+    private readonly HandoffPresentation handoff = new(output, handoffUpdate);
+    private long turnId;
+    private HandoffResponseId? streamingResponse;
+    private bool headlessExplicit;
     private readonly SessionContext context = new();
     private readonly ColorPolicy color = new(colorRoll);
     private string[] relatedTopics = [];
+    private long relatedMenuId;
     private string[] scourChoices = [];
+    private long scourMenuId;
 
     public bool Execute(string input)
     {
@@ -66,7 +73,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         scourChoices = [];
         input = input.Trim();
         if (input.Length == 0) return true;
-        context.BeginTurn();
+        BeginTurn();
         if (recordOptions.Length > 0 && input.All(c => c is >= '0' and <= '9'))
         {
             if (!int.TryParse(input, out var choice) || choice < 1 || choice > recordOptions.Length)
@@ -126,6 +133,74 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         return Run(request, 1);
     }
 
+    private void BeginTurn()
+    {
+        context.BeginTurn();
+        turnId++;
+    }
+
+    // The headless entry point takes inquiry data, never CLI syntax or menu selections.
+    internal void ExecuteAction(InquiryActionKind kind, string query)
+    {
+        relatedTopics = [];
+        scourChoices = [];
+        BeginTurn();
+        if (provisionalDisplay is not null)
+            provisionalDisplay.Observer = text =>
+            {
+                if (streamingResponse is { } id) handoff.Publish(new HandoffUpdate.Fragment(turnId, id, text));
+            };
+        headlessExplicit = kind != InquiryActionKind.Scry;
+        try
+        {
+            var name = kind switch
+            {
+                InquiryActionKind.Scry => "scry",
+                InquiryActionKind.Oracle => "oracle",
+                InquiryActionKind.Speculation => "speculate",
+                InquiryActionKind.Apocrypha => "apocrypha",
+                InquiryActionKind.Scour => "scour",
+                InquiryActionKind.RecordSelection => "read",
+                _ => throw new ArgumentOutOfRangeException(nameof(kind))
+            };
+            Run(new(name, query), 0, literalInquiry: true);
+            if (headlessExplicit) handoff.Notify(new HandoffUpdate.Ready(turnId));
+        }
+        finally
+        {
+            streamingResponse = null;
+            headlessExplicit = false;
+            if (provisionalDisplay is not null)
+            {
+                provisionalDisplay.Observer = null;
+                provisionalDisplay.Finish();
+            }
+        }
+    }
+
+    // Only called by the owning session while idle. IDs make stale buttons harmless.
+    internal bool TryConsumeRelated(long id, int number, out string title)
+    {
+        title = "";
+        if (id != relatedMenuId || relatedTopics.Length == 0) return false;
+        var options = relatedTopics;
+        relatedTopics = [];
+        if (number < 1 || number > options.Length) return false;
+        title = options[number - 1];
+        return true;
+    }
+
+    internal bool TryConsumeRecord(long menuId, int number, out string id)
+    {
+        id = "";
+        if (menuId != scourMenuId || scourChoices.Length == 0) return false;
+        var choices = scourChoices;
+        scourChoices = [];
+        if (number < 1 || number > choices.Length) return false;
+        id = choices[number - 1];
+        return true;
+    }
+
     private bool Run(CommandRequest request, int depth, bool inferredSpeculation = false, bool literalInquiry = false,
         bool automatic = false)
     {
@@ -135,7 +210,13 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         switch (request.Name)
         {
             case "scour":
-                if (records is null) { output.WriteLine("Records are unavailable."); break; }
+                if (records is null)
+                {
+                    output.WriteLine("Records are unavailable.");
+                    if (headlessExplicit) handoff.Notify(new HandoffUpdate.RecordSearchCompleted(turnId,
+                        new(turnId, RecordSearchStatus.Unavailable, [], false)));
+                    break;
+                }
                 try
                 {
                     var policy = scourPolicy ?? ScourDisplayPolicy.Default;
@@ -159,11 +240,26 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                             output.WriteLine($"{i + 1,2}  {cells}" + (item.Locked ? " [encrypted]" : ""));
                         }
                         scourChoices = visible.Select(item => item.Id).ToArray();
+                        scourMenuId++;
                         output.WriteLine("Enter a number to read a record.");
                     }
                     output.WriteLine(found.More ? "[more results omitted]" : "[end]");
+                    if (headlessExplicit)
+                    {
+                        var rows = visible.Select(item => new RecordSearchRow(
+                            System.Collections.Immutable.ImmutableArray.CreateRange(policy.Columns.Select(column =>
+                                new RecordSearchCell(column, ScourDisplayPolicy.Value(item, column)))), item.Locked));
+                        handoff.Notify(new HandoffUpdate.RecordSearchCompleted(turnId,
+                            new(turnId, RecordSearchStatus.Success, System.Collections.Immutable.ImmutableArray.CreateRange(rows),
+                                found.More, visible.Length != found.Records.Count, visible.Length > 0 ? scourMenuId : null)));
+                    }
                 }
-                catch (ArgumentException) { output.WriteLine("Invalid scour query."); }
+                catch (ArgumentException)
+                {
+                    output.WriteLine("Invalid scour query.");
+                    if (headlessExplicit) handoff.Notify(new HandoffUpdate.RecordSearchCompleted(turnId,
+                        new(turnId, RecordSearchStatus.InvalidQuery, [], false)));
+                }
                 break;
             case "read":
                 if (records is null) { output.WriteLine("Records are unavailable."); break; }
@@ -180,37 +276,58 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     context.RecordRead(RecordKnowledgeSearch.Evidence(new(opened.Descriptor.Id, opened.Descriptor.Name,
                         opened.Descriptor.Type, opened.Payload)));
                 }
+                if (headlessExplicit) handoff.Notify(new HandoffUpdate.RecordOutcome(turnId, body));
                 break;
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
                 output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], preview-oracle, connect, exit");
                 break;
             case "oracle":
-                if (automatic) output.WriteLine("[ORACLE] (automatic)");
+                void OracleOutcome(string text, bool isError, bool alreadyDisplayed = false,
+                    InquiryResponseStatus status = InquiryResponseStatus.Interrupted)
+                {
+                    if (automatic) handoff.Publish(new HandoffUpdate.OracleOutcome(turnId, text, isError,
+                        isError ? status : InquiryResponseStatus.Accepted), alreadyDisplayed);
+                    else
+                    {
+                        if (!alreadyDisplayed) output.WriteLine(text);
+                        if (headlessExplicit) handoff.Notify(new HandoffUpdate.OracleOutcome(turnId, text, isError,
+                            isError ? status : InquiryResponseStatus.Accepted));
+                    }
+                }
+                if (automatic) handoff.Publish(new HandoffUpdate.OracleStarted(turnId));
+                else if (headlessExplicit) handoff.Notify(new HandoffUpdate.OracleStarted(turnId));
                 if (!literalInquiry && argument.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(x => x.StartsWith("--", StringComparison.Ordinal)))
                 { output.WriteLine("Usage: oracle [query]"); break; }
-                if ((oracleGraph is null && oraclePreview is null) || oracle is null) { output.WriteLine("Oracle is unavailable."); break; }
+                if ((oracleGraph is null && oraclePreview is null) || oracle is null) { OracleOutcome("Oracle is unavailable.", true); break; }
+                var oracleRejected = false;
                 try
                 {
-                    var query = literalInquiry ? request.Argument : argument.Length > 0 ? argument.Trim('"', '\'') : context.HasExchanges ? context.LatestQuery : "What is Orr?";
+                    var query = literalInquiry && argument.Length > 0 ? request.Argument :
+                        argument.Length > 0 ? argument.Trim('"', '\'') : context.HasExchanges ? context.LatestQuery : "What is Orr?";
                     if (query.Length > OfflineOraclePacket.MaxQuery) throw new ScryException("Oracle query exceeds 2,000 characters.");
                     var paths = context.SelectedEvidence.SelectMany(items => items).Where(item => !item.IsPrimaryRecord).Select(item => item.Path).OfType<string>().ToArray();
                     var packet = oracleGraph is null ? oraclePreview!(query, paths) :
                         oracleGraph(query, context.SelectedEvidence.SelectMany(items => items).Concat(context.RecentReads).ToArray());
                     if (packet.Status != "ok" || packet.Anchors.Count == 0)
-                    { output.WriteLine($"Oracle graph unavailable ({packet.Status})."); break; }
+                    { OracleOutcome($"Oracle graph unavailable ({packet.Status}).", true); break; }
                     packet = packet with { Previews = [], PreviewsOmitted = false, TrailReport = null };
                     var oracleHistory = context.RecentExchanges();
                     OracleInput.ValidateHistory(oracleHistory);
                     if (!automatic) output.WriteLine("[ORACLE]");
+                    streamingResponse = automatic || headlessExplicit ? HandoffResponseId.Oracle : null;
                     var answer = oracle.Oracle(packet, oracleHistory).Trim();
+                    streamingResponse = null;
                     var validOracle = answer.Length is > 0 and <= 3000;
                     var oracleStreamed = provisionalDisplay?.Finish() == true;
                     if (oracleStreamed)
                         output.WriteLine($"  · state=validate valid={(validOracle ? "true" : "false")}");
                     if (!validOracle)
+                    {
+                        oracleRejected = true;
                         throw new ScryException("The oracle could not produce an acceptable response. Please try again.");
-                    if (!oracleStreamed) output.WriteLine(answer);
+                    }
+                    OracleOutcome(answer, false, oracleStreamed);
                     context.RecordExchange("oracle", query, answer);
                     ShowOracleRelatedTopics(query, packet);
                 }
@@ -218,8 +335,9 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 {
                     if (provisionalDisplay?.Finish() == true)
                         output.WriteLine("  · state=validate valid=false reason=incomplete");
-                    output.WriteLine(e.Message);
+                    OracleOutcome(e.Message, true, status: oracleRejected ? InquiryResponseStatus.Rejected : InquiryResponseStatus.Interrupted);
                 }
+                finally { streamingResponse = null; }
                 break;
             case "preview-oracle":
                 if (argument.Length != 0) { output.WriteLine("Usage: preview-oracle"); break; }
@@ -284,6 +402,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 var validationTraced = false;
                 void LookupTrace(string detail)
                 {
+                    ScryStage? reached = detail == "state=search" ? ScryStage.Search :
+                        detail.StartsWith("state=select-starts", StringComparison.Ordinal) ? ScryStage.Selection :
+                        detail.StartsWith("state=compose", StringComparison.Ordinal) ? ScryStage.Composition :
+                        detail.StartsWith("state=validate", StringComparison.Ordinal) ? ScryStage.Validation : null;
+                    if (reached.HasValue) handoff.Publish(new HandoffUpdate.StageReached(turnId, reached.Value));
                     if (detail.StartsWith("state=validate", StringComparison.Ordinal))
                     {
                         provisionalDisplay?.EndLine();
@@ -308,6 +431,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 IReadOnlyList<SearchHit>? rankedHits = null;
                 // Invalid command syntax never reaches this point and is not an attempt.
                 context.RecordScryAttempt(false);
+                streamingResponse = HandoffResponseId.Scry;
                 try
                 {
                     if (lookup is ILocalSessionScryLookup localSessionLookup)
@@ -398,9 +522,11 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     if (streamedFailure && !validationTraced)
                         output.WriteLine("  · state=validate valid=false reason=incomplete");
                     context.RecordTrail(argument, "failure", null, []);
-                    output.WriteLine(e.Message);
+                    handoff.ScryError(turnId, ScryErrorKind.LookupFailed, e.Message);
+                    handoff.Publish(new HandoffUpdate.Ready(turnId));
                     break;
                 }
+                finally { streamingResponse = null; }
                 var streamed = provisionalDisplay?.Finish() == true;
                 if (streamed && !validationTraced)
                     output.WriteLine($"  · state=validate valid={(typedOutcome && accepted ? "true" : "false")}");
@@ -416,19 +542,31 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 context.RecordScryAttempt(typedOutcome && accepted && sufficientEvidence == true && !noMatch && !emptySelection &&
                     usedLocalEvidence.Any(e => !e.IsPrimaryRecord && !e.Evidence.IsPrimaryRecord));
                 if (!scryHeading) output.WriteLine($"[SCRY] {Quote(argument)}");
-                if (!streamed || !typedOutcome || !accepted)
+                var projectScry = noMatch || emptySelection || (typedOutcome && accepted);
+                if (projectScry)
+                {
+                    handoff.Publish(new HandoffUpdate.Inquiry(turnId, argument));
+                    handoff.Publish(new HandoffUpdate.ScryResult(turnId, result), streamed && typedOutcome && accepted);
+                }
+                else if (typedOutcome)
+                {
+                    handoff.ScryError(turnId, ScryErrorKind.Rejected, result);
+                }
+                else
                 {
                     output.WriteLine();
                     output.WriteLine(result);
                     output.WriteLine();
                 }
-                else output.WriteLine();
                 if (noMatch || emptySelection)
                 {
+                    handoff.Publish(new HandoffUpdate.Fallback(turnId, noMatch ? FallbackReason.NoMatch : FallbackReason.EmptySelection));
                     color.AutomaticOracleInvoked();
                     Run(new("oracle", argument), depth + 1, literalInquiry: true, automatic: true);
+                    handoff.Publish(new HandoffUpdate.Ready(turnId));
                     break;
                 }
+                var projectedWholeTurn = projectScry || typedOutcome;
                 if (color.Enter(accepted))
                 {
                     CompositionEvidence[]? selected = null;
@@ -442,43 +580,59 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     var evidenceCount = selectionError is not null ? "error" : selected is null ? "unavailable" : selected.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     output.WriteLine($"  · state=color speculation={color.SpeculationChance}% apocrypha={color.ApocryphaChance}% sufficient={sufficiency} apocrypha-evidence={evidenceCount}");
                     if (color.CheckSpeculation(noMatch, sufficientEvidence))
+                    {
                         Run(new("speculate", ""), depth + 1, automatic: true);
-                    if (selectionError is not null) output.WriteLine(selectionError.Message);
+                    }
+                    if (selectionError is not null)
+                    {
+                        handoff.Publish(new HandoffUpdate.Diagnostic(turnId, InquiryDiagnosticKind.ApocryphaRelationshipFailure),
+                            cliMessage: selectionError.Message);
+                    }
                     else if (selected is not null && color.CheckApocrypha(selected.Length))
+                    {
                         Run(new("apocrypha", ""), depth + 1, automatic: true);
+                    }
                 }
                 if (accepted && rankedHits is not null)
                     ShowRelatedTopics(rankedHits, usedLocalEvidence);
+                if (projectedWholeTurn) handoff.Publish(new HandoffUpdate.Ready(turnId));
                 break;
             case "apocrypha":
             case "speculate":
                 var question = argument;
                 var newSearch = false;
                 string? startLabel = null;
-                if (!inferredSpeculation && Regex.Matches(argument, "\"[^\"]*\"|'[^']*'|\\S+")
+                if (!literalInquiry && !inferredSpeculation && Regex.Matches(argument, "\"[^\"]*\"|'[^']*'|\\S+")
                     .Any(m => m.Value == "--new-search"))
                 {
                     output.WriteLine($"[{request.Name.ToUpperInvariant()}] (explicit)");
                     output.WriteLine("The --new-search option has been retired.");
                     break;
                 }
-                if (!inferredSpeculation && !TrySpeculationArguments(argument, out question, out newSearch, out startLabel))
+                if (!literalInquiry && !inferredSpeculation && !TrySpeculationArguments(argument, out question, out newSearch, out startLabel))
                 {
                     output.WriteLine($"[{request.Name.ToUpperInvariant()}] (explicit)");
                     output.WriteLine($"Usage: {request.Name} [question] [--start-label <label>].");
                     break;
                 }
                 var origin = automatic ? "automatic" : inferredSpeculation ? "inferred" : "explicit";
+                var creativeId = request.Name == "speculate" ? HandoffResponseId.Speculation : HandoffResponseId.Apocrypha;
+                if (automatic) handoff.Publish(new HandoffUpdate.CreativeStarted(turnId, creativeId));
+                else if (headlessExplicit) handoff.Notify(new HandoffUpdate.CreativeStarted(turnId, creativeId));
                 output.WriteLine($"[{request.Name.ToUpperInvariant()}] ({origin})" +
                     (question.Length == 0 ? "" : $" {Quote(question)}"));
                 if (!context.HasExchanges && question.Length == 0)
                 {
                     output.WriteLine("No active inquiry. Scry a subject or provide a question first.");
+                    if (automatic) handoff.Publish(new HandoffUpdate.CreativeOutcome(turnId, creativeId, null));
+                    else if (headlessExplicit) handoff.Notify(new HandoffUpdate.CreativeOutcome(turnId, creativeId, null));
                     break;
                 }
                 if (request.Name == "speculate" ? speculation is null : apocrypha is null)
                 {
                     output.WriteLine(request.Name == "speculate" ? "Speculation is unavailable." : "Apocrypha is unavailable.");
+                    if (automatic) handoff.Publish(new HandoffUpdate.CreativeOutcome(turnId, creativeId, null));
+                    else if (headlessExplicit) handoff.Notify(new HandoffUpdate.CreativeOutcome(turnId, creativeId, null));
                     break;
                 }
                 try
@@ -491,22 +645,26 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                     }
                     var query = question.Length == 0 ? context.LatestQuery : question;
                     provisionalDisplay?.BeginCreative(startLabel);
+                    streamingResponse = automatic || headlessExplicit ? creativeId : null;
                     var hypothesis = request.Name == "speculate"
                         ? speculation!.Speculate(query, recent, past, newSearch, startLabel)
                         : apocrypha is Apocrypha bounded
                             ? bounded.Generate(query, recent, past, newSearch, startLabel, message => output.WriteLine($"  · {message}"))
                             : apocrypha!.Generate(query, recent, past, newSearch, startLabel);
+                    streamingResponse = null;
                     var presented = startLabel is null ? hypothesis : $"{startLabel} {hypothesis}";
                     var creativeStreamed = provisionalDisplay?.Finish() == true;
                     if (creativeStreamed)
                         output.WriteLine("  · state=validate valid=true");
-                    else
+                    else if (!automatic)
                     {
                         output.WriteLine();
                         output.WriteLine(presented);
                         output.WriteLine();
                     }
                     context.RecordExchange(request.Name, query, presented);
+                    if (automatic) handoff.Publish(new HandoffUpdate.CreativeOutcome(turnId, creativeId, presented), creativeStreamed);
+                    else if (headlessExplicit) handoff.Notify(new HandoffUpdate.CreativeOutcome(turnId, creativeId, presented));
                     if (request.Name == "speculate")
                     {
                         color.SpeculationSucceeded();
@@ -520,7 +678,12 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                             ? "  · state=validate valid=false"
                             : "  · state=validate valid=false reason=incomplete");
                     output.WriteLine(e.Message);
+                    if (automatic) handoff.Publish(new HandoffUpdate.CreativeOutcome(turnId, creativeId, null,
+                        e is CreativeValidationException ? InquiryResponseStatus.Rejected : InquiryResponseStatus.Interrupted));
+                    else if (headlessExplicit) handoff.Notify(new HandoffUpdate.CreativeOutcome(turnId, creativeId, null,
+                        e is CreativeValidationException ? InquiryResponseStatus.Rejected : InquiryResponseStatus.Interrupted));
                 }
+                finally { streamingResponse = null; }
                 break;
             case "exit":
                 if (argument.Length != 0) { output.WriteLine("Usage: exit"); break; }
@@ -576,6 +739,9 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
         output.WriteLine("[RELATED TOPICS]");
         for (var i = 0; i < relatedTopics.Length; i++)
             output.WriteLine($"  {i + 1}. {relatedTopics[i]}");
+        relatedMenuId++;
+        handoff.Notify(new HandoffUpdate.RelatedOffered(turnId, relatedMenuId,
+            System.Collections.Immutable.ImmutableArray.CreateRange(relatedTopics)));
     }
 
     private CompositionEvidence[] SelectApocryphaEvidence()
