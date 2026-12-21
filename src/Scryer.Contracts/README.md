@@ -44,6 +44,10 @@ work; changes require coordination with the application owner.
   scrollback in memory, including for later attaching views. Explicit reads by ID
   and key-bearing reads are not exposed. The contract is not an access-control
   guarantee.
+  An accepted `Record` response's `RecordSelection` contains its originating
+  session-local `MenuId` and one-based `Number`, so a view can associate its
+  retained body with that historical row. Failed and interrupted responses have
+  no reference. It is not a record identity or a live selection offer.
 - `Stages`, `Trace` and `Diagnostics` are display observations, not source
   evidence, verified model reasoning or a guarantee of grounding. The engine
   retains its own bounded model-facing history separately.

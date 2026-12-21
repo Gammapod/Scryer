@@ -21,9 +21,13 @@ public sealed record RecordSearchCell(ScourColumn Column, string Value);
 public sealed record RecordSearchRow(ImmutableArray<RecordSearchCell> Cells, bool Locked);
 public sealed record RecordSearchReport(long TurnId, RecordSearchStatus Status, ImmutableArray<RecordSearchRow> Rows,
     bool More, bool UnsafeMetadataOmitted = false, long? MenuId = null);
+public sealed record RecordSelectionReference(long MenuId, int Number);
 public sealed record InquiryLine(long TurnId, HandoffResponseId? ResponseId, string Text, bool IsError = false,
     ScryErrorKind? ScryError = null, InquiryResponseStatus Status = InquiryResponseStatus.Accepted,
-    InquiryActionKind? Action = null, RecordSearchReport? RecordSearch = null);
+    InquiryActionKind? Action = null, RecordSearchReport? RecordSearch = null)
+{
+    public RecordSelectionReference? RecordSelection { get; init; }
+}
 public sealed record InquiryFallback(long TurnId, FallbackReason Reason);
 public sealed record InquiryStage(long TurnId, ScryStage Stage);
 public sealed record InquiryDiagnostic(long TurnId, InquiryDiagnosticKind Kind);

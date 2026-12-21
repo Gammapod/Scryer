@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Scryer;
 
@@ -22,33 +24,120 @@ public sealed class ProbeWindow : Window
     private readonly StackPanel conversation = new() { Spacing = 10 };
     private readonly StackPanel trace = new() { Spacing = 6 };
     private readonly StackPanel choices = new() { Spacing = 4 };
+    private readonly Border documentPanel = new() { IsVisible = false };
+    private readonly TextBlock documentBody = new() { TextWrapping = TextWrapping.Wrap };
+    private long? lastOpenedRecordTurn;
+    private InterfaceTheme theme = InterfaceThemes.Player[0];
+    private IBrush Ink => theme.Text;
+    private IBrush Muted => theme.Muted;
+    private IBrush Accent => theme.Accent;
+    private readonly Border terminalSurface = new();
+    private readonly Border stateSurface = new();
+    private readonly TextBlock heading = new();
+    private readonly TextBlock subtitle = new();
+    private readonly TextBlock stateHeading = new();
+    private readonly TextBlock offersHeading = new();
+    private readonly TextBlock documentHeading = new();
+    private readonly TextBlock documentSubtitle = new();
+    private readonly Button closeDocument = new() { Content = "CLOSE  [×]", HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly ComboBox themePicker = new();
+    private InquirySnapshot? latestSnapshot;
+    private bool streamFailed;
+
+    // Observed only by the offline synthetic capture host.
+    public long AppliedRevision { get; private set; } = -1;
+    public bool IsInputEmpty => string.IsNullOrEmpty(input.Text);
+    public string CurrentThemeName => theme.Name;
+
+    // Synthetic capture selects through the same control as the debug UI.
+    public bool SelectThemeForCapture(string name)
+    {
+        var index = Array.FindIndex(InterfaceThemes.Player, t => t.Name == name);
+        if (index < 0) return false;
+        themePicker.SelectedIndex = index;
+        return true;
+    }
 
     public ProbeWindow(IInquirySession session)
     {
         this.session = session;
-        Title = "Scryer — offline UI probe";
+        Title = "Scryer — interface experiment";
         Width = 1100; Height = 720; MinWidth = 700; MinHeight = 450;
         view = session.Attach();
-        var top = new DockPanel { LastChildFill = true, Margin = new Thickness(12) };
-        DockPanel.SetDock(status, Dock.Bottom);
-        top.Children.Add(status);
-        var query = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        query.Children.Add(mode); query.Children.Add(input); query.Children.Add(send);
-        input.Width = 520;
-        DockPanel.SetDock(query, Dock.Bottom);
-        top.Children.Add(query);
+        var top = new DockPanel { LastChildFill = true, Margin = new Thickness(24) };
+        var header = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 20) };
+        heading.Text = "S C R Y E R   /   T E R M I N A L"; heading.FontSize = 20;
+        subtitle.Text = "INQUIRY CONSOLE  //  EXPERIMENTAL INTERFACE"; subtitle.FontSize = 11;
+        header.Children.Add(heading);
+        header.Children.Add(subtitle);
+        DockPanel.SetDock(header, Dock.Top);
+        top.Children.Add(header);
+        var query = new DockPanel { LastChildFill = true };
+        var prompt = new TextBlock { Text = ">", Foreground = InterfaceThemes.DebugAccent, FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        DockPanel.SetDock(prompt, Dock.Left); query.Children.Add(prompt);
+        DockPanel.SetDock(mode, Dock.Left); query.Children.Add(mode);
+        DockPanel.SetDock(send, Dock.Right); query.Children.Add(send);
+        input.Margin = new Thickness(8, 0, 8, 0);
+        query.Children.Add(input);
+        input.Background = mode.Background = send.Background = InterfaceThemes.DebugSurface;
+        input.Foreground = mode.Foreground = send.Foreground = InterfaceThemes.DebugText;
+        status.Foreground = InterfaceThemes.DebugText;
+        themePicker.ItemsSource = InterfaceThemes.Player.Select(t => t.Name).ToArray(); themePicker.SelectedIndex = 0;
+        themePicker.Background = InterfaceThemes.DebugSurface; themePicker.Foreground = InterfaceThemes.DebugText; themePicker.MinWidth = 120;
+        var debugHeading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        debugHeading.Children.Add(new TextBlock { Text = "DEBUG CONTROLS", Foreground = InterfaceThemes.DebugAccent, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
+        debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
+        debugHeading.Children.Add(themePicker);
+        var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
+        var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
+            BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0), Child = debugContent };
+        DockPanel.SetDock(debugArea, Dock.Bottom);
+        top.Children.Add(debugArea);
         var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*"), ColumnSpacing = 12 };
-        var left = new ScrollViewer { Content = conversation };
-        var right = new ScrollViewer { Content = new StackPanel { Spacing = 12, Children =
-        {
-            new TextBlock { Text = "STATE / TRACE", FontWeight = FontWeight.Bold }, trace,
-            new TextBlock { Text = "CHOICES", FontWeight = FontWeight.Bold }, choices
-        } } };
-        Grid.SetColumn(right, 1);
-        columns.Children.Add(left); columns.Children.Add(right);
+        terminalSurface.Padding = new Thickness(18); terminalSurface.Child = new ScrollViewer { Content = conversation };
+        stateHeading.Text = "◈  INSTRUMENTS / STATE"; stateHeading.FontWeight = FontWeight.Bold;
+        offersHeading.Text = "◈  CURRENT OFFERS"; offersHeading.FontWeight = FontWeight.Bold; offersHeading.Margin = new Thickness(0, 12, 0, 0);
+        stateSurface.Padding = new Thickness(18);
+        stateSurface.Child = new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = { stateHeading, trace, offersHeading, choices } } };
+        Grid.SetColumn(stateSurface, 1);
+        columns.Children.Add(terminalSurface); columns.Children.Add(stateSurface);
         top.Children.Add(columns);
-        Content = top;
+        closeDocument.Click += (_, _) => documentPanel.IsVisible = false;
+        var documentLayout = new DockPanel { LastChildFill = true };
+        var documentHeader = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 18) };
+        documentHeader.Children.Add(closeDocument);
+        documentHeading.Text = "RECORD / OPEN DOCUMENT"; documentHeading.FontWeight = FontWeight.Bold;
+        documentSubtitle.Text = "Opened record  //  retained in this session"; documentSubtitle.TextWrapping = TextWrapping.Wrap;
+        documentHeader.Children.Add(documentHeading);
+        documentHeader.Children.Add(documentSubtitle);
+        DockPanel.SetDock(documentHeader, Dock.Top);
+        documentLayout.Children.Add(documentHeader);
+        documentLayout.Children.Add(new ScrollViewer
+        {
+            Content = documentBody,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+        documentPanel.BorderThickness = new Thickness(1);
+        documentPanel.Padding = new Thickness(24);
+        documentPanel.Margin = new Thickness(100, 65, 100, 65);
+        documentPanel.Child = documentLayout;
+        var layers = new Grid();
+        layers.Children.Add(top);
+        layers.Children.Add(documentPanel);
+        Content = layers;
+        themePicker.SelectionChanged += (_, _) =>
+        {
+            if (themePicker.SelectedIndex < 0) return;
+            theme = InterfaceThemes.Player[themePicker.SelectedIndex];
+            ApplyTheme();
+            if (latestSnapshot is not null) Render(latestSnapshot);
+        };
+        ApplyTheme();
         send.Click += async (_, _) => await Submit();
+        input.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter && send.IsEnabled) { e.Handled = true; await Submit(); }
+        };
         Closed += (_, _) => { closed.Cancel(); view.Dispose(); };
         Render(view.Initial);
         _ = Observe();
@@ -78,6 +167,7 @@ public sealed class ProbeWindow : Window
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 status.Text = "Display stream ended. Restart the probe to reattach.";
+                streamFailed = true;
                 send.IsEnabled = false;
             });
         }
@@ -85,8 +175,10 @@ public sealed class ProbeWindow : Window
 
     private void Render(InquirySnapshot snapshot)
     {
-        status.Text = $"OFFLINE SYNTHETIC FIXTURE • {snapshot.Activity} • revision {snapshot.Revision}";
-        send.IsEnabled = snapshot.Activity == InquiryActivity.Ready;
+        latestSnapshot = snapshot;
+        if (!streamFailed) status.Text = $"OFFLINE SYNTHETIC FIXTURE • {snapshot.Activity} • revision {snapshot.Revision}";
+        send.IsEnabled = !streamFailed && snapshot.Activity == InquiryActivity.Ready;
+        var openedRecords = OpenedRecordLinks.FromSnapshot(snapshot);
         conversation.Children.Clear();
         foreach (var line in snapshot.Transcript)
         {
@@ -109,9 +201,16 @@ public sealed class ProbeWindow : Window
                     var content = $"{number}. " + string.Join(" | ", row.Cells.Select(c => $"{c.Column}: {c.Value}")) +
                         (row.Locked ? " [encrypted]" : "");
                     var active = send.IsEnabled && report.MenuId is not null && snapshot.RecordSearch?.MenuId == report.MenuId;
-                    if (active && report.MenuId is { } id)
+                    if (report.MenuId is { } menuId &&
+                        openedRecords.TryGetValue(new RecordSelectionReference(menuId, number), out var openedBody))
                     {
-                        var button = new Button { Content = content };
+                        var button = new Button { Content = content + "  [OPENED]", Foreground = Ink, Background = theme.Button };
+                        button.Click += (_, _) => ShowDocument(openedBody);
+                        conversation.Children.Add(button);
+                    }
+                    else if (active && report.MenuId is { } id)
+                    {
+                        var button = new Button { Content = content, Foreground = Ink, Background = theme.Button };
                         button.Click += async (_, _) => await Select(() => session.SelectRecordAsync(id, number));
                         conversation.Children.Add(button);
                     }
@@ -121,10 +220,29 @@ public sealed class ProbeWindow : Window
                 if (report.UnsafeMetadataOmitted) conversation.Children.Add(new TextBlock { Text = "Unsafe metadata omitted." });
                 continue;
             }
+            if (line.ResponseId == HandoffResponseId.Record && !line.IsError && line.Status == InquiryResponseStatus.Accepted)
+            {
+                var body = line.Text;
+                if (line.RecordSelection is null)
+                {
+                    var openDocument = new Button { Content = "RECORD OPENED  /  VIEW DOCUMENT", Foreground = Ink, Background = theme.Button };
+                    openDocument.Click += (_, _) => ShowDocument(body);
+                    conversation.Children.Add(openDocument);
+                }
+                else
+                    conversation.Children.Add(new TextBlock { Text = "Record opened. Select its result above to view it again.", Foreground = Muted, TextWrapping = TextWrapping.Wrap });
+                if (lastOpenedRecordTurn is null || line.TurnId > lastOpenedRecordTurn)
+                {
+                    lastOpenedRecordTurn = line.TurnId;
+                    ShowDocument(body);
+                }
+                continue;
+            }
             var label = line.ResponseId?.ToString() ?? $"You / {line.Action}";
             if (line.Status == InquiryResponseStatus.Provisional) label += " — PROVISIONAL";
             else if (line.IsError) label += " — ERROR";
-            conversation.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Bold });
+            conversation.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Bold,
+                Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional : line.IsError ? theme.Error : Ink });
             conversation.Children.Add(new TextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap });
         }
         trace.Children.Clear();
@@ -140,10 +258,27 @@ public sealed class ProbeWindow : Window
             for (var i = 0; i < related.Titles.Length; i++)
             {
                 var number = i + 1;
-                var button = new Button { Content = related.Titles[i], IsEnabled = send.IsEnabled };
+                var button = new Button { Content = related.Titles[i], IsEnabled = send.IsEnabled, Foreground = Ink, Background = theme.Button };
                 button.Click += async (_, _) => await Select(() => session.SelectRelatedTopicAsync(related.Id, number));
                 choices.Children.Add(button);
             }
+        AppliedRevision = snapshot.Revision;
+    }
+
+    private void ApplyTheme()
+    {
+        Background = theme.Background; Foreground = theme.Text; FontFamily = theme.Font;
+        terminalSurface.Background = theme.Terminal; stateSurface.Background = theme.State;
+        heading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
+        subtitle.Foreground = documentSubtitle.Foreground = theme.Muted;
+        documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
+        closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
+    }
+
+    private void ShowDocument(string body)
+    {
+        documentBody.Text = body;
+        documentPanel.IsVisible = true;
     }
 
     private async Task Select(Func<Task<bool>> operation)

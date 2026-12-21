@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Scryer/Scryer.csproj" />
     <ProjectReference Include="../AvaloniaProbe.View/AvaloniaProbe.View.csproj" />
+    <Compile Include="../SyntheticSessionDriver/SyntheticScenario.cs" Link="SyntheticScenario.cs" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.7" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.7" />
   </ItemGroup>

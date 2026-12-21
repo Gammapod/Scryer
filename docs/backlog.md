@@ -12,9 +12,25 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `87487dc` — consolidating the state machine description.
+**Latest commit:** `6707080` — Documentation cleanup.
 
 ## Now
+
+**Synthetic session tooling checkpoint:** An independent headless line-oriented
+driver now exercises actual typed session snapshots with a gated provisional
+fixture and synthetic record selection. The optional probe host scenario mode
+attaches that same fixture to the experimental view, not a product UI. Reports
+acknowledge session state, not painted frames. An opt-in host-only experiment
+waits for the probe's applied revision property and rasterizes its own client visual
+without desktop pixels; it relies on the experimental view property agreement and is not an OS window
+screenshot. A replacement view must preserve or redesign the session and
+render-synchronization boundaries. OS-composited window capture and input
+automation remain separate, unimplemented work.
+The shared synthetic record now has 32 numbered test paragraphs for a
+document-scrolling experiment; exact overflow is view-dependent.
+The host can capture Phosphor and Amber at one checkpoint using the debug theme
+picker. Equal revisions do not guarantee preserved view-local state; visual
+palette fidelity still needs inspection.
 
 **Documentation consolidation checkpoint:** The CLI and vault/compilation
 guides separate user and author guidance. Provider operation, in-process display
@@ -85,6 +101,12 @@ build offline. The contract remains experimental and is not a permission or
 security boundary. Moving public types to another assembly and replacing the
 engine-internal trace event types with contract display records can break
 precompiled consumers; rebuild them. No user-facing workflow change is intended.
+
+**Record row correlation:** The session contract now associates each successful
+keyless record response with its originating menu ID and one-based row, including
+after reattachment; failed responses have no association. This enables a view to
+reopen the retained body from the historical row without another read. The
+frontend presentation is separate work; the CLI's output is unchanged.
 
 **UI event migration checklist** (display contract, not a second workflow
 engine). For each item: exercise the real shell branch offline, check the CLI

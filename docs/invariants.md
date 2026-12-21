@@ -21,6 +21,55 @@ model evaluation. A check is evidence only for the behavior it actually tests.
 
 ## Commands and session
 
+### SYNTHETIC-DRIVER — Offline typed checkpoints
+The independent `experiments/SyntheticSessionDriver` process exposes a fixed
+in-memory session via line commands and JSON snapshots. A gated synthetic lookup
+holds a provisional response until released; record search and keyless selection
+use the actual session contract. It does not host a view, access a vault or contact
+a provider. It is development tooling, not an access boundary or product API.
+The synthetic record body contains 32 numbered test paragraphs; the named
+lifecycle check asserts the exact full body after selection. Overflow and scrolling
+depend on the view and are not established by that process check.
+The optional Avalonia probe `--scenario` mode attaches the same scenario's
+session to the view. Checkpoints report engine snapshots after window opening,
+not rendering completion or visual correctness; scripted input bypasses controls.
+
+**Tests:** After building the driver, run `python -B -m unittest discover -s
+experiments/SyntheticSessionDriver -p "test_*.py"`: `test_named_checkpoints_and_record_lifecycle`
+and `test_invalid_sequence_recovers`. These are offline process checks, not visual
+or live provider evaluation. `test_window_host_shared_scenario_checkpoints` in
+`experiments/AvaloniaProbe/test_window_host.py` additionally requires a desktop
+session and checks host process reports, not pixels or input controls.
+
+### SYNTHETIC-CAPTURE — In-process probe visual rasterization
+Only the synthetic Avalonia host exposes `capture`: it targets its own
+visible main scenario window visual, checks its exact probe type, waits for
+`ProbeWindow.AppliedRevision`, and validates `IsInputEmpty` and the session
+revision on the UI thread before and after layout and rasterization. The
+view must report its revision only after applying the whole snapshot. These
+checks do not lock out concurrent session changes throughout file writing.
+The host also accepts `capture Phosphor` and `capture Amber`, selects through
+the view's debug picker, and checks the selected theme on the UI thread around
+layout and rasterization. Revision/theme-suffixed files cannot overwrite one
+another. Theme changes can rebuild the view; matching revisions do not establish
+matching scroll position, open document or other view-local state.
+PNGs go to a fresh directory under the approved local
+OpenCode temp directory without overwriting. It does not read screen pixels,
+capture native window decorations, or establish on-screen fidelity; the
+property agreement is experimental. User-entered data must not be put in the
+fixture window. Stale-session and nonempty-input rejection have **no dedicated
+automated test**.
+
+**Test:** `test_synthetic_capture_revisions_and_no_overwrite` in
+`experiments/AvaloniaProbe/test_capture.py` checks five reported revisions,
+output path, PNG headers/dimensions, different file bytes and refusal to
+overwrite, with a desktop session. It does not inspect rendered text or prove
+capture isolation against arbitrary future view changes. Property update timing
+and stale-session/nonempty-input failure are not directly tested by this check.
+`test_theme_pair_and_invalid_or_duplicate_theme` checks both themes at one
+revision, distinct PNG bytes, invalid theme rejection and no overwrite, not
+palette correctness or identical view-local state.
+
 ### UI-01 — Distinct interactive presentation
 The interactive boot is bounded by box-drawing lines, the input prompt uses
 `>`, command and workflow headings use brackets, and ordinary workflow traces
@@ -287,7 +336,14 @@ search precedes selected record without active choice` in `TwoCallChecks`
 exercise a structured, ordered transcript result distinct from the ephemeral
 current selection. The transcript retains the same safe displayed metadata,
 not record bodies until opened; expired menu IDs cannot be used for selection.
-The Avalonia transcript presentation remains an experiment awaiting review.
+Successful keyless record responses carry the originating session-local menu ID
+and one-based row as structured `RecordSelection`, retained on reattachment.
+Failed or interrupted responses have no such reference. The reference adds no
+record identity or metadata and does not reactivate an expired menu.
+`RECORD-LINK successful responses retain original menu and row across reattachment`
+checks duplicate displayed rows from multiple searches; `SESSION unsafe record
+body is not opened or projected` checks failure. These are offline session checks,
+not frontend rendering checks. The Avalonia transcript presentation remains an experiment awaiting review.
 
 A safe successful read additionally records a labeled primary source in the
 ten-command recent-read view; a successful reread refreshes its position. Failed

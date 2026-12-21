@@ -12,6 +12,7 @@ public sealed class RunningInquirySession : IInquirySession
     private InquirySnapshot state = new(0, InquiryActivity.Ready, [], []);
     private long turn;
     private bool projectionFinished;
+    private RecordSelectionReference? selectedRecordReference;
 
     public RunningInquirySession(Func<Action<HandoffUpdate>, Shell> createShell)
         => shell = createShell(Observe);
@@ -44,7 +45,8 @@ public sealed class RunningInquirySession : IInquirySession
         return SubmitCore(action, null);
     }
 
-    private Task<bool> SubmitCore(InquiryAction action, string? selectedRecord)
+    private Task<bool> SubmitCore(InquiryAction action, string? selectedRecord,
+        RecordSelectionReference? selectionReference = null)
     {
         if (action.Kind == InquiryActionKind.Scry) ArgumentException.ThrowIfNullOrWhiteSpace(action.Query);
         var query = action.Query?.Trim() ?? "";
@@ -52,6 +54,7 @@ public sealed class RunningInquirySession : IInquirySession
         {
             if (state.Activity != InquiryActivity.Ready) return Task.FromResult(false);
             turn++;
+            selectedRecordReference = selectionReference;
             projectionFinished = false;
             Publish(state with { Activity = InquiryActivity.Searching,
                 Conversation = state.Conversation.Add(new(turn, null, query, Action: action.Kind)),
@@ -133,7 +136,8 @@ public sealed class RunningInquirySession : IInquirySession
                 Publish(state with { RecordSearch = null });
                 return Task.FromResult(false);
             }
-            return SubmitCore(new(InquiryActionKind.RecordSelection, $"Record {number}"), id);
+            return SubmitCore(new(InquiryActionKind.RecordSelection, $"Record {number}"), id,
+                new RecordSelectionReference(menuId, number));
         }
     }
 
@@ -175,7 +179,8 @@ public sealed class RunningInquirySession : IInquirySession
                 case HandoffUpdate.RecordOutcome record:
                     SetResponse(new(record.TurnId, HandoffResponseId.Record,
                         record.Body ?? "Record unavailable.", record.Body is null,
-                        Status: record.Body is null ? InquiryResponseStatus.Interrupted : InquiryResponseStatus.Accepted));
+                        Status: record.Body is null ? InquiryResponseStatus.Interrupted : InquiryResponseStatus.Accepted)
+                        { RecordSelection = record.Body is null ? null : selectedRecordReference });
                     break;
                 case HandoffUpdate.RelatedOffered offer:
                     Publish(state with { RelatedTopics = new(offer.Id, offer.TurnId, offer.Titles) });

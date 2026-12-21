@@ -936,8 +936,39 @@ foreach (var explicitOracle in new[] { false, true })
         "SESSION unsafe record request completes");
     using var view = session.Attach();
     Check(view.Initial.Conversation[^1] is { ResponseId: HandoffResponseId.Record, IsError: true } &&
+        view.Initial.Conversation[^1].RecordSelection is null &&
         !recordSession.IsOpen("unsafe-id") && !view.Initial.Conversation[^1].Text.Contains("payload"),
         "SESSION unsafe record body is not opened or projected");
+}
+{
+    var store = RecordStore.FromPlaintext([
+        new("a", "Duplicate", "letter", "Sender", "first payload"),
+        new("b", "Duplicate", "letter", "Sender", "second payload")]);
+    var session = new RunningInquirySession(sink => new Shell(TextWriter.Null, null, new StubLookup(),
+        records: store.CreateSession(), scourPolicy: new ScourDisplayPolicy(10, [ScourColumn.Title]),
+        handoffUpdate: sink));
+    session.SubmitActionAsync(new(InquiryActionKind.Scour, "Duplicate")).GetAwaiter().GetResult();
+    using var first = session.Attach();
+    var firstId = first.Initial.RecordSearch!.MenuId!.Value;
+    Check(first.Initial.RecordSearch.Rows.Length == 2 &&
+        first.Initial.RecordSearch.Rows[0].Cells.SequenceEqual(first.Initial.RecordSearch.Rows[1].Cells),
+        "RECORD-LINK duplicate visible rows fixture");
+    Check(session.SelectRecordAsync(firstId, 2).GetAwaiter().GetResult(), "RECORD-LINK first selection completes");
+    session.SubmitActionAsync(new(InquiryActionKind.Scour, "Duplicate")).GetAwaiter().GetResult();
+    using var second = session.Attach();
+    var secondId = second.Initial.RecordSearch!.MenuId!.Value;
+    Check(!session.SelectRecordAsync(firstId, 1).GetAwaiter().GetResult(), "RECORD-LINK stale selection rejected");
+    Check(session.SelectRecordAsync(secondId, 1).GetAwaiter().GetResult(), "RECORD-LINK second selection completes");
+    using var reattached = session.Attach();
+    var responses = reattached.Initial.Transcript.Where(x => x.ResponseId == HandoffResponseId.Record).ToArray();
+    Check(firstId != secondId && responses.Length == 2 &&
+        responses[0].RecordSelection == new RecordSelectionReference(firstId, 2) &&
+        responses[0].Text == "second payload" &&
+        responses[1].RecordSelection == new RecordSelectionReference(secondId, 1) &&
+        responses[1].Text == "first payload" &&
+        reattached.Initial.Transcript.Where(x => x.ResponseId != HandoffResponseId.Record)
+            .All(x => x.RecordSelection is null),
+        "RECORD-LINK successful responses retain original menu and row across reattachment");
 }
 {
     var recordStore = RecordStore.FromPlaintext([

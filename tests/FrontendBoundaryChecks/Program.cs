@@ -1,6 +1,25 @@
 using AvaloniaProbe;
+using Scryer;
+using System.Collections.Immutable;
 
 var references = typeof(ProbeWindow).Assembly.GetReferencedAssemblies();
 if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.Name == "Scryer"))
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
+
+var snapshot = new InquirySnapshot(1, InquiryActivity.Ready, ImmutableList.Create(
+    new InquiryLine(1, HandoffResponseId.Record, "first") { RecordSelection = new(10, 1) },
+    new InquiryLine(2, HandoffResponseId.Record, "second") { RecordSelection = new(11, 1) },
+    new InquiryLine(3, HandoffResponseId.Record, "error", IsError: true) { RecordSelection = new(10, 2) },
+    new InquiryLine(4, HandoffResponseId.Record, "draft", Status: InquiryResponseStatus.Provisional) { RecordSelection = new(10, 3) }
+), []);
+var links = OpenedRecordLinks.FromSnapshot(snapshot);
+if (links.Count != 2 || links[new(10, 1)] != "first" || links[new(11, 1)] != "second")
+    throw new Exception("Only accepted records should map to their exact originating rows.");
+Console.WriteLine("CONTRACT opened record links preserve origin passed");
+
+if (InterfaceThemes.Player.Length < 2 ||
+    InterfaceThemes.Player.Select(t => t.Name).Distinct().Count() != InterfaceThemes.Player.Length ||
+    InterfaceThemes.Player.Any(t => t.Background.ToString() == InterfaceThemes.DebugBackground.ToString()))
+    throw new Exception("Player themes must remain distinct from the debug palette.");
+Console.WriteLine("CONTRACT player and debug theme sets passed");

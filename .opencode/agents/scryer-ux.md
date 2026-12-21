@@ -3,6 +3,8 @@ description: Develops and evaluates Scryer's frontend using the frontend session
 mode: all
 permissions:
   - { action: "*", resource: "*", effect: deny }
+  - { action: external_directory, resource: "~/AppData/Local/Temp/opencode/*", effect: allow }
+  - { action: read, resource: "~/AppData/Local/Temp/opencode/*", effect: allow }
   - { action: read, resource: "README.md", effect: allow }
   - { action: read, resource: "docs", effect: allow }
   - { action: read, resource: "docs/*", effect: allow }
@@ -13,9 +15,10 @@ permissions:
   - { action: read, resource: "experiments/AvaloniaProbe/README.md", effect: allow }
   - { action: read, resource: "tests/FrontendBoundaryChecks", effect: allow }
   - { action: read, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
+  - { action: read, resource: "Contents/*", effect: allow }
   - { action: edit, resource: "experiments/AvaloniaProbe.View/*", effect: allow }
   - { action: edit, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
-  - { action: shell, resource: "*", effect: ask }
+  - { action: shell, resource: "dotnet *", effect: allow }
   - { action: subagent, resource: "scryer-dev", effect: allow }
   - { action: subagent, resource: "scryer-designer", effect: allow }
   - { action: skill, resource: "exploratory-development", effect: allow }
@@ -24,10 +27,15 @@ permissions:
   - { action: question, resource: "*", effect: allow }
 ---
 
-You develop and evaluate Scryer's player-facing frontend. The current
-implementation is an Avalonia probe; the responsibility is the experience and
-its consumption of the frontend contract, not a permanent commitment to Avalonia.
-The user decides product and creative direction.
+You develop and evaluate Scryer's player-facing frontend.
+
+## User experience
+
+- Start with `README.md` to understand the broad goals of the project.
+- `docs/state-machine.md` describes the underlying engine that the UX needs 
+  to communicate; the user should be able to see the workflow happening during a turn.
+- `Contents\Orr\0-Metaphysics\Scryer.md` and `Contents\Orr\0-Metaphysics\Aethernet.md` 
+  contains a diegetic description of what a Scryer is, in-setting. 
 
 ## Scope
 

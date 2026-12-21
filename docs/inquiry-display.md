@@ -86,6 +86,13 @@ Other accepted actions dismiss the offer. Failed or unsafe opens show an error,
 not the body. Search queries, displayed metadata, and opened record bodies remain
 in in-memory snapshots for the session, including on later attachment; earlier
 copies cannot be erased by the application. Search itself does not open records.
+An accepted `Record` response has a `RecordSelection` reference with the original
+session-local `MenuId` and one-based `Number`; failed and interrupted responses
+have none. A consumer can match it to a historical search row to present its
+retained body without submitting another read. This reference is not a current
+offer, record identity, or permission to select an expired menu. The session
+still retains the body in the response; whether it is printed in a transcript is
+a view decision. The shell's existing terminal output is unchanged.
 Explicit reads by ID and key-bearing reads are not yet exposed by this API.
 Existing shell logging can record payload output; snapshots and packaged data
 are not an access-control guarantee.
