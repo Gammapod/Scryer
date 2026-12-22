@@ -8,6 +8,7 @@ internal static class StartupLifecycleTests
 
     public static async Task RunAsync()
     {
+        await OfflineDoesNotReadSelectionAsync();
         await MismatchedSelectionStopsAsync();
         await DeclinedCompileStopsAsync();
         await DeclinedStartDisposesPackageAsync();
@@ -20,6 +21,26 @@ internal static class StartupLifecycleTests
         await CompileFailureAsync();
         await StartFailureAsync();
         await ConcurrentDisposeWithoutTransferAsync();
+    }
+
+    private static async Task OfflineDoesNotReadSelectionAsync()
+    {
+        var bundled = OfflineLaunch.Resolve(false, ".");
+        Check(bundled.Bundled && bundled.Selection == new RequestedSelection("offline", ""),
+            "explicit offline bundled request");
+        Check(OfflineLaunch.TryResolve(["--offline", "--settings"], ".", out var configured) &&
+            configured is { EnableSavedSettings: true, Bundled: true } &&
+            !OfflineLaunch.TryResolve(["--offline", "--settings", "--settings"], ".", out _) &&
+            !OfflineLaunch.TryResolve(["--offline", "--unknown"], ".", out _),
+            "explicit offline settings parsing");
+        var backend = new Backend();
+        await using var lifecycle = new StartupLifecycle(new(new("offline", ""), "synthetic-vault"), backend);
+        await lifecycle.PrepareAsync();
+        await lifecycle.CompileAsync(true);
+        await lifecycle.StartAsync(true);
+        Check(backend.Reads == 0 && backend.Compiles == 1 && backend.Starts == 1,
+            "offline must bypass saved selection without bypassing approvals");
+        Console.WriteLine("PASS LIFECYCLE offline starts without saved selection after approvals");
     }
 
     private static void Check(bool condition, string message)

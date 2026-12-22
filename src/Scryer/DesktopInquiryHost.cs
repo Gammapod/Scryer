@@ -37,16 +37,23 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         "Availability, model behavior, accuracy, and cost are not guaranteed.";
 
     private readonly HttpClient client;
+    private readonly RunningInquirySession running;
+    private readonly ProviderSettingsCoordinator? coordinator;
     private readonly object gate = new();
     private Task? disposal;
 
-    private DesktopInquiryHost(RunningInquirySession session, HttpClient client)
+    private DesktopInquiryHost(RunningInquirySession session, HttpClient client, ProviderSettingsCoordinator? coordinator = null)
     {
-        Session = session;
+        running = session;
+        this.coordinator = coordinator;
+        Session = coordinator is null ? session : coordinator;
+        Capabilities = coordinator?.ProviderSettings;
         this.client = client;
     }
 
-    public RunningInquirySession Session { get; }
+    public IInquirySession Session { get; }
+    public IProviderSettings? Settings => coordinator;
+    public IProviderSettingsCapabilities? Capabilities { get; }
 
     /// <summary>
     /// Starts with the explicitly selected ChatGPT model and a separate affirmative
@@ -73,6 +80,26 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
             () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }));
     }
 
+    /// <summary>Starts explicitly offline, without reading provider settings or creating a provider composer.</summary>
+    public static DesktopInquiryHost StartOffline(string packagePath, bool approved)
+    {
+        if (!approved) throw new InvalidOperationException("Explicit approval of the package is required.");
+        return StartCore(packagePath, _ => null, () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }));
+    }
+
+    /// <summary>
+    /// Opt-in Windows host for saved-provider switching. Starts offline; the caller
+    /// must show each exact proposal disclosure and obtain separate approval.
+    /// OAuth setup and credential removal are not supported by this host.
+    /// </summary>
+    public static DesktopInquiryHost StartOfflineWithSavedSettings(string packagePath, bool approved, string settingsDirectory)
+    {
+        if (!approved) throw new InvalidOperationException("Explicit approval of the package is required.");
+        return StartCoordinatedCore(packagePath,
+            (selected, client) => SavedProviderSettingsBackend.CreateWindows(settingsDirectory, selected, client),
+            () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }));
+    }
+
     internal static void ValidateSavedSelection(DesktopInquiryStartRequest request, ProviderSelection selection)
     {
         if (selection.Provider != "chatgpt" ||
@@ -83,7 +110,7 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
     // Injection seam for offline tests; production startup always uses the saved
     // ChatGPT composer above, without model or provider fallback.
     internal static DesktopInquiryHost StartCore(string packagePath,
-        Func<HttpClient, IEntryComposer> createComposer, Func<HttpClient> createClient)
+        Func<HttpClient, IEntryComposer?> createComposer, Func<HttpClient> createClient)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
         ArgumentNullException.ThrowIfNull(createComposer);
@@ -105,6 +132,26 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         }
     }
 
+    internal static DesktopInquiryHost StartCoordinatedCore(string packagePath,
+        Func<SelectedComposer, HttpClient, IProviderSettingsBackend> createBackend, Func<HttpClient> createClient)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
+        ArgumentNullException.ThrowIfNull(createBackend);
+        ArgumentNullException.ThrowIfNull(createClient);
+        var client = createClient();
+        try
+        {
+            var selected = new SelectedComposer();
+            var backend = createBackend(selected, client);
+            var records = VaultRecordCatalog.Load(packagePath)?.CreateSession();
+            var session = new RunningInquirySession(update =>
+                PackageWorkflow.CreateShell(packagePath, TextWriter.Null, null, selected, records,
+                    handoffUpdate: update));
+            return new DesktopInquiryHost(session, client, new ProviderSettingsCoordinator(session, backend));
+        }
+        catch { client.Dispose(); throw; }
+    }
+
     public ValueTask DisposeAsync()
     {
         lock (gate) return new ValueTask(disposal ??= DrainAndDisposeAsync());
@@ -112,7 +159,11 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
 
     private async Task DrainAndDisposeAsync()
     {
-        try { await Session.DrainAsync().ConfigureAwait(false); }
+        try
+        {
+            if (coordinator is not null) await coordinator.DisposeAsync().ConfigureAwait(false);
+            await running.DrainAsync().ConfigureAwait(false);
+        }
         finally { client.Dispose(); }
     }
 }

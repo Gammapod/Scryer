@@ -34,13 +34,15 @@ is work or a decision, not permission to redesign it. The
   selection, settings and actionable errors. No implicit provider or model
   fallback; saved settings are not consent.
 - [x] Bridge the saved supported provider and exact model into desktop startup,
-  retaining explicit approvals and CLI-only settings as a stopgap. Synthetic
+  retaining explicit approvals and CLI settings for that standard path. Synthetic
   checks cover invalid selections and snapshot rechecks, not rendered error UI.
 - [ ] Complete and verify the approved split: `--dev-compile` resolves
   launch working directory `Contents`; no-argument desktop startup uses an
   embedded precompiled package without compilation or fallback. Both retain
   approvals. Packaged-build verification and recovery remain open; bundling is
-  not secrecy. In-game provider/model settings remain future work.
+  not secrecy. The opt-in Windows settings host now has a limited amber provider
+  panel; model discovery and changing a saved model remain unavailable. Frontend
+  lifecycle, visuals and live OAuth remain unproven.
 - [ ] Preserve explicit disclosure and approval before compilation and before
   starting a provider-backed session, including recipient, data, potential
   multiple automatic calls and cost. Decline must not start the corresponding work.

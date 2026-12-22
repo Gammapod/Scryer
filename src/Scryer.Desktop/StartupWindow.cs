@@ -43,7 +43,9 @@ internal sealed class StartupWindow : Window
         panel.Children.Add(message);
         panel.Children.Add(buttons);
         Content = new ScrollViewer { Content = panel };
-        message.Text = "Verifying saved provider and model…";
+        message.Text = request.Selection.Provider == "offline"
+            ? "Preparing an explicitly offline session…"
+            : "Verifying saved provider and model…";
         Opened += async (_, _) => await PrepareAsync();
         approve.Click += async (_, _) => await ApproveAsync();
         decline.Click += (_, _) => Close();
@@ -70,12 +72,15 @@ internal sealed class StartupWindow : Window
             message.Text = (request.Bundled ? "Production package: precompiled package embedded in the application\n" :
                 $"{(request.DevelopmentCompile ? "Development compile source" : "Source vault")}: {request.SourceVaultPath}\n") +
                 $"Provider: {request.Selection.Provider}\n" +
-                $"Exact model: {request.Selection.Model}\n\n" +
+                (request.Selection.Provider == "offline" ? "No provider or model selected.\n\n" : $"Exact model: {request.Selection.Model}\n\n") +
                 (request.Bundled ? "The embedded package will be extracted to a temporary plaintext file; no vault is compiled at runtime. " :
                 "Compilation reads the source vault and creates a temporary plaintext package. ") +
                 "The package is not an access-control boundary.\n\n" +
-                DesktopInquiryHost.StartupDisclosure +
-                "\n\nThe saved selection will be checked again; there is no provider or model fallback.";
+                (request.Selection.Provider == "offline"
+                    ? "Offline session: no provider is connected; model-dependent actions are unavailable." +
+                      (request.EnableSavedSettings ? " The experimental provider settings service is enabled: new account setup, saved switching, offline and confirmed removal are supported; model discovery is unavailable. Setup or switching requires separate approval, and removal requires confirmation." : "")
+                    : DesktopInquiryHost.StartupDisclosure +
+                      "\n\nThe saved selection will be checked again; there is no provider or model fallback.");
             approvalStage = 1;
             if (request.Bundled) approve.Content = "Approve and open bundled package";
             approve.IsEnabled = true;
@@ -97,7 +102,9 @@ internal sealed class StartupWindow : Window
                 await lifecycle.CompileAsync(true);
                 if (closing) return;
                 var package = lifecycle.PackageDetails ?? throw new InvalidOperationException("No package.");
-                var disclosure = new DesktopInquiryStartRequest(package.Path, request.Selection.Model).Disclosure;
+                var disclosure = request.Selection.Provider == "offline"
+                    ? $"Knowledge package: {package.Path}\nOffline session; no provider connected."
+                    : new DesktopInquiryStartRequest(package.Path, request.Selection.Model).Disclosure;
                 message.Text = request.Bundled
                     ? $"Application-bundled precompiled package\nProvider: {request.Selection.Provider}\n" +
                       "The extracted temporary package is plaintext, not access control.\n\n" +
@@ -152,8 +159,12 @@ internal sealed class StartupWindow : Window
         approvalStage = 0;
         approve.IsEnabled = false;
         message.Text = (request.Bundled ? "Startup could not complete. The bundled package may be missing, corrupt or unsupported; use a correctly built application. " :
-            "Startup could not complete. Check the source path. ") + "Check the saved ChatGPT provider and exact model. " +
+            "Startup could not complete. Check the source path. ") + (request.Selection.Provider == "offline"
+            ? (request.EnableSavedSettings
+                ? "The saved-settings service requires Windows and a readable provider-configuration.json. Start without --settings to remain offline. Close this window to release any resources."
+                : "No provider was selected. Close this window to release any resources.")
+            : "Check the saved ChatGPT provider and exact model. " +
             "If settings are missing or changed, use connect in the Scryer CLI to select ChatGPT and its exact model, " +
-            "then close and relaunch. No fallback was attempted. Close this window to release any resources.";
+            "then close and relaunch. No fallback was attempted. Close this window to release any resources.");
     }
 }

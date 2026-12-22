@@ -36,6 +36,7 @@ internal sealed class StartupLifecycle(LaunchRequest request, IStartupBackend ba
 
     private async Task VerifyAsync()
     {
+        if (request.Selection == new RequestedSelection("offline", "")) return;
         if (request.Selection.Provider != "chatgpt" ||
             await backend.ReadSavedSelectionAsync().ConfigureAwait(false) != request.Selection)
             throw new InvalidOperationException("Saved selection changed or is unsupported; no fallback.");
@@ -196,8 +197,19 @@ internal sealed class DesktopStartupBackend : IStartupBackend
     }).ConfigureAwait(false);
 
     public Task<IHostedSession> StartAsync(LaunchRequest request, IStartupPackage package) =>
-        Task.Run<IHostedSession>(() => new BackendSession(DesktopInquiryHost.Start(
-            new DesktopInquiryStartRequest(package.Path, request.Selection.Model), approved: true)));
+        Task.Run<IHostedSession>(() => new BackendSession(request.Selection.Provider == "offline"
+            ? request.EnableSavedSettings
+                ? DesktopInquiryHost.StartOfflineWithSavedSettings(package.Path, approved: true,
+                    SavedSettingsDirectory())
+                : DesktopInquiryHost.StartOffline(package.Path, approved: true)
+            : DesktopInquiryHost.Start(new DesktopInquiryStartRequest(package.Path, request.Selection.Model), approved: true)));
+
+    private static string SavedSettingsDirectory()
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException("Local settings storage is unavailable.");
+        return Path.Combine(root, "Scryer");
+    }
 
     private sealed class Package(KnowledgePackageLease lease) : IStartupPackage
     {

@@ -1,7 +1,7 @@
 namespace Scryer;
 
 // The caller supplies only the callback accepted by the active listener.
-public static class ChatGptLoginFlow
+public static partial class ChatGptLoginFlow
 {
     public static async Task CompleteAsync(ChatGptAuthorizationAttempt attempt, ChatGptRegistrationCallback callback,
         HttpClient tokenClient, HttpClient keyClient, ChatGptWindowsCredentialStore store, CancellationToken cancellationToken,

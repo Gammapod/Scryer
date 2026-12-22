@@ -118,4 +118,19 @@ public sealed class ChatGptWindowsCredentialStore(string directory)
         try { return JsonSerializer.Deserialize<ChatGptSavedCredentials>(plaintext) ?? throw new JsonException(); }
         finally { CryptographicOperations.ZeroMemory(plaintext); }
     }
+
+    // Only delete a signed-out file while holding the refresh lock. Never delete
+    // a reauthorized or otherwise nonempty credential, even after revocation.
+    public bool DeleteCleared()
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        using var heldLock = AcquireRefreshLock();
+        if (!File.Exists(CredentialPath)) return false;
+        var record = Load();
+        if (!string.IsNullOrEmpty(record.AccessToken) || !string.IsNullOrEmpty(record.IdToken) ||
+            !string.IsNullOrEmpty(record.RefreshToken))
+            throw new InvalidOperationException("Credentials are not cleared.");
+        File.Delete(CredentialPath);
+        return true;
+    }
 }

@@ -1,0 +1,259 @@
+namespace Scryer;
+
+// A deliberately limited implementation: saved-switch and offline only. It
+// reports setup, discovery and removal as unsupported rather than simulating them.
+public sealed class SavedProviderCapabilities(IProviderSettings settings, bool windowsCredentialsAvailable)
+    : IProviderSettingsCapabilities
+{
+    private readonly SemaphoreSlim operations = new(1, 1);
+    private readonly object sync = new();
+    private readonly Dictionary<Guid, ProviderConfiguration> proposals = [];
+    private readonly Dictionary<Guid, ProviderConfiguration> removalProposals = [];
+    private long removalStagedAt;
+    private Timer? removalExpiry;
+    private static readonly TimeSpan RemovalLifetime = TimeSpan.FromMinutes(5);
+
+    public ProviderCapabilitiesSnapshot Snapshot()
+    {
+        var snapshot = settings.Snapshot();
+        return new(new[] { Capability("chatgpt", snapshot), Capability("openrouter", snapshot) }, snapshot.Active)
+            { RecoveryRequired = snapshot.RecoveryRequired };
+    }
+
+    private ProviderCapability Capability(string provider, ProviderSettingsSnapshot snapshot)
+    {
+        var config = snapshot.Saved.SingleOrDefault(x => x.Provider == provider);
+        return new(provider, windowsCredentialsAvailable ? ProviderPlatformSupport.Supported : ProviderPlatformSupport.Unsupported,
+            config is not null, config, ModelDiscoverySupport.Unavailable,
+            windowsCredentialsAvailable && !snapshot.RecoveryRequired && settings is IProviderSetupCoordinator { SupportsNewAccount: true },
+            windowsCredentialsAvailable && !snapshot.RecoveryRequired,
+            windowsCredentialsAvailable && !snapshot.RecoveryRequired && settings is IProviderSetupCoordinator { SupportsNewAccount: true },
+            windowsCredentialsAvailable && !snapshot.RecoveryRequired && settings is IProviderRemovalCoordinator { SupportsRemoval: true });
+    }
+
+    public ModelDiscoveryDisclosure GetModelDiscoveryDisclosure(string provider) =>
+        new(provider, provider == "chatgpt" ? "OpenAI" : "OpenRouter", [], provider == "chatgpt",
+            provider == "chatgpt", true, true);
+
+    public Task<ModelDiscoveryResult> DiscoverModelsAsync(string provider, bool networkAuthorized, CancellationToken cancellationToken) =>
+        Task.FromResult(new ModelDiscoveryResult(ProviderOperationStatus.Unsupported, []));
+
+    public async Task<PreparationResult> PrepareNewAccountAsync(ProviderConfiguration configuration,
+        IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (!operations.Wait(0)) return new(ProviderOperationStatus.Busy, null, PriorConfigurationState.Unchanged);
+        try
+        {
+            if (cancellationToken.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, null, PriorConfigurationState.Unchanged);
+            var snapshot = settings.Snapshot();
+            if (snapshot.RecoveryRequired) return new(ProviderOperationStatus.RecoveryRequired, null, PriorConfigurationState.Offline);
+            if (!windowsCredentialsAvailable || settings is not IProviderSetupCoordinator { SupportsNewAccount: true } setup ||
+                configuration.Provider is not ("chatgpt" or "openrouter"))
+                return new(ProviderOperationStatus.Unsupported, null, PriorConfigurationState.Unchanged);
+            if (snapshot.Saved.Any(x => x.Provider == configuration.Provider))
+                return new(ProviderOperationStatus.ExistingAccount, null, PriorConfigurationState.Unchanged);
+            progress?.Report(new(ProviderOperationPhase.WaitingForUser, true));
+            ProviderSetupProposal? proposal;
+            try { proposal = await setup.PrepareNewAsync(configuration, cancellationToken).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                { return new(ProviderOperationStatus.Canceled, null, PriorConfigurationState.Unchanged); }
+            catch (ProviderSetupRecoveryException)
+                { return new(ProviderOperationStatus.RecoveryRequired, null, PriorConfigurationState.Offline); }
+            catch (ProviderExistingCredentialException)
+                { return new(ProviderOperationStatus.ExistingAccount, null, PriorConfigurationState.Unchanged); }
+            catch { return new(ProviderOperationStatus.Failed, null, PriorConfigurationState.Unchanged); }
+            if (proposal is null)
+                return new(cancellationToken.IsCancellationRequested ? ProviderOperationStatus.Canceled : ProviderOperationStatus.Busy,
+                    null, PriorConfigurationState.Unchanged);
+            lock (sync) { proposals.Clear(); proposals[proposal.Id] = configuration; }
+            return new(ProviderOperationStatus.Succeeded,
+                new ActivationProposal(proposal.Id, Disclosure(configuration)) { ExpiresAt = proposal.ExpiresAt },
+                PriorConfigurationState.Unchanged);
+        }
+        finally { operations.Release(); }
+    }
+
+    public async Task<PreparationResult> PrepareSavedSwitchAsync(string provider,
+        IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (!operations.Wait(0)) return new(ProviderOperationStatus.Busy, null, PriorConfigurationState.Unchanged);
+        try
+        {
+            if (cancellationToken.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, null, PriorConfigurationState.Unchanged);
+            if (!windowsCredentialsAvailable || provider is not ("chatgpt" or "openrouter"))
+                return new(ProviderOperationStatus.Unsupported, null, PriorConfigurationState.Unchanged);
+            var snapshot = settings.Snapshot();
+            if (snapshot.RecoveryRequired) return new(ProviderOperationStatus.RecoveryRequired, null, PriorConfigurationState.Offline);
+            var configuration = snapshot.Saved.SingleOrDefault(x => x.Provider == provider);
+            if (configuration is null) return new(ProviderOperationStatus.Unsupported, null, PriorConfigurationState.Unchanged);
+            progress?.Report(new(ProviderOperationPhase.Preparing, true));
+            ProviderSetupProposal? proposal;
+            try { proposal = await settings.PrepareAsync(configuration, cancellationToken).ConfigureAwait(false); }
+            catch { return new(ProviderOperationStatus.Failed, null, PriorConfigurationState.Unchanged); }
+            if (proposal is null)
+                return new(cancellationToken.IsCancellationRequested ? ProviderOperationStatus.Canceled : ProviderOperationStatus.Busy,
+                    null, PriorConfigurationState.Unchanged);
+            lock (sync) { proposals.Clear(); proposals[proposal.Id] = configuration; }
+            return new(ProviderOperationStatus.Succeeded,
+                new ActivationProposal(proposal.Id, Disclosure(configuration)) { ExpiresAt = proposal.ExpiresAt },
+                PriorConfigurationState.Unchanged);
+        }
+        finally { operations.Release(); }
+    }
+
+    public async Task<ActivationResult> ApproveActivationAsync(Guid proposalId,
+        IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (!operations.Wait(0)) return new(ProviderOperationStatus.Busy, PriorConfigurationState.Unchanged);
+        try
+        {
+            lock (sync) if (!proposals.ContainsKey(proposalId)) return new(ProviderOperationStatus.Stale, PriorConfigurationState.Unchanged);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                var declined = await settings.ApproveAsync(proposalId, false).ConfigureAwait(false);
+                if (declined == ProviderSettingsResult.Busy) return new(ProviderOperationStatus.Busy, PriorConfigurationState.Unchanged);
+                lock (sync) proposals.Remove(proposalId);
+                return new(ProviderOperationStatus.Canceled, PriorConfigurationState.Unchanged);
+            }
+            var before = settings.Snapshot().Active;
+            progress?.Report(new(ProviderOperationPhase.Committing, false));
+            if (cancellationToken.IsCancellationRequested)
+            {
+                var declined = await settings.ApproveAsync(proposalId, false).ConfigureAwait(false);
+                if (declined == ProviderSettingsResult.Busy) return new(ProviderOperationStatus.Busy, PriorConfigurationState.Unchanged);
+                lock (sync) proposals.Remove(proposalId);
+                return new(ProviderOperationStatus.Canceled, PriorConfigurationState.Unchanged);
+            }
+            var result = await settings.ApproveAsync(proposalId, true).ConfigureAwait(false);
+            if (result != ProviderSettingsResult.Busy) lock (sync) proposals.Remove(proposalId);
+            return new(Map(result), Prior(before, settings.Snapshot().Active, result));
+        }
+        finally { operations.Release(); }
+    }
+
+    public async Task<ProviderOperationStatus> DeclineActivationAsync(Guid proposalId)
+    {
+        if (!operations.Wait(0)) return ProviderOperationStatus.Busy;
+        try
+        {
+            var result = await settings.ApproveAsync(proposalId, false).ConfigureAwait(false);
+            if (result != ProviderSettingsResult.Busy) lock (sync) proposals.Remove(proposalId);
+            return Map(result);
+        }
+        finally { operations.Release(); }
+    }
+
+    public async Task<ActivationResult> SetOfflineAsync(CancellationToken cancellationToken)
+    {
+        if (!operations.Wait(0)) return new(ProviderOperationStatus.Busy, PriorConfigurationState.Unchanged);
+        try
+        {
+            if (cancellationToken.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, PriorConfigurationState.Unchanged);
+            var before = settings.Snapshot().Active;
+            var result = await settings.SetOfflineAsync().ConfigureAwait(false);
+            if (result != ProviderSettingsResult.Busy) lock (sync) proposals.Clear();
+            return new(Map(result), Prior(before, settings.Snapshot().Active, result));
+        }
+        finally { operations.Release(); }
+    }
+
+    public Task<RemovalPreparationResult> PrepareRemovalAsync(string provider, CancellationToken cancellationToken)
+    {
+        if (!operations.Wait(0)) return Task.FromResult(new RemovalPreparationResult(ProviderOperationStatus.Busy, null));
+        try
+        {
+            if (cancellationToken.IsCancellationRequested) return Task.FromResult(new RemovalPreparationResult(ProviderOperationStatus.Canceled, null));
+            if (!windowsCredentialsAvailable || settings is not IProviderRemovalCoordinator { SupportsRemoval: true } ||
+                provider is not ("chatgpt" or "openrouter"))
+                return Task.FromResult(new RemovalPreparationResult(ProviderOperationStatus.Unsupported, null));
+            var configuration = settings.Snapshot().Saved.SingleOrDefault(x => x.Provider == provider);
+            if (configuration is null) return Task.FromResult(new RemovalPreparationResult(ProviderOperationStatus.Unsupported, null));
+            var id = Guid.NewGuid();
+            lock (sync)
+            {
+                removalProposals.Clear();
+                removalExpiry?.Dispose();
+                removalProposals[id] = configuration;
+                removalStagedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+                removalExpiry = new Timer(_ => ExpireRemoval(id), null, RemovalLifetime, Timeout.InfiniteTimeSpan);
+            }
+            var disclosure = new RemovalDisclosure(provider, "Remove the saved local credentials and model after confirmation.",
+                provider == "chatgpt" ? "Attempt to revoke the ChatGPT credentials with OpenAI." : "Local deletion does not revoke the OpenRouter key.",
+                true, provider == "openrouter" ? "Revoke the key in OpenRouter key management." : null);
+            return Task.FromResult(new RemovalPreparationResult(ProviderOperationStatus.Succeeded,
+                new RemovalProposal(id, disclosure) { ExpiresAt = DateTimeOffset.UtcNow + RemovalLifetime }));
+        }
+        finally { operations.Release(); }
+    }
+
+    public async Task<RemovalResult> ConfirmRemovalAsync(Guid proposalId, IProgress<ProviderOperationProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (!operations.Wait(0)) return new(ProviderOperationStatus.Busy, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
+        try
+        {
+            ProviderConfiguration? configuration;
+            lock (sync)
+            {
+                if (System.Diagnostics.Stopwatch.GetElapsedTime(removalStagedAt) >= RemovalLifetime)
+                    removalProposals.Clear();
+                removalProposals.TryGetValue(proposalId, out configuration);
+            }
+            if (configuration is null || !settings.Snapshot().Saved.Contains(configuration))
+                return new(ProviderOperationStatus.Stale, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
+            if (cancellationToken.IsCancellationRequested)
+            {
+                lock (sync) removalProposals.Remove(proposalId);
+                return new(ProviderOperationStatus.Canceled, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
+            }
+            progress?.Report(new(ProviderOperationPhase.Committing, false));
+            var result = await ((IProviderRemovalCoordinator)settings).RemoveConfirmedAsync(configuration, cancellationToken).ConfigureAwait(false);
+            if (result.Status != ProviderOperationStatus.Busy) lock (sync) { removalProposals.Remove(proposalId); proposals.Clear(); }
+            return result;
+        }
+        finally { operations.Release(); }
+    }
+
+    private void ExpireRemoval(Guid id)
+    {
+        lock (sync)
+        {
+            if (!removalProposals.Remove(id)) return;
+            removalExpiry?.Dispose();
+            removalExpiry = null;
+        }
+    }
+
+    public Task<ProviderOperationStatus> DeclineRemovalAsync(Guid proposalId)
+    {
+        if (!operations.Wait(0)) return Task.FromResult(ProviderOperationStatus.Busy);
+        try
+        {
+            lock (sync) return Task.FromResult(removalProposals.Remove(proposalId) ? ProviderOperationStatus.Canceled : ProviderOperationStatus.Stale);
+        }
+        finally { operations.Release(); }
+    }
+
+    private static ActivationDisclosure Disclosure(ProviderConfiguration configuration) =>
+        new(configuration, configuration.Provider == "chatgpt" ? "OpenAI" : "OpenRouter",
+            ["inquiries", "selected excerpts or full article bodies", "graph information", "conversation history"],
+            true, (configuration.Provider == "chatgpt"
+                ? "Credentials may be refreshed and the model catalog requested. " : "") +
+                "Usage may be paid or count against your plan; prices and availability may change.");
+
+    private static ProviderOperationStatus Map(ProviderSettingsResult result) => result switch
+    {
+        ProviderSettingsResult.Applied => ProviderOperationStatus.Succeeded,
+        ProviderSettingsResult.Busy => ProviderOperationStatus.Busy,
+        ProviderSettingsResult.Canceled => ProviderOperationStatus.Canceled,
+        ProviderSettingsResult.Stale => ProviderOperationStatus.Stale,
+        ProviderSettingsResult.RecoveryRequired => ProviderOperationStatus.RecoveryRequired,
+        _ => ProviderOperationStatus.Failed
+    };
+
+    private static PriorConfigurationState Prior(ProviderConfiguration? before, ProviderConfiguration? after,
+        ProviderSettingsResult result) => result == ProviderSettingsResult.Applied
+        ? after is null ? PriorConfigurationState.Offline : PriorConfigurationState.Unknown
+        : before == after ? PriorConfigurationState.Unchanged
+        : after is null ? PriorConfigurationState.Offline : PriorConfigurationState.Unknown;
+}

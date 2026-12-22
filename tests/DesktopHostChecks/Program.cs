@@ -23,6 +23,44 @@ try
     File.WriteAllText(Path.Combine(fixtureDir, "Lantern.md"),
         "---\nid: lantern\n---\n# Lantern\nThe amber lantern illuminates the harbor.\n");
     using var package = KnowledgePackageLease.Compile(fixtureDir, root);
+    Reject<InvalidOperationException>(() => DesktopInquiryHost.StartOffline(package.Path, false),
+        "offline startup requires package approval");
+    await using (var offline = DesktopInquiryHost.StartOffline(package.Path, true))
+    {
+        using var offlineView = offline.Session.Attach();
+        Check(await offline.Session.SubmitActionAsync(new(InquiryActionKind.Scour, "lantern")),
+            "offline host accepts local record search without provider configuration");
+    }
+    var settingsStore = new ProviderConfigurationStore(Path.Combine(root, "coordinated"));
+    settingsStore.Save(new("offline", "synthetic-model", null));
+    var coordinatedHandler = new NoNetworkHandler();
+    await using (var coordinated = DesktopInquiryHost.StartCoordinatedCore(package.Path,
+        (selected, _) => new SavedProviderSettingsBackend(settingsStore, selected, _ => new SelectedComposer()),
+        () => new HttpClient(coordinatedHandler)))
+    {
+        var settings = coordinated.Settings ?? throw new Exception("Missing settings");
+        Check(coordinated.Session is IProviderSettingsSession settingsSession &&
+            ReferenceEquals(settingsSession.ProviderSettings, coordinated.Capabilities),
+            "coordinated session exposes same typed settings service");
+        var proposal = await settings.PrepareAsync(new("chatgpt", "synthetic-model"), CancellationToken.None);
+        Check(proposal is not null && settings.Snapshot().Active is null,
+            "coordinated host stages saved selection offline");
+        Check(await settings.ApproveAsync(proposal!.Id, true) == ProviderSettingsResult.Applied &&
+            settings.Snapshot().Active?.Provider == "chatgpt", "coordinated host activates only on approval");
+        Check(await settings.SetOfflineAsync() == ProviderSettingsResult.Applied &&
+            settings.Snapshot().Active is null, "coordinated host returns offline");
+    }
+    Check(coordinatedHandler.SendCount == 0 && coordinatedHandler.DisposeCount == 1,
+        "coordinated host disposes client without network");
+    if (OperatingSystem.IsWindows())
+    {
+        await using var realSettingsHost = DesktopInquiryHost.StartOfflineWithSavedSettings(package.Path, true,
+            Path.Combine(root, "empty-windows-settings"));
+        Check(realSettingsHost.Session is IProviderSettingsSession service &&
+            service.ProviderSettings.Snapshot().Active is null &&
+            service.ProviderSettings.Snapshot().Providers.All(p => !p.HasSavedConfiguration),
+            "Windows settings host starts offline with isolated empty settings");
+    }
     const string model = "synthetic-model-exact";
     var request = new DesktopInquiryStartRequest(package.Path, model);
 

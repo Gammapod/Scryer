@@ -14,7 +14,19 @@ internal static class Program
     {
         LaunchRequest? request;
         string? startupError = null;
-        if (args.Length == 0 || (args.Length == 2 && args[0] == "--vault" && RequestedSelection.Valid(args[1])) ||
+        if (args.Length > 0 && args[0] == "--offline")
+        {
+            try
+            {
+                if (!OfflineLaunch.TryResolve(args, Environment.CurrentDirectory, out request))
+                {
+                    Console.Error.WriteLine("Usage: Scryer.Desktop --offline [--settings] [--dev-compile]");
+                    return 2;
+                }
+            }
+            catch (DevelopmentSourceException ex) { request = null; startupError = ex.Message; }
+        }
+        else if (args.Length == 0 || (args.Length == 2 && args[0] == "--vault" && RequestedSelection.Valid(args[1])) ||
             (args.Length == 1 && args[0] == "--dev-compile"))
         {
             try
@@ -37,7 +49,7 @@ internal static class Program
         }
         else if (!LaunchRequest.TryParse(args, out request) || request.Selection.Provider != "chatgpt")
         {
-            Console.Error.WriteLine("Usage: Scryer.Desktop [--dev-compile | --vault <source-path> | --provider chatgpt --model <exact-model> --vault <source-path>]");
+            Console.Error.WriteLine("Usage: Scryer.Desktop [--offline [--settings] [--dev-compile] | --dev-compile | --vault <source-path> | --provider chatgpt --model <exact-model> --vault <source-path>]");
             return 2;
         }
         HostApp.Request = request;
@@ -118,6 +130,24 @@ internal static class Program
 
 internal sealed class DevelopmentSourceException(string message) : Exception(message);
 
+internal static class OfflineLaunch
+{
+    internal static bool TryResolve(string[] args, string workingDirectory, out LaunchRequest? request)
+    {
+        request = null;
+        if (args.Length == 0 || args[0] != "--offline" ||
+            args.Skip(1).Any(x => x is not ("--settings" or "--dev-compile")) ||
+            args.Distinct(StringComparer.Ordinal).Count() != args.Length) return false;
+        request = Resolve(args.Contains("--dev-compile", StringComparer.Ordinal), workingDirectory) with
+        { EnableSavedSettings = args.Contains("--settings", StringComparer.Ordinal) };
+        return true;
+    }
+
+    internal static LaunchRequest Resolve(bool development, string workingDirectory) => development
+        ? new(new("offline", ""), DevelopmentSource.Resolve(workingDirectory)) { DevelopmentCompile = true }
+        : new(new("offline", ""), "") { Bundled = true };
+}
+
 internal static class DevelopmentSource
 {
     internal static string Resolve(string workingDirectory)
@@ -165,6 +195,7 @@ internal sealed record RequestedSelection(string Provider, string Model)
 
 internal sealed record LaunchRequest(RequestedSelection Selection, string SourceVaultPath)
 {
+    internal bool EnableSavedSettings { get; init; }
     internal bool DevelopmentCompile { get; init; }
     internal bool Bundled { get; init; }
     internal static bool TryParse(string[] args, out LaunchRequest request)

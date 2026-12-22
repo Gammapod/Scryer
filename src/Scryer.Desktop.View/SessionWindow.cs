@@ -20,6 +20,7 @@ public sealed class SessionWindow : Window
         ItemsSource = new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour" }, SelectedIndex = 0
     };
     private readonly Button send = new() { Content = "Submit" };
+    private readonly Button providerSettings = new() { Content = "Provider settings" };
     private readonly TextBlock status = new();
     private readonly StackPanel conversation = new() { Spacing = 10 };
     private readonly StackPanel trace = new() { Spacing = 6 };
@@ -43,6 +44,7 @@ public sealed class SessionWindow : Window
     private readonly ComboBox themePicker = new();
     private InquirySnapshot? latestSnapshot;
     private bool streamFailed;
+    private ProviderSettingsWindow? settingsPanel;
 
     // Observed only by the offline synthetic capture host.
     public long AppliedRevision { get; private set; } = -1;
@@ -68,7 +70,30 @@ public sealed class SessionWindow : Window
         var header = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 20) };
         heading.Text = "S C R Y E R   /   T E R M I N A L"; heading.FontSize = 20;
         subtitle.Text = "INQUIRY CONSOLE  //  EXPERIMENTAL INTERFACE"; subtitle.FontSize = 11;
-        header.Children.Add(heading);
+        var headerRow = new DockPanel();
+        if (session is IProviderSettingsSession providerSession)
+        {
+            DockPanel.SetDock(providerSettings, Dock.Right);
+            providerSettings.Background = InterfaceThemes.Player[1].Button;
+            providerSettings.Foreground = InterfaceThemes.Player[1].Text;
+            headerRow.Children.Add(providerSettings);
+            providerSettings.Click += (_, _) =>
+            {
+                if (settingsPanel is not null) return;
+                var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)) };
+                top.IsEnabled = false;
+                documentPanel.IsEnabled = false;
+                settingsPanel = new ProviderSettingsWindow(providerSession.ProviderSettings, this,
+                    () => { ((Grid)Content!).Children.Remove(overlay); settingsPanel = null; top.IsEnabled = true; documentPanel.IsEnabled = true; providerSettings.Focus(); },
+                    UpdateProviderLabel, !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready)
+                { Margin = new Thickness(100, 65, 100, 65) };
+                overlay.Children.Add(settingsPanel);
+                ((Grid)Content!).Children.Add(overlay);
+                settingsPanel.Focus();
+            };
+        }
+        headerRow.Children.Add(heading);
+        header.Children.Add(headerRow);
         header.Children.Add(subtitle);
         DockPanel.SetDock(header, Dock.Top);
         top.Children.Add(header);
@@ -138,8 +163,9 @@ public sealed class SessionWindow : Window
         {
             if (e.Key == Key.Enter && send.IsEnabled) { e.Handled = true; await Submit(); }
         };
-        Closed += (_, _) => { closed.Cancel(); view.Dispose(); };
+        Closed += (_, _) => { settingsPanel?.Shutdown(); closed.Cancel(); view.Dispose(); };
         Render(view.Initial);
+        UpdateProviderLabel();
         _ = Observe();
     }
 
@@ -169,6 +195,7 @@ public sealed class SessionWindow : Window
                 status.Text = "Display stream ended. Restart the probe to reattach.";
                 streamFailed = true;
                 send.IsEnabled = false;
+                settingsPanel?.SetTurnReady(false);
             });
         }
     }
@@ -176,8 +203,10 @@ public sealed class SessionWindow : Window
     private void Render(InquirySnapshot snapshot)
     {
         latestSnapshot = snapshot;
+        UpdateProviderLabel();
         if (!streamFailed) status.Text = $"SESSION • {snapshot.Activity} • revision {snapshot.Revision}";
         send.IsEnabled = !streamFailed && snapshot.Activity == InquiryActivity.Ready;
+        settingsPanel?.SetTurnReady(!streamFailed && snapshot.Activity == InquiryActivity.Ready);
         var openedRecords = OpenedRecordLinks.FromSnapshot(snapshot);
         conversation.Children.Clear();
         foreach (var line in snapshot.Transcript)
@@ -273,6 +302,13 @@ public sealed class SessionWindow : Window
         subtitle.Foreground = documentSubtitle.Foreground = theme.Muted;
         documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
+    }
+
+    private void UpdateProviderLabel()
+    {
+        if (session is not IProviderSettingsSession providerSession) return;
+        try { providerSettings.Content = $"Provider: {ProviderMenuPresentation.ActiveName(providerSession.ProviderSettings.Snapshot())}"; }
+        catch { providerSettings.Content = "Provider: unavailable"; }
     }
 
     private void ShowDocument(string body)

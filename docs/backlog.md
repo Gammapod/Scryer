@@ -16,6 +16,29 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+**Provider settings integration:** The explicit Windows `--offline --settings`
+desktop mode exposes a typed service for staged OAuth setup, saved switching,
+offline and confirmed removal; model discovery and saved-model changes are
+unavailable. An optional amber panel presents active/saved/offline status and
+these operations with exact-model setup. It is available only through the opt-in
+host; frontend lifecycle and visuals and live OAuth remain unproven. There is no
+migration from the CLI's separate selection file.
+Synthetic offline checks cover proposal expiry, cancellation and ambiguous commit
+recovery, not live provider compatibility. Credential and configuration stores are
+not atomic together. Confirmed credentials with indeterminate model writes can
+be reconciled offline and require fresh approval; indeterminate credential writes
+require independent recovery and block settings changes in that host. After
+confirmed ChatGPT revocation the service attempts to delete only a cleared file
+under the refresh lock; cleanup failure can block new login. ChatGPT staging can
+create a local host-identity file. OpenRouter local removal
+cannot be described as remote revocation; documented deletion requires a separate
+management key, which this work does not request. No live calls were made.
+
+The startup disclosure now describes these settings capabilities rather than
+claiming setup and removal are unavailable. Synthetic startup-window scenarios
+cover settings-enabled and plain offline disclosures and retain both package
+approvals; they do not establish rendered pixels or live provider behavior.
+
 **Checkpoint cleanup:** Shared scour implementation now lives under
 `src`; JSON-store checks compile the same source with experiment-only functionality.
 The adopted view uses `Scryer.Desktop.View.SessionWindow`; synthetic probe hosts
@@ -31,8 +54,8 @@ incomplete packages and lease cleanup; they do not test resource extraction.
 Verify the actual published executable and its failure paths before
 distribution; no real vault or live provider use was authorized.
 
-**Next phase 3 priority:** design and test actionable in-window provider/model
-configuration and recovery, retaining explicit selection and consent. Assess
+**Next phase 3 priority:** review and test the opt-in in-window provider settings
+and design remaining model configuration and recovery, retaining explicit selection and consent. Assess
 packaged-build operation and dependency advisories separately before release.
 
 **Development startup compile checkpoint:** `--dev-compile` explicitly resolves
@@ -42,10 +65,10 @@ approvals. Synthetic offline checks use a fake backend and temporary directories
 not real vault compilation or provider calls. The user reports that compilation
 works successfully in their trial; this does not establish provider behavior or
 packaged-build compatibility. Bundled mode is implemented separately above;
-in-game provider settings and richer recovery remain future work.
+the opt-in settings panel is now implemented; richer recovery remains future work.
 
 **Saved-selection desktop bridge:** The desktop now reads the supported saved
-ChatGPT provider and exact model for `--vault` startup, with CLI-only configuration
+ChatGPT provider and exact model for `--vault` startup, with CLI configuration
 and explicit approval unchanged. It rejects unsupported or unreadable selections
 without fallback and rechecks the snapshot through startup. Synthetic offline
 checks do not prove real UI rendering, live compatibility or grounding. Next,
@@ -57,8 +80,8 @@ product should use a precompiled bundled package; development can explicitly
 compile the launch working directory's `Contents` at startup. Bundled mode
 selection, packaging and disclosure are implemented for review; improve recovery
 and verify published builds separately. A compiled bundle is
-not a secrecy or access-control guarantee. An in-game provider/model settings menu
-is future direction; the CLI is the current stopgap.
+not a secrecy or access-control guarantee. The opt-in host now provides a limited
+in-game provider panel; general model management remains future direction.
 
 **Synthetic startup review:** `experiments/StartupPreview` opens the actual
 startup approval window with an independently constructed fixture backend,

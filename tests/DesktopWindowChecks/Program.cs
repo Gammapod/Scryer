@@ -27,7 +27,9 @@ public sealed class TestApp : Application
         var desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var backend = new Backend { Mismatch = Program.Scenario == "mismatch" };
-        var request = new LaunchRequest(new("chatgpt", "synthetic-model"), "synthetic-source");
+        var offline = Program.Scenario is "offline-settings" or "offline-plain";
+        var request = new LaunchRequest(offline ? new("offline", "") : new("chatgpt", "synthetic-model"), "synthetic-source")
+        { EnableSavedSettings = Program.Scenario == "offline-settings" };
         Window? sessionWindow = null;
         var failed = false;
         var shutdowns = 0;
@@ -54,9 +56,23 @@ public sealed class TestApp : Application
                 else
                 {
                 await Wait(() => approve.IsEnabled);
-                Check(message.Text!.Contains("synthetic-source") && message.Text.Contains("synthetic-model") &&
-                    message.Text.Contains("plaintext") && message.Text.Contains("no provider or model fallback"),
-                    "first disclosure shows request");
+                if (offline)
+                {
+                    Check(message.Text!.Contains("synthetic-source") && message.Text.Contains("plaintext") &&
+                        message.Text.Contains("no provider is connected") && message.Text.Contains("model-dependent actions are unavailable"),
+                        "offline disclosure shows request");
+                    if (request.EnableSavedSettings)
+                        Check(message.Text.Contains("new account setup") && message.Text.Contains("saved switching") &&
+                            message.Text.Contains("confirmed removal") && message.Text.Contains("model discovery is unavailable") &&
+                            message.Text.Contains("separate approval") && message.Text.Contains("removal requires confirmation"),
+                            "settings disclosure describes capabilities and approvals");
+                    else
+                        Check(!message.Text.Contains("provider settings service"), "plain offline does not advertise settings");
+                }
+                else
+                    Check(message.Text!.Contains("synthetic-source") && message.Text.Contains("synthetic-model") &&
+                        message.Text.Contains("plaintext") && message.Text.Contains("no provider or model fallback"),
+                        "first disclosure shows request");
                 Check(backend.Compiles == 0 && backend.Starts == 0, "no work before approval");
                 if (Program.Scenario == "decline")
                 {

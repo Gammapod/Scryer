@@ -13,6 +13,28 @@ For a user-controlled trial, from the repository root in an interactive terminal
 dotnet run --project src/Scryer.Desktop -- --dev-compile
 ```
 
+Explicit offline startup is available with `--offline` for the bundled package,
+or `--offline --dev-compile` for the development source. It does not read saved
+provider selection and connects no provider; model-dependent actions are
+unavailable. It still requires the two package/source approvals and does not
+change saved provider settings. Plain offline startup does not expose in-window
+provider switching.
+For an experimental host integration use `--offline --settings`, optionally
+with `--dev-compile`. This enables a Windows saved-provider service on the
+session contract after the same approvals. It supports new provider setup, saved
+switching, offline and confirmed removal, but not model discovery; its file is
+distinct from CLI settings and there is no migration. The optional amber settings
+panel shows active and saved providers and offline status, allows exact-model
+new-account setup, switching to a saved configuration, going offline and confirmed
+removal. It cannot discover models or change the model of a saved configuration.
+Setup and switching require separate activation approval; removal requires
+confirmation. Frontend lifecycle and visual behavior and live OAuth are not proven.
+Live provider
+operation is unverified. An unavailable or corrupt settings store fails this
+opt-in startup; use `--offline` without `--settings` to start without it.
+`DesktopInquiryHost.Session` is now typed as `IInquirySession`; rebuild callers
+compiled against the former concrete property.
+
 This explicit development mode resolves `Contents` directly under the process
 launch working directory, not under the executable or project directory and not
 specifically `Contents/Orr`. Run it from the workspace root; launching from a
@@ -31,7 +53,8 @@ Replace the placeholder with the chosen source path. The launcher reads the save
 ChatGPT selection and displays its exact model; it never chooses a substitute.
 If the selection is missing, invalid, unreadable or unsupported, startup shows
 guidance: run `dotnet run --project src/Scryer`, use `connect` to select ChatGPT
-and a model, then relaunch the desktop. Provider and model changes remain CLI-only.
+and a model, then relaunch the desktop. This standard startup path uses the CLI
+selection; the separate opt-in settings host described above has its own store.
 The previous `--provider chatgpt --model <exact-saved-slug> --vault <source-path>`
 form remains available and requires exact equality with the saved selection. Saved settings
 may change, and checking the saved slug does not verify account access or model

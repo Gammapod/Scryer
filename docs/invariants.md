@@ -21,8 +21,146 @@ model evaluation. A check is evidence only for the behavior it actually tests.
 
 ## Commands and session
 
+### SETTINGS-SEAM — Provider-settings coordination
+`ProviderSettingsCoordinator` wraps an inquiry session and an injected settings
+backend. It rejects simultaneous inquiry/settings operations while the other
+operation is running. Setup returns a credential-free proposal and requires a
+separate matching approval; decline, cancellation, stale approval and replacement
+discard the host-owned proposal. Offline and removal invalidate pending proposals.
+The adapter is responsible for staging without changing active or saved settings,
+thread-safe detached snapshots, and atomic commit or safe offline recovery. The
+wrapper must be the only route to both the session and backend. Asynchronous
+disposal refuses new operations, cancels in-progress staging, and waits for accepted
+work before disposing a pending proposal; synchronous disposal requires it already
+be idle. It does not cancel an active inquiry or commit, so disposal can wait indefinitely.
+Activation proposals expire and dispose their staged resource after five minutes by
+default. Decline works during an inquiry; once commit starts it returns busy.
+Removal proposals also expire after five minutes. ExpiresAt is informational;
+monotonic host checks enforce deadlines.
+
+The `--offline --settings` desktop mode exposes this service through the optional
+`IProviderSettingsSession` session interface after the two startup approvals.
+Other startup modes do not expose it. The startup disclosure identifies setup,
+saved switching, offline, confirmed removal, unavailable discovery and separate
+activation approval and removal confirmation.
+The opt-in Windows host
+factory now constructs a saved-provider backend; it starts offline, can prepare and
+approve an already saved exact model, stage new OAuth setup and confirm credential
+removal; model discovery remains unsupported. Its settings file is separate from
+the CLI's legacy selection and no migration exists. The optional amber view panel
+offers active/saved/offline status, exact-model new setup, saved switching,
+offline and confirmed removal, but not discovery or saved-model changes. Frontend
+lifecycle and visual behavior and live OAuth are not proven. On an ambiguous activation write failure
+it disconnects in memory; a failed offline write also leaves it offline in memory.
+On restart, settings still require fresh approval. Multiple processes must be
+serialized externally. This opt-in path is not a complete product feature.
+The desktop now also offers explicit
+offline startup, independent of this seam. OpenRouter documents key deletion as requiring a separate
+management key; direct users to its key-management interface rather than claiming
+local deletion revokes a key.
+
+**Tests:** `dotnet run --project tests/ProviderCoordinatorChecks`: `COORD prepare
+does not activate`, `COORD stale approval rejected`, `COORD decline preserves
+prior`, `COORD approval activates`, `COORD failed activation preserves prior
+fixture`, `COORD canceled setup preserves prior`, `COORD turn excludes settings`,
+`COORD turn completes`, `COORD offline after turn`, `COORD remove routed`,
+`COORD offline invalidates proposal`, `COORD settings exclude turn`,
+`COORD shutdown rejects work and waits for turn`, and `COORD concurrent shutdown
+completes after drain`, and `COORD late canceled preparation disposed without
+activation`.
+These are injected in-memory fixtures, not production persistence, GUI,
+authentication, network, or provider compatibility checks.
+`IProviderSettingsCapabilities` additionally describes distinct new-account and
+saved-switch operations, capability/discovery disclosures, approval and decline,
+offline and confirmation-based removal with local and remote outcomes. Model
+discovery is not implemented.
+`dotnet run --project tests/ProviderCapabilitiesChecks` checks the shape only.
+`dotnet run --project tests/DurableProviderConfigurationChecks` checks `PASS:
+durable provider configuration` for synthetic offline/default, strict schema,
+exact-model retention and, on Windows, locked-file replacement. `dotnet run
+--project tests/SavedProviderBackendChecks` checks `SAVED offline snapshot retains
+both configurations`, `SAVED prepare does not activate or persist`, `SAVED decline
+preserves offline`, `SAVED approval commits exact selection`, `SAVED ambiguous
+commit failure goes offline` (Windows only), `SAVED offline disconnects and retains
+configurations`, `SAVED unsupported removal fails explicitly`, and `SAVED mismatch
+does not activate`. These use a synthetic composer, not Windows credentials.
+The same project checks `CAPABILITIES local snapshot lists saved providers`,
+`CAPABILITIES unsupported features do not pretend success`, `CAPABILITIES saved
+proposal discloses exact configuration`, `CAPABILITIES approval activates saved
+configuration`, `CAPABILITIES approval cannot be replayed`, `CAPABILITIES offline
+leaves no active provider`, `CAPABILITIES decline preserves offline`,
+`CAPABILITIES canceled preparation reports canceled`, and `CAPABILITIES active
+turn blocks switching`.
+`tests/DesktopHostChecks` exercises `DESKTOP coordinated session exposes same
+typed settings service`, `DESKTOP coordinated host stages saved
+selection offline`, `DESKTOP coordinated host activates only on approval`,
+`DESKTOP coordinated host returns offline`, and `DESKTOP coordinated host
+disposes client without network` using an injected synthetic backend. `DESKTOP
+Windows settings host starts offline with isolated empty settings` exercises the
+Windows factory with an isolated empty temporary directory; it does not access
+real credentials or perform provider calls.
+`dotnet run --project tests/TypedProviderRemovalChecks` checks `Typed provider
+removal checks passed.` with injected removal, staged-proposal expiry, inquiry
+exclusion and cancellation. `dotnet run --project tests/TypedProviderSetupChecks`
+checks `SETUP capabilities advertise available setup`, `SETUP prepare is staged
+with expiry`, `SETUP decline disposes without commit`, `SETUP approval commits
+then activates`, `SETUP existing account cannot be overwritten`, `SETUP ambiguous
+commit disconnects and reports recovery`, `SETUP unresolved recovery blocks stale
+writes`, `SETUP confirmed credential reconciles model offline`, `SETUP reconciled
+model needs fresh approval`, and `SETUP shutdown cancels waiting preparation`.
+These use synthetic delegates and do not establish live OAuth or provider behavior.
+
+### SETTINGS-OAUTH-STAGING — Credential staging and recovery
+`ChatGptLoginFlow.StageAsync` exchanges a supplied accepted callback and verifies
+identity without storing credentials; `OpenRouterOAuthStaging` obtains a loopback
+callback, checks it and exchanges it for an unsaved key. Both check cancellation
+before returning. OpenRouter staging owns its listener and has a bounded timeout;
+the caller must use an HTTP client with automatic redirects disabled, keep the
+credential out of frontend data and logs, and dispose the returned key. Disposing
+releases its string reference but cannot zero immutable strings. ChatGPT's staged
+result also contains managed credential strings. Cancellation cannot undo a remote
+authorization and does not prove no remote credential was issued. Both primitives
+are used by the opt-in Windows settings backend; neither alone commits credentials,
+handles account replacement, or approves inference.
+
+`StagedCredentialCommit` is a separate single-use host-owned create-only Windows
+credential write, with a bounded lifetime and an explicit cancellation cutoff
+immediately before the synchronous save. A storage exception is indeterminate,
+not proof of success or failure; no automatic credential deletion or retry occurs.
+The two stores are not atomic. `SetupConfigurationCommit` offers a credential-then-configuration commit
+and explicitly indeterminate outcomes. The caller must serialize access and keep
+the host offline for non-success; recovery requires independent verification of
+the intended credential, durable offline selection and fresh approval for later
+activation. `WindowsProviderAccountSetup` brings the existing browser/listener
+staging and create-only commit together for the typed service;
+its caller owns the redirect-disabled HTTP client and must serialize use. ChatGPT
+preparation may create a local host-identity file before authorization.
+`WindowsProviderCredentialRemoval` is used by the typed service; it
+requires a caller-enforced offline transition before removing the active provider.
+OpenRouter local removal does not revoke the remote key; ChatGPT sign-out clears
+tokens and the Windows removal service then attempts to delete the cleared file
+under the refresh lock, refusing to delete nonempty credentials. Revocation and
+local deletion outcomes remain separate; cleanup failure can leave a cleared file
+that blocks create-only login. Failures may leave either outcome unconfirmed.
+
+**Tests:** `dotnet run --project tests/ChatGptStagingChecks` checks verified
+synthetic JWT exchange, invalid keys, pre-cancellation, cancellation during key
+retrieval and omission of tokens from public JSON serialization. The exact race
+after verification has no dedicated deterministic check. `dotnet run --project
+tests/OpenRouterStagingChecks` checks synthetic loopback callback and mocked
+exchange, invalid state, cancellation, timeout, disposal and listener reuse. These
+are offline tests, not live provider compatibility or a security audit.
+`dotnet run --project tests/StagedCredentialCommit.OfflineTests` exercises
+`Staged credential offline checks passed.` using synthetic delegates and, on
+Windows, create-only stores; it does not establish multi-store recovery.
+`dotnet run --project tests/SetupConfigurationCommit.OfflineTests` and `dotnet run
+--project tests/ProviderCredentialRemoval.OfflineTests` respectively report
+`Setup configuration offline checks passed.` and `Provider credential removal
+offline checks passed.` They use injected synthetic operations and do not
+exercise desktop integration, real revocation or live providers.
+
 ### HOST-LIVE — Explicit saved-ChatGPT desktop startup
-The `src/Scryer.Desktop` host foundation accepts a source vault path or the
+For live startup, the `src/Scryer.Desktop` host foundation accepts a source vault path or the
 embedded package mode and snapshots the supported saved provider and exact model slug, or accepts the legacy explicit
 provider and model arguments. Missing, invalid, unreadable or unsupported settings
 fail closed with CLI configuration guidance. It reads the saved selection without treating it as
@@ -90,6 +228,19 @@ Bundled UI rendering and published single-file operation have no dedicated test.
 No test proves real credential validity, live compatibility, actual grounding,
 or disclosure safety.
 
+### HOST-EXPLICIT-OFFLINE — Offline desktop startup
+`--offline` chooses an embedded package and `--offline --dev-compile` chooses the
+development source without loading saved provider selection. Both retain the two
+separate source/package approvals and start a session with no composer; there is
+no provider fallback or settings mutation. Model-dependent actions are unavailable.
+The session still loads a local package; offline is not an OS network sandbox.
+
+**Tests:** `DESKTOP offline startup requires package approval` and `DESKTOP
+offline host accepts local record search without provider configuration` in
+`tests/DesktopHostChecks`; `LIFECYCLE offline starts without saved selection after
+approvals` in `experiments/RealSessionHost.OfflineTests`. These use synthetic local
+packages or fake lifecycle backends, not native UI interaction or a live provider.
+
 ### HOST-STARTUP — Asynchronous startup foundation
 An independent desktop lifecycle accepts one immutable source and exact provider
 and model. It verifies the saved selection on preparation, again after compile
@@ -122,7 +273,10 @@ concurrent and repeated disposal releases untransferred resources once`,
 synthetic backend, injected session window and shutdown callback. Run each with
 `dotnet run --project tests/DesktopWindowChecks -- <scenario>`:
 `WINDOW mismatch`, `WINDOW decline`, `WINDOW decline-package`, `WINDOW close-compile`,
-`WINDOW close-start`, `WINDOW handoff`, and `WINDOW handoff-failure`. They raise button click events and
+`WINDOW close-start`, `WINDOW handoff`, `WINDOW handoff-failure`, `WINDOW
+offline-settings`, and `WINDOW offline-plain`. The offline scenarios check their
+respective disclosure text and both startup approvals with a synthetic backend.
+They raise button click events and
 call `Close` on the UI thread, checking disclosure properties, approval ordering,
 gated cleanup and ownership handoff. They require a usable desktop session.
 They do not test native input, rendered pixels, actual compilation, the production

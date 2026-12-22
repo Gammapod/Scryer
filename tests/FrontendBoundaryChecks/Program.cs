@@ -23,3 +23,14 @@ if (InterfaceThemes.Player.Length < 2 ||
     InterfaceThemes.Player.Any(t => t.Background.ToString() == InterfaceThemes.DebugBackground.ToString()))
     throw new Exception("Player themes must remain distinct from the debug palette.");
 Console.WriteLine("CONTRACT player and debug theme sets passed");
+
+var offline = new ProviderCapabilitiesSnapshot([], null);
+var chat = new ProviderCapabilitiesSnapshot([], new("chatgpt", "example"));
+var router = new ProviderCapabilitiesSnapshot([], new("openrouter", "example"));
+var other = new ProviderCapabilitiesSnapshot([], new("other", "example"));
+if (ProviderMenuPresentation.ActiveName(offline) != "Offline" ||
+    ProviderMenuPresentation.ActiveName(chat) != "ChatGPT" ||
+    ProviderMenuPresentation.ActiveName(router) != "OpenRouter" ||
+    ProviderMenuPresentation.ActiveName(other) != "other")
+    throw new Exception("Provider label must reflect the host's active selection, including unknown providers.");
+Console.WriteLine("CONTRACT provider label reflects active selection passed");
