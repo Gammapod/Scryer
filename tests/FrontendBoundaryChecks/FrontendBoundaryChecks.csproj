@@ -6,6 +6,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../experiments/AvaloniaProbe.View/AvaloniaProbe.View.csproj" />
+    <ProjectReference Include="../../src/Scryer.Desktop.View/Scryer.Desktop.View.csproj" />
   </ItemGroup>
 </Project>

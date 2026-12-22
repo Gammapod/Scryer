@@ -36,11 +36,11 @@ is work or a decision, not permission to redesign it. The
 - [x] Bridge the saved supported provider and exact model into desktop startup,
   retaining explicit approvals and CLI-only settings as a stopgap. Synthetic
   checks cover invalid selections and snapshot rechecks, not rendered error UI.
-- [ ] Complete the approved split: `--dev-compile` now explicitly resolves
-  `Contents` under the launch working directory and retains both approvals;
-  bundled precompiled production packaging remains unimplemented. Specify its
-  mode and recovery; bundling is not secrecy. An in-game provider/model settings
-  menu is future direction, not implemented.
+- [ ] Complete and verify the approved split: `--dev-compile` resolves
+  launch working directory `Contents`; no-argument desktop startup uses an
+  embedded precompiled package without compilation or fallback. Both retain
+  approvals. Packaged-build verification and recovery remain open; bundling is
+  not secrecy. In-game provider/model settings remain future work.
 - [ ] Preserve explicit disclosure and approval before compilation and before
   starting a provider-backed session, including recipient, data, potential
   multiple automatic calls and cost. Decline must not start the corresponding work.

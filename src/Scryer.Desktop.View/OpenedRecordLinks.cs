@@ -1,6 +1,6 @@
 using Scryer;
 
-namespace AvaloniaProbe;
+namespace Scryer.Desktop.View;
 
 // Snapshot-derived presentation links, not live session offers.
 public static class OpenedRecordLinks

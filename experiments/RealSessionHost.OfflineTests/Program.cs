@@ -8,6 +8,11 @@ void Check(bool condition)
     if (!condition) throw new Exception("Offline host test failed.");
 }
 
+var bundledRequest = SavedLaunch.ResolveBundled(() => Task.FromResult(selection));
+Check(bundledRequest.Bundled && !bundledRequest.DevelopmentCompile &&
+    bundledRequest.SourceVaultPath == "" && bundledRequest.Selection == selection);
+Console.WriteLine("PASS BUNDLE saved selection creates distinct production request");
+
 var backend = new FakeBackend(selection);
 var output = new StringWriter();
 Check(RealSessionHost.Program.Run(argsForTest, new StringReader("no\n"), output, backend) == 1);

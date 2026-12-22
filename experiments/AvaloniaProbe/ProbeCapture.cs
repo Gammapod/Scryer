@@ -5,6 +5,8 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Scryer;
 
+using Scryer.Desktop.View;
+
 namespace AvaloniaProbe;
 
 // This captures only a newly rasterized, in-process synthetic view, never desktop pixels.
@@ -14,7 +16,7 @@ internal static class ProbeCapture
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         "AppData", "Local", "Temp", "opencode", "scryer-synthetic-capture-" + Guid.NewGuid().ToString("N"));
 
-    public static async Task<string> CaptureAsync(ProbeWindow window, IInquirySession session, InquirySnapshot expected, string? theme)
+    public static async Task<string> CaptureAsync(SessionWindow window, IInquirySession session, InquirySnapshot expected, string? theme)
     {
         if (theme is not null && theme is not ("Phosphor" or "Amber"))
             throw new ArgumentException("Expected capture theme Phosphor or Amber.");
@@ -31,7 +33,7 @@ internal static class ProbeCapture
                 }
                 VerifySession();
                 if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
-                    !ReferenceEquals(desktop.MainWindow, window) || window.GetType() != typeof(ProbeWindow) ||
+                    !ReferenceEquals(desktop.MainWindow, window) || window.GetType() != typeof(SessionWindow) ||
                     !window.IsVisible || window.Content is not Control root)
                     throw new InvalidOperationException("Synthetic window is not available.");
                 if (!window.IsInputEmpty)

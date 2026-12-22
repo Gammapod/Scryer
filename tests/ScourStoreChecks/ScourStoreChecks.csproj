@@ -8,6 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Scryer/Scryer.csproj" />
-    <Compile Include="../../experiments/ScourStore/ScourStore.cs" Link="ExperimentalScourStore.cs" />
+    <Compile Include="../../src/Scryer/ScourStore.cs" Link="ExperimentalScourStore.cs" />
   </ItemGroup>
 </Project>

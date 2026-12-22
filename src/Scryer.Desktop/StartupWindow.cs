@@ -2,7 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
-using AvaloniaProbe;
+using Scryer.Desktop.View;
 using Scryer;
 
 namespace RealSessionHost;
@@ -31,7 +31,7 @@ internal sealed class StartupWindow : Window
         this.desktop = desktop;
         this.shutdownFailed = shutdownFailed;
         this.shutdown = shutdown ?? (() => desktop.Shutdown());
-        this.createSessionWindow = createSessionWindow ?? (hosted => new ProbeWindow(hosted.Session));
+        this.createSessionWindow = createSessionWindow ?? (hosted => new SessionWindow(hosted.Session));
         lifecycle = new StartupLifecycle(request, backend);
         Title = "Scryer — startup";
         Width = 760;
@@ -67,13 +67,17 @@ internal sealed class StartupWindow : Window
         {
             await lifecycle.PrepareAsync();
             if (closing) return;
-            message.Text = $"{(request.DevelopmentCompile ? "Development compile source" : "Source vault")}: {request.SourceVaultPath}\nProvider: {request.Selection.Provider}\n" +
+            message.Text = (request.Bundled ? "Production package: precompiled package embedded in the application\n" :
+                $"{(request.DevelopmentCompile ? "Development compile source" : "Source vault")}: {request.SourceVaultPath}\n") +
+                $"Provider: {request.Selection.Provider}\n" +
                 $"Exact model: {request.Selection.Model}\n\n" +
-                "Compilation reads the source vault and creates a temporary plaintext package. " +
+                (request.Bundled ? "The embedded package will be extracted to a temporary plaintext file; no vault is compiled at runtime. " :
+                "Compilation reads the source vault and creates a temporary plaintext package. ") +
                 "The package is not an access-control boundary.\n\n" +
                 DesktopInquiryHost.StartupDisclosure +
                 "\n\nThe saved selection will be checked again; there is no provider or model fallback.";
             approvalStage = 1;
+            if (request.Bundled) approve.Content = "Approve and open bundled package";
             approve.IsEnabled = true;
         }
         catch { ShowError(); }
@@ -88,12 +92,17 @@ internal sealed class StartupWindow : Window
         {
             if (stage == 1)
             {
-                message.Text = "Compiling the approved source. Closing waits for compilation.";
+                message.Text = request.Bundled ? "Opening the bundled package. Closing waits for startup." :
+                    "Compiling the approved source. Closing waits for compilation.";
                 await lifecycle.CompileAsync(true);
                 if (closing) return;
                 var package = lifecycle.PackageDetails ?? throw new InvalidOperationException("No package.");
                 var disclosure = new DesktopInquiryStartRequest(package.Path, request.Selection.Model).Disclosure;
-                message.Text = $"Compiled source: {request.SourceVaultPath}\nProvider: {request.Selection.Provider}\n" +
+                message.Text = request.Bundled
+                    ? $"Application-bundled precompiled package\nProvider: {request.Selection.Provider}\n" +
+                      "The extracted temporary package is plaintext, not access control.\n\n" +
+                      disclosure + "\n\nApprove this package separately to start the session."
+                    : $"Compiled source: {request.SourceVaultPath}\nProvider: {request.Selection.Provider}\n" +
                     $"Documents: {package.DocumentCount}; sections: {package.SectionCount}; warnings: {package.WarningCount}.\n" +
                     "For warning details use the CLI --compile-vault command. The temporary package is plaintext, not access control.\n\n" +
                     disclosure + "\n\nApprove this package separately to start the session.";
@@ -142,7 +151,8 @@ internal sealed class StartupWindow : Window
         if (closing) return;
         approvalStage = 0;
         approve.IsEnabled = false;
-        message.Text = "Startup could not complete. Check the source path and saved ChatGPT provider and exact model. " +
+        message.Text = (request.Bundled ? "Startup could not complete. The bundled package may be missing, corrupt or unsupported; use a correctly built application. " :
+            "Startup could not complete. Check the source path. ") + "Check the saved ChatGPT provider and exact model. " +
             "If settings are missing or changed, use connect in the Scryer CLI to select ChatGPT and its exact model, " +
             "then close and relaunch. No fallback was attempted. Close this window to release any resources.";
     }

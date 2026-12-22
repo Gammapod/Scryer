@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
-using AvaloniaProbe;
+using Scryer.Desktop.View;
 using Scryer;
 
 namespace RealSessionHost;
@@ -14,13 +14,13 @@ internal static class Program
     {
         LaunchRequest? request;
         string? startupError = null;
-        if ((args.Length == 2 && args[0] == "--vault" && RequestedSelection.Valid(args[1])) ||
+        if (args.Length == 0 || (args.Length == 2 && args[0] == "--vault" && RequestedSelection.Valid(args[1])) ||
             (args.Length == 1 && args[0] == "--dev-compile"))
         {
             try
             {
                 var read = new DesktopStartupBackend().ReadSavedSelectionAsync;
-                request = args[0] == "--dev-compile"
+                request = args.Length == 0 ? SavedLaunch.ResolveBundled(read) : args[0] == "--dev-compile"
                     ? SavedLaunch.ResolveDevelopment(Environment.CurrentDirectory, read)
                     : SavedLaunch.Resolve(args[1], read);
             }
@@ -37,7 +37,7 @@ internal static class Program
         }
         else if (!LaunchRequest.TryParse(args, out request) || request.Selection.Provider != "chatgpt")
         {
-            Console.Error.WriteLine("Usage: Scryer.Desktop --dev-compile | --vault <source-path> | --provider chatgpt --model <exact-model> --vault <source-path>");
+            Console.Error.WriteLine("Usage: Scryer.Desktop [--dev-compile | --vault <source-path> | --provider chatgpt --model <exact-model> --vault <source-path>]");
             return 2;
         }
         HostApp.Request = request;
@@ -144,6 +144,9 @@ internal static class SavedLaunch
     internal static LaunchRequest ResolveDevelopment(string workingDirectory, Func<Task<RequestedSelection>> read) =>
         Resolve(DevelopmentSource.Resolve(workingDirectory), read) with { DevelopmentCompile = true };
 
+    internal static LaunchRequest ResolveBundled(Func<Task<RequestedSelection>> read) =>
+        Resolve(".", read) with { Bundled = true, SourceVaultPath = "" };
+
     internal static LaunchRequest Resolve(string vault, Func<Task<RequestedSelection>> read)
     {
         var selection = read().GetAwaiter().GetResult();
@@ -163,6 +166,7 @@ internal sealed record RequestedSelection(string Provider, string Model)
 internal sealed record LaunchRequest(RequestedSelection Selection, string SourceVaultPath)
 {
     internal bool DevelopmentCompile { get; init; }
+    internal bool Bundled { get; init; }
     internal static bool TryParse(string[] args, out LaunchRequest request)
     {
         request = null!;
@@ -308,7 +312,7 @@ public sealed class HostApp : Application
                 return;
             }
             var hosted = Hosted ?? throw new InvalidOperationException("No hosted session.");
-            var window = new ProbeWindow(hosted.Session);
+            var window = new SessionWindow(hosted.Session);
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desktop.MainWindow = window;
             var closing = false;

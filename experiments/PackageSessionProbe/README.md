@@ -1,6 +1,6 @@
 # Package session desktop probe
 
-This independent experiment opens the actual `AvaloniaProbe.View` window with a
+This independent experiment opens the application-owned `SessionWindow` with a
 `HostedInquirySession`. It writes a synthetic Markdown fixture to a temporary
 directory, compiles it into an owned temporary package, and uses an in-process
 scripted composer. It does not open a real vault or call a provider.

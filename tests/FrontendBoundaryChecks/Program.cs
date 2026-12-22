@@ -1,8 +1,8 @@
-using AvaloniaProbe;
+using Scryer.Desktop.View;
 using Scryer;
 using System.Collections.Immutable;
 
-var references = typeof(ProbeWindow).Assembly.GetReferencedAssemblies();
+var references = typeof(SessionWindow).Assembly.GetReferencedAssemblies();
 if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.Name == "Scryer"))
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");

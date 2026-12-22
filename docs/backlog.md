@@ -12,9 +12,28 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `a9e281e` — Avalonia frontend.
+**Latest commit:** `5bfc208` — further frontend work - can now compile vault, connect to provider, etc.
 
 ## Now
+
+**Checkpoint cleanup:** Shared scour implementation now lives under
+`src`; JSON-store checks compile the same source with experiment-only functionality.
+The adopted view uses `Scryer.Desktop.View.SessionWindow`; synthetic probe hosts
+remain and must be rebuilt. This is naming and source ownership cleanup, not a
+new provider workflow or evidence of live operation.
+
+**Bundled desktop checkpoint:** No-argument startup targets an
+application-embedded precompiled package, without runtime compilation or source
+fallback; the separate development and CLI flows remain. An explicit build script
+accepts an already compiled package. Extraction is temporary and plaintext, not
+access control. Synthetic injected-extractor checks cover missing, corrupt and
+incomplete packages and lease cleanup; they do not test resource extraction.
+Verify the actual published executable and its failure paths before
+distribution; no real vault or live provider use was authorized.
+
+**Next phase 3 priority:** design and test actionable in-window provider/model
+configuration and recovery, retaining explicit selection and consent. Assess
+packaged-build operation and dependency advisories separately before release.
 
 **Development startup compile checkpoint:** `--dev-compile` explicitly resolves
 the launch working directory's `Contents`, discloses the absolute source and
@@ -22,8 +41,8 @@ fails without fallback if unavailable; it retains saved selection and both
 approvals. Synthetic offline checks use a fake backend and temporary directories,
 not real vault compilation or provider calls. The user reports that compilation
 works successfully in their trial; this does not establish provider behavior or
-packaged-build compatibility. Production bundled-package mode and recovery are still
-unimplemented; in-game provider settings remain future work.
+packaged-build compatibility. Bundled mode is implemented separately above;
+in-game provider settings and richer recovery remain future work.
 
 **Saved-selection desktop bridge:** The desktop now reads the supported saved
 ChatGPT provider and exact model for `--vault` startup, with CLI-only configuration
@@ -35,8 +54,9 @@ behavior from this bridge.
 
 **Approved product direction, partially implemented:** The finished
 product should use a precompiled bundled package; development can explicitly
-compile the launch working directory's `Contents` at startup. Define bundled mode
-selection, packaging, disclosure and recovery separately. A compiled bundle is
+compile the launch working directory's `Contents` at startup. Bundled mode
+selection, packaging and disclosure are implemented for review; improve recovery
+and verify published builds separately. A compiled bundle is
 not a secrecy or access-control guarantee. An in-game provider/model settings menu
 is future direction; the CLI is the current stopgap.
 

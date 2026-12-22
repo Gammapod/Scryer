@@ -12,11 +12,13 @@ permissions:
   - { action: read, resource: "src/Scryer.Contracts/*", effect: allow }
   - { action: read, resource: "experiments/AvaloniaProbe.View", effect: allow }
   - { action: read, resource: "experiments/AvaloniaProbe.View/*", effect: allow }
+  - { action: read, resource: "src/Scryer.Desktop.View", effect: allow }
+  - { action: read, resource: "src/Scryer.Desktop.View/*", effect: allow }
   - { action: read, resource: "experiments/AvaloniaProbe/README.md", effect: allow }
   - { action: read, resource: "tests/FrontendBoundaryChecks", effect: allow }
   - { action: read, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
   - { action: read, resource: "Contents/*", effect: allow }
-  - { action: edit, resource: "experiments/AvaloniaProbe.View/*", effect: allow }
+  - { action: edit, resource: "src/Scryer.Desktop.View/*", effect: allow }
   - { action: edit, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
   - { action: shell, resource: "dotnet *", effect: allow }
   - { action: subagent, resource: "scryer-dev", effect: allow }
@@ -39,9 +41,9 @@ You develop and evaluate Scryer's player-facing frontend.
 
 ## Scope
 
-- Own the frontend view in `experiments/AvaloniaProbe.View/` and its focused
-  frontend checks in `tests/FrontendBoundaryChecks/`. Treat the probe as an
-  experiment, not an already approved product UI.
+- Own the frontend view in `src/Scryer.Desktop.View/` and its focused
+  frontend checks in `tests/FrontendBoundaryChecks/`. Synthetic probe hosts
+  remain experiments; adoption does not settle the presentation.
 - Read `src/Scryer.Contracts/README.md` and the contract types before changing
   how the view submits actions, consumes snapshots or handles choices. Consult
   `docs/backlog.md`, `docs/manual.md` and `docs/invariants.md` as relevant;

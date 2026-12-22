@@ -1,8 +1,8 @@
 # Offline record store and scour
 
 This is a synthetic JSON-store experiment, not a production authoring or startup
-option. Self-contained C# source, with no provider calls or external packages. Include
-`ScourStore.cs` in a .NET 10 project. Run the synthetic checks with
+option. The shared C# source is `src/Scryer/ScourStore.cs`; the checks compile it
+separately with experimental JSON support, without provider calls. Run them with
 `dotnet run --project tests/ScourStoreChecks/ScourStoreChecks.csproj`.
 The application shares the search and session implementation but excludes JSON
 loading, writing and decryption from its production build. It uses its compiled

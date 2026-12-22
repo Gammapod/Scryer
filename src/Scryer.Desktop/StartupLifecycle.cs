@@ -1,4 +1,5 @@
 using Scryer;
+using Microsoft.Data.Sqlite;
 
 namespace RealSessionHost;
 
@@ -142,18 +143,56 @@ internal sealed class StartupLifecycle(LaunchRequest request, IStartupBackend ba
     }
 }
 
-// Compilation is synchronous in the engine; run it away from a UI thread. It is
-// not cancellable, so lifecycle disposal waits for its result and cleans it up.
+// Package preparation is synchronous; run it away from a UI thread. It is not
+// cancellable, so lifecycle disposal waits for its result and cleans it up.
 internal sealed class DesktopStartupBackend : IStartupBackend
 {
+    private readonly Func<string?, KnowledgePackageLease?> extractBundled;
+
+    public DesktopStartupBackend() : this(KnowledgePackageLease.UseBundled) { }
+
+    internal DesktopStartupBackend(Func<string?, KnowledgePackageLease?> extractBundled) =>
+        this.extractBundled = extractBundled ?? throw new ArgumentNullException(nameof(extractBundled));
+
     public Task<RequestedSelection> ReadSavedSelectionAsync() =>
         new DesktopBackend(TextReader.Null, TextWriter.Null).ReadSavedSelectionAsync();
 
     public async Task<IStartupPackage> CompileAsync(LaunchRequest request) => await Task.Run<IStartupPackage>(() =>
     {
-        if (request.DevelopmentCompile) DevelopmentSource.EnsureAvailable(request.SourceVaultPath);
         var temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", "opencode");
-        return new Package(KnowledgePackageLease.Compile(request.SourceVaultPath, Directory.Exists(temp) ? temp : null));
+        var temporaryDirectory = Directory.Exists(temp) ? temp : null;
+        if (request.Bundled)
+        {
+            var lease = extractBundled(temporaryDirectory)
+                ?? throw new InvalidOperationException("Bundled knowledge package is unavailable.");
+            try
+            {
+                // Check the entire SQLite file as well as the package readers' schema
+                // and graph validation before exposing the lease to the lifecycle.
+                using (var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                    { DataSource = lease.Path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+                {
+                    db.Open();
+                    using var check = db.CreateCommand();
+                    check.CommandText = "PRAGMA integrity_check";
+                    using var results = check.ExecuteReader();
+                    if (!results.Read() || results.GetString(0) != "ok" || results.Read())
+                        throw new InvalidDataException("Bundled knowledge package is corrupt.");
+                }
+                _ = SqliteKnowledgePackage.InspectRelationships(lease.Path, "");
+                _ = SqliteKnowledgePackage.ReadGraph(lease.Path);
+                _ = VaultRecordCatalog.Load(lease.Path);
+                _ = UnifiedGraphPackage.Load(lease.Path);
+                return new Package(lease);
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
+        }
+        if (request.DevelopmentCompile) DevelopmentSource.EnsureAvailable(request.SourceVaultPath);
+        return new Package(KnowledgePackageLease.Compile(request.SourceVaultPath, temporaryDirectory));
     }).ConfigureAwait(false);
 
     public Task<IHostedSession> StartAsync(LaunchRequest request, IStartupPackage package) =>

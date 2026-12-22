@@ -49,9 +49,21 @@ when present, otherwise the system temporary directory.
 The checks are snapshots rather than a lock: settings can change after a check.
 The session retains the approved model and never falls back.
 
-The approved future direction is a precompiled bundled package for the finished
-product; bundled desktop packaging is not implemented. Both current source modes
-compile after approval. Bundling does not provide secrecy.
+With no arguments, desktop startup instead requires a precompiled package embedded
+in the application; it never falls back to compilation or a source directory.
+The first approval permits extraction and validation; the second approves the
+displayed extracted package and provider-backed session. Missing, corrupt or
+unsupported packages fail startup; close and relaunch a correctly built application.
+This mode extracts a temporary plaintext copy, removed after session drain on normal
+shutdown. Bundling does not provide secrecy.
+
+For an experimental Windows build, supply an already compiled package explicitly:
+`./scripts/build-desktop-bundled.ps1 -Package <package.sqlite> -Output <new-directory>`.
+This invokes single-file self-contained publish and embeds that package; it does
+not compile a vault. Build output and dependency restore may require network access.
+Inspect and test the resulting output before distribution. The whole supplied
+package is included; protect the source and output appropriately. Published-build
+operation is not established by offline lifecycle checks.
 
 During use, ChatGPT may receive inquiries, selected excerpts or full article
 bodies, graph information and conversation history. An inquiry can cause
@@ -67,8 +79,10 @@ cancellation mechanism; a blocked operation can delay close indefinitely. If
 the process is terminated forcibly, temporary-package cleanup is not guaranteed.
 The view and session do not provide a confidentiality or access-control boundary.
 
-The startup window uses the asynchronous lifecycle. Compilation runs off the UI
-thread; closing during compilation or startup waits for it rather than cancelling.
+The startup window uses the asynchronous lifecycle. Compilation and bundled
+package extraction and validation run off the UI thread; closing during that
+work or startup waits for it rather than cancelling. Validation reads package
+graphs and can take time and memory proportional to the package.
 An error leaves the window open with a generic diagnostic; close and relaunch to
 retry. Synthetic desktop checks exercise startup button events, UI-thread close
 during gated work and handoff to an injected window. They do not verify native

@@ -3,7 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Themes.Fluent;
-using AvaloniaProbe;
+using Scryer.Desktop.View;
 using RealSessionHost;
 using Scryer;
 
@@ -97,7 +97,7 @@ public sealed class PreviewApp : Application
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         var (request, backend) = PreviewFactory.Create();
         var startup = new StartupWindow(request, backend, desktop, () => Failed = true,
-            hosted => new ProbeWindow(hosted.Session) { Title = "SYNTHETIC PREVIEW — no real operations" });
+            hosted => new SessionWindow(hosted.Session) { Title = "SYNTHETIC PREVIEW — no real operations" });
         startup.Title = "SYNTHETIC PREVIEW — startup";
         var panel = (StackPanel)((ScrollViewer)startup.Content!).Content!;
         panel.Children.Insert(0, new TextBlock

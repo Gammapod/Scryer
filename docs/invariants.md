@@ -22,12 +22,13 @@ model evaluation. A check is evidence only for the behavior it actually tests.
 ## Commands and session
 
 ### HOST-LIVE — Explicit saved-ChatGPT desktop startup
-The `src/Scryer.Desktop` host foundation accepts a source vault path and snapshots
-the supported saved provider and exact model slug, or accepts the legacy explicit
+The `src/Scryer.Desktop` host foundation accepts a source vault path or the
+embedded package mode and snapshots the supported saved provider and exact model slug, or accepts the legacy explicit
 provider and model arguments. Missing, invalid, unreadable or unsupported settings
 fail closed with CLI configuration guidance. It reads the saved selection without treating it as
 consent, rejects a mismatch, displays the source, selection, disclosure and cost
-warning in a startup window, and requires button approval before compiling. It displays the resulting
+warning in a startup window, and requires button approval before compiling or
+extracting. It displays the resulting
 temporary package and disclosure and requires a second button approval before
 starting. The backend checks the saved ChatGPT selection again against the
 approved model; no provider/model fallback is used. Startup makes no provider
@@ -42,8 +43,12 @@ The explicit `--dev-compile` mode instead resolves `Contents` directly under
 the launch working directory to an absolute path, displays that source before
 approval, and fails without fallback if it is unavailable. It checks availability
 again immediately before compilation; concurrent changes remain possible. Saved
-selection checks and both approvals remain in force. A bundled production mode
-is not implemented.
+selection checks and both approvals remain in force. No-argument production mode
+instead extracts the embedded precompiled package after approval, checks SQLite
+integrity and package readers, and requires separate package/session approval.
+It never compiles or falls back to a vault. Extracted packages are owned temporary
+plaintext files; normal lifecycle cleanup removes them, but forced termination
+or deletion failures can leave them behind. This is not access control.
 
 **Tests:** `dotnet run --project tests/DesktopHostChecks` checks `DESKTOP request
 preserves the chosen package and exact model`, `DESKTOP disclosure identifies
@@ -75,6 +80,13 @@ or disappeared source fails without fallback` use synthetic temporary directorie
 and a fake backend; they exercise resolution, decline, and the production
 pre-compile missing-directory guard, not actual compilation or UI rendering.
 Settings checks are snapshots, not locks against changes after the final check.
+`BUNDLE saved selection creates distinct production request` checks the request
+snapshot only. `dotnet run --project tests/BundledPreparationChecks` checks
+`BundledMissingFailsClosed`, `BundledCorruptFailsAndCleansUp`,
+`BundledIncompleteCatalogFailsAndCleansUp`, and
+`BundledValidLeaseTransfersAndCleansUp` using synthetic files and an injected
+extractor; it does not test actual resource extraction, GUI, or provider calls.
+Bundled UI rendering and published single-file operation have no dedicated test.
 No test proves real credential validity, live compatibility, actual grounding,
 or disclosure safety.
 
@@ -226,7 +238,7 @@ session and checks host process reports, not pixels or input controls.
 ### SYNTHETIC-CAPTURE — In-process probe visual rasterization
 Only the synthetic Avalonia host exposes `capture`: it targets its own
 visible main scenario window visual, checks its exact probe type, waits for
-`ProbeWindow.AppliedRevision`, and validates `IsInputEmpty` and the session
+`SessionWindow.AppliedRevision`, and validates `IsInputEmpty` and the session
 revision on the UI thread before and after layout and rasterization. The
 view must report its revision only after applying the whole snapshot. These
 checks do not lock out concurrent session changes throughout file writing.
@@ -492,7 +504,10 @@ Open state is in memory only. The session log redacts read inputs, but can recor
 payload output; terminal echo and external capture are outside its control.
 This is not a security guarantee.
 
-**Implementation notes:** `src/Scryer/ScourDisplayPolicy.cs` is code
+**Implementation notes:** Shared store and search code resides in
+`src/Scryer/ScourStore.cs`; the synthetic JSON checks compile it separately
+with experimental code enabled. Production excludes JSON I/O and decryption.
+`src/Scryer/ScourDisplayPolicy.cs` is code
 configuration, not an interactive setting. Adding a new display metadata field
 requires separate application and catalog work. Runtime search uses .NET
 invariant lowercase rather than the Python experiment's Unicode casefold; see

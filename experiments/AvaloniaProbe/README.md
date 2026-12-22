@@ -41,7 +41,7 @@ is the synthetic composition host and references the engine to create fixtures.
 ## Shared scenario mode
 
 After building, the host can attach the same scenario session used by the
-headless driver to `ProbeWindow(IInquirySession)`:
+headless driver to `SessionWindow(IInquirySession)`:
 
 ```powershell
 dotnet build experiments/AvaloniaProbe --no-restore
@@ -71,8 +71,8 @@ manual UI actions can change the session and invalidate the scripted scenario.
 In `--scenario` mode only, send `capture` after a checkpoint to rasterize this
 host's own window visual to a PNG, without desktop capture. It verifies the exact
 probe window is the visible main window and that the session revision has not
-changed, waits up to ten seconds for `ProbeWindow.AppliedRevision` to match,
-and requires `ProbeWindow.IsInputEmpty`. The host reads both on the UI thread,
+changed, waits up to ten seconds for `SessionWindow.AppliedRevision` to match,
+and requires `SessionWindow.IsInputEmpty`. The host reads both on the UI thread,
 does layout and rasterization there, and rechecks the session and properties
 after both operations before writing. The view must set the applied revision
 only after applying the complete snapshot; the properties are an experimental

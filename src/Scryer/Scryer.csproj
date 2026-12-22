@@ -14,7 +14,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../Scryer.Contracts/Scryer.Contracts.csproj" />
-    <Compile Include="../../experiments/ScourStore/ScourStore.cs" Link="ScourStore.cs" />
     <InternalsVisibleTo Include="TwoCallChecks" />
     <InternalsVisibleTo Include="DesktopHostChecks" />
     <InternalsVisibleTo Include="PackageCleanupChecks" />

@@ -1,7 +1,8 @@
 # Interface experiment: UX notes
 
-These notes capture the current direction and open questions. The Avalonia
-view is a disposable experiment, not an approved product UI.
+These notes capture exploratory direction and open questions. The Avalonia view
+is now application-owned in `src/Scryer.Desktop.View`; adoption does not settle
+its presentation or establish release readiness.
 
 ## Regions and names
 

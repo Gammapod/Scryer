@@ -5,6 +5,8 @@ using Avalonia.Threading;
 using Scryer;
 using ScourStore;
 
+using Scryer.Desktop.View;
+
 namespace AvaloniaProbe;
 
 internal static class Program
@@ -30,7 +32,7 @@ public sealed class ProbeApp : Application
             if (ScenarioMode)
             {
                 var scenario = new SyntheticScenario();
-                var window = new ProbeWindow(scenario.Session);
+                var window = new SessionWindow(scenario.Session);
                 desktop.MainWindow = window;
                 window.Closed += (_, _) => scenario.Release();
                 window.Opened += (_, _) => _ = Task.Run(async () =>
@@ -51,7 +53,7 @@ public sealed class ProbeApp : Application
                 new DemoCreative(), apocrypha: new DemoCreative(),
                 oraclePreview: (q, _) => new(q, "synthetic", "ok", ["sample"], [], false, false),
                 oracle: new DemoOracle(), records: records, handoffUpdate: sink));
-            desktop.MainWindow = new ProbeWindow(session);
+            desktop.MainWindow = new SessionWindow(session);
         }
         base.OnFrameworkInitializationCompleted();
     }

@@ -14,7 +14,7 @@ public sealed record RecordDescriptor(string Id, string Name, string Type, strin
 public sealed record SearchResult(IReadOnlyList<RecordDescriptor> Records, bool More);
 public sealed record OpenedRecord(RecordDescriptor Descriptor, string Payload);
 
-// JSON is an interchange format, not a trusted database or an authorization boundary.
+// The experimental JSON format is not a trusted database or an authorization boundary.
 public sealed class RecordStore
 {
     private sealed record Stored(string Id, string Name, string Type, string Sender, string? Plain,

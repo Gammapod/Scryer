@@ -7,9 +7,9 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Scryer;
 
-namespace AvaloniaProbe;
+namespace Scryer.Desktop.View;
 
-public sealed class ProbeWindow : Window
+public sealed class SessionWindow : Window
 {
     private readonly IInquirySession session;
     private readonly InquiryView view;
@@ -58,7 +58,7 @@ public sealed class ProbeWindow : Window
         return true;
     }
 
-    public ProbeWindow(IInquirySession session)
+    public SessionWindow(IInquirySession session)
     {
         this.session = session;
         Title = "Scryer — interface experiment";

@@ -1,6 +1,6 @@
 using Avalonia.Media;
 
-namespace AvaloniaProbe;
+namespace Scryer.Desktop.View;
 
 // Experimental semantic roles; these palettes are not approved art direction.
 public sealed record InterfaceTheme(

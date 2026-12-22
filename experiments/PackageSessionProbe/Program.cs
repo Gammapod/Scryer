@@ -4,7 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
-using AvaloniaProbe;
+using Scryer.Desktop.View;
 using Scryer;
 
 namespace PackageSessionProbe;
@@ -40,7 +40,7 @@ public sealed class ProbeApp : Application
             {
                 scenario = new Scenario();
                 if (CheckStartupFailure) throw new InvalidOperationException("Synthetic startup failure.");
-                var window = new ProbeWindow(scenario.Host.Session);
+                var window = new SessionWindow(scenario.Host.Session);
                 if (Check)
                     window.Opened += (_, _) => _ = Task.Run(async () =>
                     {
@@ -114,7 +114,7 @@ internal sealed class Scenario
         }
     }
 
-    public async Task CheckAsync(ProbeWindow window)
+    public async Task CheckAsync(SessionWindow window)
     {
         using var view = Host.Session.Attach();
         await Applied(window, view.Initial.Revision);
@@ -146,7 +146,7 @@ internal sealed class Scenario
         return view.Initial;
     }
 
-    private static async Task Applied(ProbeWindow window, long revision)
+    private static async Task Applied(SessionWindow window, long revision)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (!await Dispatcher.UIThread.InvokeAsync(() => window.AppliedRevision >= revision))
