@@ -32,8 +32,10 @@ actions or reattach. Closing the view detaches it; no cancellation of in-flight
 operations is promised. This fixture does not configure a live session or test
 streaming latency.
 
-The window is in `experiments/AvaloniaProbe.View` and references only the
-frontend contract and Avalonia. The executable in `experiments/AvaloniaProbe`
+The window is in `src/Scryer.Desktop.View` and references only the
+frontend contract and Avalonia. `experiments/AvaloniaProbe.View` is a
+compatibility project reference; precompiled consumers must rebuild after the
+view assembly move. The executable in `experiments/AvaloniaProbe`
 is the synthetic composition host and references the engine to create fixtures.
 
 ## Shared scenario mode

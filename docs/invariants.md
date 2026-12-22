@@ -21,6 +21,188 @@ model evaluation. A check is evidence only for the behavior it actually tests.
 
 ## Commands and session
 
+### HOST-LIVE — Explicit saved-ChatGPT desktop startup
+The `src/Scryer.Desktop` host foundation accepts a source vault path and snapshots
+the supported saved provider and exact model slug, or accepts the legacy explicit
+provider and model arguments. Missing, invalid, unreadable or unsupported settings
+fail closed with CLI configuration guidance. It reads the saved selection without treating it as
+consent, rejects a mismatch, displays the source, selection, disclosure and cost
+warning in a startup window, and requires button approval before compiling. It displays the resulting
+temporary package and disclosure and requires a second button approval before
+starting. The backend checks the saved ChatGPT selection again against the
+approved model; no provider/model fallback is used. Startup makes no provider
+request; later actions may refresh credentials, request the model catalog and
+make multiple automatic provider calls. The host uses saved low-reasoning settings
+when available and disables provisional streaming. Its window close disables
+the window and waits for drain before disposing the provider client and temporary
+package; drain does not cancel a blocked operation. This is not a general
+provider settings interface or an access-control guarantee.
+
+The explicit `--dev-compile` mode instead resolves `Contents` directly under
+the launch working directory to an absolute path, displays that source before
+approval, and fails without fallback if it is unavailable. It checks availability
+again immediately before compilation; concurrent changes remain possible. Saved
+selection checks and both approvals remain in force. A bundled production mode
+is not implemented.
+
+**Tests:** `dotnet run --project tests/DesktopHostChecks` checks `DESKTOP request
+preserves the chosen package and exact model`, `DESKTOP disclosure identifies
+selection, recipient, shared data, multiple calls and cost`, `DESKTOP startup
+requires explicit approval`, `DESKTOP saved selection accepts exact approved
+provider and model`, `DESKTOP saved selection rejects provider or exact model
+mismatch`, `DESKTOP composer factory failure rejects startup`, `DESKTOP failed
+startup disposes injected client without network or package deletion`, `DESKTOP
+package startup failure disposes client and retains caller-owned package`,
+`DESKTOP concurrent disposal waits for accepted inquiry`, `DESKTOP shutdown
+rejects new inquiries`, and `DESKTOP concurrent and repeated disposal releases
+client exactly once without network`. `dotnet run --project
+experiments/RealSessionHost.OfflineTests` checks `LAUNCH declined consent never
+opens backend`, `LAUNCH mismatched saved model stops before prompt`, `LAUNCH
+only exact first YES opens fake backend`, `LAUNCH package denial never starts`
+and `LAUNCH exact package YES starts callback`. It uses a fake backend and
+synthetic package path, not real compilation. These launch checks reference
+`src/Scryer.Desktop`; the compatibility experiment builds the same host source.
+Additional checks `LAUNCH saved selection failure stops before approval and open`,
+`LAUNCH unsupported provider stops before settings and open`, and `LAUNCH approved
+exact request survives backend failure without fallback` exercise launcher failure
+ordering and argument preservation with fake backends, not the Avalonia UI.
+`BRIDGE missing corrupt unsupported disconnected and invalid selection fail closed`
+uses a temporary synthetic selection store; `BRIDGE exact saved snapshot rechecked
+before approval` checks snapshot construction and an intervening selection change.
+The actual entry-point error window and its rendering have no dedicated test.
+`DEV source is workspace Contents and decline never compiles` and `DEV missing
+or disappeared source fails without fallback` use synthetic temporary directories
+and a fake backend; they exercise resolution, decline, and the production
+pre-compile missing-directory guard, not actual compilation or UI rendering.
+Settings checks are snapshots, not locks against changes after the final check.
+No test proves real credential validity, live compatibility, actual grounding,
+or disclosure safety.
+
+### HOST-STARTUP — Asynchronous startup foundation
+An independent desktop lifecycle accepts one immutable source and exact provider
+and model. It verifies the saved selection on preparation, again after compile
+approval and again after package approval, failing closed on mismatch without
+fallback. False approval performs no corresponding work. The production adapter
+runs synchronous compilation on a worker; startup does not contact the provider.
+The caller must display the source, selection, package and disclosures before
+passing approval. Compiled-package details are a snapshot, not ownership.
+Disposal refuses subsequent stages, waits for in-flight startup work, then releases
+the session before the package. Compilation is not cancellable and can delay
+disposal indefinitely. A successful session and package transfer together exactly
+once; the recipient owns their eventual disposal. Forced termination can leave
+temporary files. If package creation throws before returning a lease, the
+compiler attempts to remove its reserved partial package as described under
+HOST-02/03; lifecycle cleanup only owns successfully returned resources. The
+desktop startup window uses this lifecycle and waits for cleanup on close.
+
+**Tests:** `dotnet run --project experiments/RealSessionHost.OfflineTests`:
+`LIFECYCLE mismatch stops before compile`, `LIFECYCLE declined compile never
+invokes backend`, `LIFECYCLE declined start releases package`, `LIFECYCLE
+session transfer owns both resources once`, and `LIFECYCLE dispose waits for
+compile and releases package`; `LIFECYCLE changed provider or model before compile
+rechecks without fallback`, `LIFECYCLE changed provider or model before start
+rechecks and cleans up`, `LIFECYCLE compile failure is terminal without fallback`,
+`LIFECYCLE start failure releases package without fallback`, and `LIFECYCLE
+concurrent and repeated disposal releases untransferred resources once`,
+`LIFECYCLE close during start prevents handoff and releases resources`, and
+`LIFECYCLE ordering and handoff boundaries`.
+`tests/DesktopWindowChecks` runs the actual Avalonia startup window with a
+synthetic backend, injected session window and shutdown callback. Run each with
+`dotnet run --project tests/DesktopWindowChecks -- <scenario>`:
+`WINDOW mismatch`, `WINDOW decline`, `WINDOW decline-package`, `WINDOW close-compile`,
+`WINDOW close-start`, `WINDOW handoff`, and `WINDOW handoff-failure`. They raise button click events and
+call `Close` on the UI thread, checking disclosure properties, approval ordering,
+gated cleanup and ownership handoff. They require a usable desktop session.
+They do not test native input, rendered pixels, actual compilation, the production
+session view or actual application shutdown, credential validity, provider
+compatibility, grounding or disclosure safety.
+
+### HOST-PREVIEW — Isolated synthetic startup review
+`experiments/StartupPreview` independently constructs the actual startup window
+with a fixed in-memory backend, synthetic package placeholder and existing
+scripted session; it has no live-backend fallback. A persistent startup banner
+and window titles identify the preview, and the production disclosure text
+describes operations not performed by this fixture. The placeholder is not a
+compiled package. It reads no vault, settings or credentials and makes no
+provider or network calls; this is not an OS sandbox. Package restore may use
+configured network sources unless explicitly disabled.
+
+**Test:** `dotnet run --no-restore --project experiments/StartupPreview -- --check`
+checks `PREVIEW factory uses synthetic backend, package and session`, including
+approval ordering and package disposal through the lifecycle. The actual window's
+synthetic event and handoff checks are listed under HOST-STARTUP; they do not
+use this factory. Neither proves native input, rendered text or live behavior.
+
+### HOST-OFFLINE — Explicit testing host and fail-closed live creation
+`HostedInquirySession.CreateOfflineForTesting` uses an explicitly supplied
+package lease and trusted fixture with the shared package workflow and catalog;
+it does not discover a vault or select a provider. Following argument validation
+the host owns the lease and optional fixture resource, including on startup
+failure. Concurrent `DisposeAsync` calls share shutdown: new actions are refused,
+the accepted action drains, and owned resources are released once. A fixture is
+arbitrary trusted executable code, not an enforced offline sandbox. Built-in
+live composers and the mutable `SelectedComposer` wrapper are rejected as
+fixtures; this does not prove an arbitrary fixture cannot use the network.
+`CreateLive()` always throws before
+creating a session. Provider/model choice, disclosure and live consent are not
+implemented by this host. UI close and cancellation policy remain undecided.
+
+**Tests:** `dotnet run --project tests/HostedSessionChecks`: `HOSTED package
+action reaches scripted composer`, `HOSTED concurrent disposal waits for
+in-flight action`, `HOSTED shutdown refuses new actions`, `HOSTED scripted action
+completes`, `HOSTED owned resources released once after drain`, `HOSTED host
+session projects answer`, `HOSTED startup failure releases transferred resources`,
+`HOSTED invalid fixture retains caller ownership`, `HOSTED known live provider
+rejected before ownership transfer`, and `HOSTED live creation fails
+closed`. These synthetic offline checks do not prove arbitrary fixture isolation,
+live provider compatibility, consent UX, disclosure safety or model grounding.
+
+### HOST-VIEW — Synthetic package session in the experimental window
+`experiments/PackageSessionProbe` composes the existing probe view with the
+offline hosted session, a temporary synthetic compiled package and a scripted
+composer. Its optional process check waits for the view's applied revision
+property after a successful action and an error, then closes with an action
+gated and observes drain before disposal. It does not exercise controls or
+establish rendered text, pixels, production close behavior or live operation.
+It requires a usable desktop session. Dependency restore currently reports
+high-severity GHSA-xrw6-gwf8-vvr9 for transitive `Tmds.DBus.Protocol` 0.21.2.
+
+**Test:** Build `experiments/PackageSessionProbe`, then run `python -B -m
+unittest discover -s experiments/PackageSessionProbe -p "test_*.py"`:
+`test_offline_host` and `test_startup_failure_releases_host`. They check process
+checkpoints, view revision agreement and injected post-construction startup cleanup,
+not visual or provider quality.
+
+### HOST-SHARED — Package workflow and host drain
+`PackageWorkflow.CreateShell` shares the CLI's package-backed search, graph,
+record and composition wiring with an in-process host. The caller owns the
+package, record session, composer, output and provider resources. The factory
+does not validate the package eagerly, choose a provider or establish consent.
+`RunningInquirySession.DrainAsync` permanently refuses new actions and choices
+and waits until any accepted shell action has stopped using those resources.
+The host must await drain before disposal; drain neither cancels the action nor
+disposes resources or detaches views. A blocked action can block drain indefinitely.
+UI close and cancellation behavior remain undecided.
+
+**Tests:** `dotnet run --project tests/SharedWorkflowChecks` checks `SHARED package
+search reaches selector`, `SHARED selected package evidence reaches synthesis and
+output`, `SHARED timing callback is wired`, `SHARED session inquiry accepted`,
+`SHARED package workflow projects session response`, `SHARED record session is
+wired to shell`, `SHARED opened record is searchable through workflow`, `SHARED
+owned package supports a session`, `SHARED drained host disposes owned package
+only`, `SHARED missing package action completes`, and `SHARED missing package
+reports error before composer`.
+`dotnet run --project tests/InquiryDrainChecks` checks `DRAIN Idle drain must
+reject commands.`, `DRAIN Drain must reject record selections.`, `DRAIN Drain
+must reject related selections.`, `DRAIN Drain must wait for the active shell
+call.`, `DRAIN The unsupported synthetic lookup should fault its command, not
+drain.`, `DRAIN Drain must wait for the final Ready publication.`, `DRAIN Resource
+must remain alive while the shell is using it.`, `DRAIN The host should be able
+to dispose after drain.`, and `DRAIN Synthetic action should succeed.` Repeated
+drain is exercised by awaiting both active drain tasks. Final-projection
+exceptions have no dedicated check. These checks are offline and do not establish live provider
+compatibility, grounding, disclosure safety, or desktop close behavior.
+
 ### SYNTHETIC-DRIVER — Offline typed checkpoints
 The independent `experiments/SyntheticSessionDriver` process exposes a fixed
 in-memory session via line commands and JSON snapshots. A gated synthetic lookup
@@ -1857,11 +2039,22 @@ exit`; `exit ends session`.
 
 ### HOST-02/03 — Package ownership controls cleanup
 An owned temporary package is searchable and deleted on disposal; a supplied
-existing package is not deleted.
+existing package is not deleted. SQLite creation reserves its destination with
+CreateNew before writing; on failure after reservation it attempts to delete that
+file after disposing SQLite resources. A collision is never owned or deleted.
+If deletion fails, an aggregate reports both failures and the file may remain.
+Cleanup assumes the directory and reserved pathname are not concurrently replaced
+by another actor; it is not a defense against hostile filesystem interference.
 
 **Tests:** `HOST-02 compiled session package is searchable`; `HOST-02 owned
 session package is removed on disposal`; `HOST-03 external packages are never
-deleted`. Forced process termination may leave a temporary package behind.
+deleted`. `dotnet run --project tests/PackageCleanupChecks` checks `CLEANUP failed
+compilation removes reserved partial package only`, `CLEANUP collision preserves
+caller files`, `CLEANUP existing lease retains caller ownership`, `CLEANUP successful
+compilation transfers ownership`, and `CLEANUP disposed owned package removed`.
+The injected failure follows schema creation in a synthetic compilation. Deletion
+failure, filesystem interference and forced termination have no dedicated tests;
+these can leave files behind.
 
 ### CLI-01 — Development commands do not start a shell
 Vault compilation and SQLite inspection run as separate offline processes;

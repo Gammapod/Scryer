@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Scryer.Desktop/Program.cs" Link="Program.cs" />
+    <Compile Include="../../src/Scryer.Desktop/StartupLifecycle.cs" Link="StartupLifecycle.cs" />
+    <Compile Include="../../src/Scryer.Desktop/StartupWindow.cs" Link="StartupWindow.cs" />
+    <Compile Include="../../src/Scryer.Desktop/AssemblyInfo.cs" Link="AssemblyInfo.cs" />
+    <ProjectReference Include="../AvaloniaProbe.View/AvaloniaProbe.View.csproj" />
+    <ProjectReference Include="../../src/Scryer/Scryer.csproj" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.7" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.7" />
+  </ItemGroup>
+</Project>

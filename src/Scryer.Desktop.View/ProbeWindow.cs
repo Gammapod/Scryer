@@ -176,7 +176,7 @@ public sealed class ProbeWindow : Window
     private void Render(InquirySnapshot snapshot)
     {
         latestSnapshot = snapshot;
-        if (!streamFailed) status.Text = $"OFFLINE SYNTHETIC FIXTURE • {snapshot.Activity} • revision {snapshot.Revision}";
+        if (!streamFailed) status.Text = $"SESSION • {snapshot.Activity} • revision {snapshot.Revision}";
         send.IsEnabled = !streamFailed && snapshot.Activity == InquiryActivity.Ready;
         var openedRecords = OpenedRecordLinks.FromSnapshot(snapshot);
         conversation.Children.Clear();

@@ -40,11 +40,15 @@ public sealed class KnowledgePackageLease : IDisposable
     }
 
     public static KnowledgePackageLease Compile(string vaultPath, string? temporaryDirectory = null)
+        => Compile(vaultPath, temporaryDirectory, null, null);
+
+    internal static KnowledgePackageLease Compile(string vaultPath, string? temporaryDirectory,
+        string? fileName, Action? afterSchema)
     {
         var compilation = VaultCompiler.Compile(vaultPath);
         var path = System.IO.Path.Combine(temporaryDirectory ?? System.IO.Path.GetTempPath(),
-            $"scryer-session-{Guid.NewGuid():N}.sqlite");
-        SqliteKnowledgePackage.Create(path, compilation);
+            fileName ?? $"scryer-session-{Guid.NewGuid():N}.sqlite");
+        SqliteKnowledgePackage.Create(path, compilation, afterSchema);
         return new(path, true, compilation);
     }
 

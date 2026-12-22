@@ -12,9 +12,104 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `6707080` — Documentation cleanup.
+**Latest commit:** `a9e281e` — Avalonia frontend.
 
 ## Now
+
+**Development startup compile checkpoint:** `--dev-compile` explicitly resolves
+the launch working directory's `Contents`, discloses the absolute source and
+fails without fallback if unavailable; it retains saved selection and both
+approvals. Synthetic offline checks use a fake backend and temporary directories,
+not real vault compilation or provider calls. The user reports that compilation
+works successfully in their trial; this does not establish provider behavior or
+packaged-build compatibility. Production bundled-package mode and recovery are still
+unimplemented; in-game provider settings remain future work.
+
+**Saved-selection desktop bridge:** The desktop now reads the supported saved
+ChatGPT provider and exact model for `--vault` startup, with CLI-only configuration
+and explicit approval unchanged. It rejects unsupported or unreadable selections
+without fallback and rechecks the snapshot through startup. Synthetic offline
+checks do not prove real UI rendering, live compatibility or grounding. Next,
+review the startup and configuration experience; do not assume packaged-build
+behavior from this bridge.
+
+**Approved product direction, partially implemented:** The finished
+product should use a precompiled bundled package; development can explicitly
+compile the launch working directory's `Contents` at startup. Define bundled mode
+selection, packaging, disclosure and recovery separately. A compiled bundle is
+not a secrecy or access-control guarantee. An in-game provider/model settings menu
+is future direction; the CLI is the current stopgap.
+
+**Synthetic startup review:** `experiments/StartupPreview` opens the actual
+startup approval window with an independently constructed fixture backend,
+in-memory placeholder package and scripted session, no live fallback. The user
+reports that startup works as expected and that input and shutdown are acceptable
+for this stage. This feedback does not establish coverage of each decline,
+shutdown or platform path. The factory
+lifecycle check and existing synthetic handoff window check pass; automated
+native input, pixels and actual application shutdown remain unverified. No vault,
+credentials or provider were accessed by the fixture. See its README for launch
+and offline-restore instructions.
+
+**Startup lifecycle checkpoint:** The desktop executable now connects the asynchronous
+startup lifecycle to an Avalonia window with separate compile and package approvals.
+It shows the exact selection, source, package and disclosures; closing waits for
+in-flight startup instead of cancelling. The CLI remains unchanged. Synthetic
+lifecycle checks exercise ordering, failure and ownership. Synthetic actual
+startup-window checks now raise button events, close on the UI thread during
+gated startup and test handoff and gated session cleanup with an injected window.
+They do not test native input, pixels, the production session view or actual
+application shutdown. Further automated native-input and actual-shutdown testing
+remains follow-up work, rather than a blocker to the next adoption slice;
+no vault or provider calls are authorized. SQLite attempts to remove its reserved partial file on failure;
+cleanup failure and forced termination can still leave files.
+
+**Frontend adoption direction:** The user chose the Avalonia experience as the
+intended desktop frontend and wants both desktop and CLI supported. The temporary
+[Windows adoption checklist](frontend-adoption.md) and longer-term
+[cross-platform feature matrix](cross-platform.md) track implementation,
+verification and outstanding platform gaps. Begin with a small product-host
+foundation that preserves the existing presentation and shared session boundary;
+do not infer release readiness or platform support from the experiments.
+The first slice moves the view to `src/Scryer.Desktop.View` and the narrow
+saved-ChatGPT host to `src/Scryer.Desktop`, retaining compatibility experiment
+projects and the CLI. Offline launch and host checks pass; synthetic desktop
+process checks pass but do not establish real input, visual fidelity or live
+provider behavior. Consumers of the moved view assembly must rebuild.
+
+**Real desktop host checkpoint:** `src/Scryer.Desktop` is an experimental
+Windows saved-ChatGPT host for the existing view. It requires the exact saved
+provider and model, a vault path and affirmative startup disclosures; saved
+settings alone are not consent. It compiles only after the first approval and
+requires a second approval for the resulting temporary package before starting
+the session. It drains on close before releasing the package and provider client;
+a stuck operation can delay close indefinitely. Offline synthetic checks cover
+the host and startup boundaries, not live provider compatibility, grounding or
+the real vault. No live calls or real vault access occurred during implementation.
+Review the high-severity transitive desktop dependency advisory below before
+distribution. The frontend remains an experimental application-owned foundation.
+
+**Shared package workflow checkpoint:** CLI shell wiring now goes through
+`PackageWorkflow.CreateShell`; provider selection, disclosure, logging and
+package ownership remain in the CLI. A running-session host can use the same
+wiring with a supplied composer and handoff sink. `DrainAsync` closes that
+session to further actions and waits for the current shell operation before the
+host disposes its resources. It does not cancel an operation or decide the UI
+close policy. Synthetic offline checks exercise the wiring and drain; a real
+the general desktop provider selection and settings UX are not implemented.
+`HostedInquirySession` owns an explicitly
+supplied package lease and trusted scripted fixture for offline host experiments;
+its asynchronous disposal drains before releasing resources, including concurrent
+shutdown. Its live creation entry point fails closed. The fixture is trusted code,
+not a network sandbox. The separate real desktop host above implements a narrow
+saved-ChatGPT authorization path; general provider settings and close/cancellation
+UX remain open. No live provider evaluation was performed.
+An independent `experiments/PackageSessionProbe` attaches the existing
+experimental view to that host using a temporary synthetic package and scripted
+composer. Its desktop-process check observes applied revision properties and
+host checkpoints, not visual fidelity or player input. Its restore currently
+reports high-severity GHSA-xrw6-gwf8-vvr9 for transitive `Tmds.DBus.Protocol`
+0.21.2; assess and remediate before any distribution. This is not the product host.
 
 **Synthetic session tooling checkpoint:** An independent headless line-oriented
 driver now exercises actual typed session snapshots with a gated provisional
@@ -93,7 +188,7 @@ window with the user before settling the presentation or broader transcript mode
 
 **Frontend contract boundary:** `src/Scryer.Contracts` now contains the
 frontend session interface and display data, with no engine project reference.
-The engine implements `IInquirySession`; `experiments/AvaloniaProbe.View`
+The engine implements `IInquirySession`; `src/Scryer.Desktop.View`
 references only the contract and Avalonia, while the existing probe executable
 is the engine-aware synthetic composition host. A contract-only fake and an
 engine conformance check pass offline; the separate view and synthetic host

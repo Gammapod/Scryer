@@ -15,12 +15,18 @@ For vault formats, authoring metadata and compilation, see the
 [vault and compilation manual](vault-compile.md).
 For provider setup, model selection, authentication, and provider-specific
 limitations see the [provider setup guide](provider-setup.md).
+For frontend adoption plans and platform gaps, see the
+[Windows checklist](frontend-adoption.md) and
+[cross-platform matrix](cross-platform.md); these describe planned work,
+not released capabilities.
 
 ## Launch
 
 See the [CLI launch guide](cli.md#launch) for startup, options and logging;
 [vault and compilation](vault-compile.md) for package contents, warnings and
 privacy limitations; and [provider setup](provider-setup.md) for configuration.
+The [experimental desktop host](desktop-host.md) has a separate saved-ChatGPT
+startup and consent flow.
 
 ## Interactive commands
 

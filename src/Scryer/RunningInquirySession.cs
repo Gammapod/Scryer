@@ -13,6 +13,8 @@ public sealed class RunningInquirySession : IInquirySession
     private long turn;
     private bool projectionFinished;
     private RecordSelectionReference? selectedRecordReference;
+    private bool draining;
+    private TaskCompletionSource? activeCommand;
 
     public RunningInquirySession(Func<Action<HandoffUpdate>, Shell> createShell)
         => shell = createShell(Observe);
@@ -37,6 +39,18 @@ public sealed class RunningInquirySession : IInquirySession
     // False means busy; an accepted command completes after Ready is published.
     public Task<bool> SubmitInquiryAsync(string inquiry) => SubmitActionAsync(new(InquiryActionKind.Scry, inquiry));
 
+    // Permanently stop accepting commands and wait until the accepted shell operation and
+    // its final projection have finished. This does not cancel work, dispose resources,
+    // or close views. Command failures are observed through the command task, not drain.
+    public Task DrainAsync()
+    {
+        lock (gate)
+        {
+            draining = true;
+            return activeCommand?.Task ?? Task.CompletedTask;
+        }
+    }
+
     public Task<bool> SubmitActionAsync(InquiryAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
@@ -52,7 +66,8 @@ public sealed class RunningInquirySession : IInquirySession
         var query = action.Query?.Trim() ?? "";
         lock (gate)
         {
-            if (state.Activity != InquiryActivity.Ready) return Task.FromResult(false);
+            if (draining || state.Activity != InquiryActivity.Ready) return Task.FromResult(false);
+            activeCommand = new(TaskCreationOptions.RunContinuationsAsynchronously);
             turn++;
             selectedRecordReference = selectionReference;
             projectionFinished = false;
@@ -79,46 +94,54 @@ public sealed class RunningInquirySession : IInquirySession
             {
                 lock (gate)
                 {
-                    var lines = state.Conversation;
-                    for (var i = 0; i < lines.Count; i++)
+                    try
                     {
-                        var line = lines[i];
-                        if (line.TurnId != turn || line.Status != InquiryResponseStatus.Provisional) continue;
-                        lines = lines.SetItem(i, line with { Text = "The response could not complete. Please try again.",
-                            IsError = true, Status = InquiryResponseStatus.Interrupted,
-                            ScryError = line.ResponseId == HandoffResponseId.Scry ? ScryErrorKind.LookupFailed : null });
-                    }
-                    if (failed)
-                    {
-                        var id = state.Activity switch
+                        var lines = state.Conversation;
+                        for (var i = 0; i < lines.Count; i++)
                         {
-                            InquiryActivity.Oracle => HandoffResponseId.Oracle,
-                            InquiryActivity.Speculation => HandoffResponseId.Speculation,
-                            InquiryActivity.Apocrypha => HandoffResponseId.Apocrypha,
-                            _ => action.Kind switch
-                            {
-                                InquiryActionKind.Scry => HandoffResponseId.Scry,
-                                InquiryActionKind.Oracle => HandoffResponseId.Oracle,
-                                InquiryActionKind.Speculation => HandoffResponseId.Speculation,
-                                InquiryActionKind.Apocrypha => HandoffResponseId.Apocrypha,
-                                InquiryActionKind.RecordSelection => HandoffResponseId.Record,
-                                _ => (HandoffResponseId?)null
-                            }
-                        };
-                        if (id is not null && !lines.Any(x => x.TurnId == turn && x.ResponseId == id))
-                            lines = lines.Add(new(turn, id, "The response could not complete. Please try again.",
-                                true, id == HandoffResponseId.Scry ? ScryErrorKind.LookupFailed : null,
-                                InquiryResponseStatus.Interrupted));
-                        if (action.Kind == InquiryActionKind.Scour && state.RecordSearch is null)
-                        {
-                            var report = new RecordSearchReport(turn, RecordSearchStatus.Failed, [], false);
-                            state = state with { RecordSearch = report };
-                            lines = lines.Add(new(turn, HandoffResponseId.RecordSearch, "", true,
-                                Status: InquiryResponseStatus.Interrupted, RecordSearch: report));
+                            var line = lines[i];
+                            if (line.TurnId != turn || line.Status != InquiryResponseStatus.Provisional) continue;
+                            lines = lines.SetItem(i, line with { Text = "The response could not complete. Please try again.",
+                                IsError = true, Status = InquiryResponseStatus.Interrupted,
+                                ScryError = line.ResponseId == HandoffResponseId.Scry ? ScryErrorKind.LookupFailed : null });
                         }
+                        if (failed)
+                        {
+                            var id = state.Activity switch
+                            {
+                                InquiryActivity.Oracle => HandoffResponseId.Oracle,
+                                InquiryActivity.Speculation => HandoffResponseId.Speculation,
+                                InquiryActivity.Apocrypha => HandoffResponseId.Apocrypha,
+                                _ => action.Kind switch
+                                {
+                                    InquiryActionKind.Scry => HandoffResponseId.Scry,
+                                    InquiryActionKind.Oracle => HandoffResponseId.Oracle,
+                                    InquiryActionKind.Speculation => HandoffResponseId.Speculation,
+                                    InquiryActionKind.Apocrypha => HandoffResponseId.Apocrypha,
+                                    InquiryActionKind.RecordSelection => HandoffResponseId.Record,
+                                    _ => (HandoffResponseId?)null
+                                }
+                            };
+                            if (id is not null && !lines.Any(x => x.TurnId == turn && x.ResponseId == id))
+                                lines = lines.Add(new(turn, id, "The response could not complete. Please try again.",
+                                    true, id == HandoffResponseId.Scry ? ScryErrorKind.LookupFailed : null,
+                                    InquiryResponseStatus.Interrupted));
+                            if (action.Kind == InquiryActionKind.Scour && state.RecordSearch is null)
+                            {
+                                var report = new RecordSearchReport(turn, RecordSearchStatus.Failed, [], false);
+                                state = state with { RecordSearch = report };
+                                lines = lines.Add(new(turn, HandoffResponseId.RecordSearch, "", true,
+                                    Status: InquiryResponseStatus.Interrupted, RecordSearch: report));
+                            }
+                        }
+                        state = state with { Conversation = lines };
+                        Publish(state with { Activity = InquiryActivity.Ready });
                     }
-                    state = state with { Conversation = lines };
-                    Publish(state with { Activity = InquiryActivity.Ready });
+                    finally
+                    {
+                        activeCommand!.TrySetResult();
+                        activeCommand = null;
+                    }
                 }
             }
         });
@@ -128,7 +151,7 @@ public sealed class RunningInquirySession : IInquirySession
     {
         lock (gate)
         {
-            if (state.Activity != InquiryActivity.Ready || state.RecordSearch?.MenuId != menuId)
+            if (draining || state.Activity != InquiryActivity.Ready || state.RecordSearch?.MenuId != menuId)
                 return Task.FromResult(false);
             var valid = shell.TryConsumeRecord(menuId, number, out var id);
             if (!valid)
@@ -146,7 +169,7 @@ public sealed class RunningInquirySession : IInquirySession
     {
         lock (gate)
         {
-            if (state.Activity != InquiryActivity.Ready || state.RelatedTopics?.Id != menuId)
+            if (draining || state.Activity != InquiryActivity.Ready || state.RelatedTopics?.Id != menuId)
                 return Task.FromResult(false);
             var valid = shell.TryConsumeRelated(menuId, number, out var title);
             if (!valid)

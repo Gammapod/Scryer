@@ -16,6 +16,8 @@
     <ProjectReference Include="../Scryer.Contracts/Scryer.Contracts.csproj" />
     <Compile Include="../../experiments/ScourStore/ScourStore.cs" Link="ScourStore.cs" />
     <InternalsVisibleTo Include="TwoCallChecks" />
+    <InternalsVisibleTo Include="DesktopHostChecks" />
+    <InternalsVisibleTo Include="PackageCleanupChecks" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Markdig" Version="1.6.0" />

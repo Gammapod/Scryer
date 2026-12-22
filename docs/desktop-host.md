@@ -1,0 +1,87 @@
+# Experimental saved-ChatGPT desktop host
+
+`src/Scryer.Desktop` attaches `src/Scryer.Desktop.View` to the shared
+package-backed workflow. This is a promoted foundation, not a production release.
+The old `experiments/RealSessionHost` project builds the same host source for
+compatibility. The host currently
+supports saved ChatGPT credentials on Windows only, with the exact saved
+provider and model; it does not fall back to another provider or model.
+
+For a user-controlled trial, from the repository root in an interactive terminal:
+
+```powershell
+dotnet run --project src/Scryer.Desktop -- --dev-compile
+```
+
+This explicit development mode resolves `Contents` directly under the process
+launch working directory, not under the executable or project directory and not
+specifically `Contents/Orr`. Run it from the workspace root; launching from a
+different directory selects that directory's `Contents`, if present. The exact
+absolute source is displayed before approval. A missing or unavailable directory
+fails without falling back; check the working directory and relaunch. The directory
+is checked again just before compilation, but it can change concurrently.
+
+Alternatively choose a source explicitly:
+
+```powershell
+dotnet run --project src/Scryer.Desktop -- --vault <source-path>
+```
+
+Replace the placeholder with the chosen source path. The launcher reads the saved
+ChatGPT selection and displays its exact model; it never chooses a substitute.
+If the selection is missing, invalid, unreadable or unsupported, startup shows
+guidance: run `dotnet run --project src/Scryer`, use `connect` to select ChatGPT
+and a model, then relaunch the desktop. Provider and model changes remain CLI-only.
+The previous `--provider chatgpt --model <exact-saved-slug> --vault <source-path>`
+form remains available and requires exact equality with the saved selection. Saved settings
+may change, and checking the saved slug does not verify account access or model
+availability.
+
+The startup window shows the resolved source vault path, provider, exact slug and a
+disclosure, then offers approval or decline. Only approval compiles a temporary local
+package. It displays that package path and disclosure and requires a separate
+button approval before creating the session. Closing or declining exits. The saved selection
+is checked again; it is not itself consent. Compilation reports counts and a
+warning count; use the CLI's `--compile-vault` command to inspect warnings.
+The temporary package contains local setting data in plaintext and is not an
+access-control boundary. It uses the approved local OpenCode temporary directory
+when present, otherwise the system temporary directory.
+The checks are snapshots rather than a lock: settings can change after a check.
+The session retains the approved model and never falls back.
+
+The approved future direction is a precompiled bundled package for the finished
+product; bundled desktop packaging is not implemented. Both current source modes
+compile after approval. Bundling does not provide secrecy.
+
+During use, ChatGPT may receive inquiries, selected excerpts or full article
+bodies, graph information and conversation history. An inquiry can cause
+multiple and automatic downstream provider calls. Credential refresh and model
+catalog requests can also occur. Usage may be paid or count against the user's
+plan; accuracy, model availability and cost are not guaranteed. The desktop
+host uses the saved low-reasoning option when available, but disables
+provisional streaming regardless of the saved streaming option.
+
+Closing disables the window and waits for an accepted operation to drain before
+disposing the provider client and removing the temporary package. There is no
+cancellation mechanism; a blocked operation can delay close indefinitely. If
+the process is terminated forcibly, temporary-package cleanup is not guaranteed.
+The view and session do not provide a confidentiality or access-control boundary.
+
+The startup window uses the asynchronous lifecycle. Compilation runs off the UI
+thread; closing during compilation or startup waits for it rather than cancelling.
+An error leaves the window open with a generic diagnostic; close and relaunch to
+retry. Synthetic desktop checks exercise startup button events, UI-thread close
+during gated work and handoff to an injected window. They do not verify native
+input, pixels, the production session view or actual application shutdown. The
+standalone CLI is unchanged.
+SQLite package creation attempts to remove its reserved partial file on failure
+before a lease is returned. If removal fails, both failures are reported and the
+file may remain. Use a trusted temporary directory: cleanup does not protect against
+concurrent replacement of the reserved path. Forced termination can leave files.
+
+The host has been checked offline with synthetic data and mocked adapters, not
+with the user's vault or a live provider. Compatibility, output quality and
+disclosure safety remain unverified. Restore reports high-severity advisory
+[`GHSA-xrw6-gwf8-vvr9`](https://github.com/advisories/GHSA-xrw6-gwf8-vvr9)
+for transitive `Tmds.DBus.Protocol` 0.21.2. Assess and remediate before
+distribution.

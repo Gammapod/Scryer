@@ -12,6 +12,39 @@ These projects are an architectural boundary, not access control. Moving the
 experimental types to a different assembly changes binary identity; rebuild
 existing consumers.
 
+`PackageWorkflow.CreateShell` supplies the same package-backed search, graph,
+record integration and workflow wiring as the CLI. It takes an existing
+package path, a caller-owned `SelectedComposer` and optional record session;
+load a packaged record catalog and create a fresh record session separately if
+record support is wanted. A host can pass the supplied handoff sink to this
+factory from `RunningInquirySession`'s shell factory. Construction does not
+validate the package eagerly, select a provider or authorize disclosure. The
+caller owns the package lease, composer, output and any provider clients and
+must keep them alive through all actions. A live host must separately obtain
+explicit provider/model choice and disclosure and consent; neither this factory
+nor saved CLI settings supply that authorization.
+
+`HostedInquirySession.CreateOfflineForTesting(lease, fixture, fixtureResource)`
+is a narrow host-ready composition boundary for synthetic experiments. It loads
+the supplied package's record catalog, creates the shared workflow and exposes
+`Session` for a view. After argument validation, it owns the lease and optional
+disposable fixture resource, including if startup fails. Existing-package leases
+do not own the underlying file. On `DisposeAsync`, it refuses new work, drains
+the session and disposes the fixture resource and lease once, including for
+concurrent disposal calls. The caller must not independently dispose transferred
+resources. A fixture is trusted executable code: the testing API is **not a
+network sandbox** and must not be supplied a live provider. It rejects the
+built-in live composer types and mutable `SelectedComposer` fixture, but cannot
+prove arbitrary code is offline.
+
+`HostedInquirySession.CreateLive()` always fails without starting a session.
+This boundary does not yet implement provider/model configuration, a disclosure
+interaction or authorization. It does not use saved CLI provider selections.
+No live capability is implied by the testing factory. The separate
+[experimental saved-ChatGPT desktop host](desktop-host.md) implements a narrow
+explicit-choice and consent path; it is not a general provider settings UI.
+Broader close and cancellation UX remain open.
+
 `RunningInquirySession` takes a factory for a fresh, exclusively owned `Shell`;
 connect its `handoffUpdate` to the supplied sink. Use `TextWriter.Null` if no
 terminal mirror is wanted. The host still configures providers and permissions.
@@ -100,7 +133,18 @@ are not an access-control guarantee.
 reported by the lookup, tagged by turn. It contains neither the diagnostic
 details nor a guarantee that a provider's answer is grounded. Other lookup
 adapters may report fewer stages.
+For host shutdown, `RunningInquirySession.DrainAsync()` permanently refuses
+new actions and choices and asynchronously waits until the accepted shell action
+has finished using its resources. Await it before disposing the caller-owned
+package and provider resources. Repeated drains are safe; faults remain on the
+original submission task. Drain does not cancel an operation, so it can wait
+indefinitely, and does not dispose resources or detach views. The UI's close,
+waiting and cancellation policy remains undecided. A Ready snapshot does not
+mean a drained session accepts another action.
+
 Dispose the view to detach without cancelling the inquiry. A reader that falls
 behind its 128-snapshot buffer is disconnected with an error; reattach for the
 current snapshot. Display history stays in memory for this session's lifetime
-and has no scrollback cap or save/load support. No Avalonia frontend is bundled.
+and has no scrollback cap or save/load support. The Avalonia desktop foundation
+is in `src/Scryer.Desktop` and is not yet a production release; see
+[desktop-host.md](desktop-host.md).

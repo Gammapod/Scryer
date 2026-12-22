@@ -23,6 +23,9 @@ contents belong in the document panel, not expanded into the terminal.
   controls**. The player-facing input and command interaction are undecided.
 - Fixture, revision and similar implementation status are **debug
   information**, not in-world Scryer output.
+- The view's neutral session status does not identify a provider, establish that
+  a session is offline, or convey consent. A real host must communicate those
+  details accurately before a live trial.
 - The state display is intended for players, but its current raw activity,
   stage, trace and diagnostic labels are experimental observations, not an
   approved player-facing design. Some may become debug-only. They are not

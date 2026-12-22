@@ -285,10 +285,6 @@ try
     output.WriteLine();
     output.WriteLine("Awaiting query");
     output.WriteLine(InterfaceContext.Greeting);
-    var search = new SqliteKnowledgeSearch(package.Path);
-    IKnowledgeSearch scrySearch = records is null ? search :
-        new RecordKnowledgeSearch(search, () => records.OpenedRecords()
-            .Select(r => new PrimaryRecordSource(r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Payload)).ToArray());
     ProviderManager? providerManager = null;
     IEntryComposer CreateRouter(string model) =>
         new OpenRouterComposer((selectedComposer.Current as OpenRouterComposer)?.ApiKey, client, diagnostics, model,
@@ -391,17 +387,9 @@ try
             return "OpenRouter connected using OPENROUTER_API_KEY; it takes precedence over the saved key.";
         return result;
     }
-    var shell = new Shell(output, intentParser,
-        new ScryLookup(scrySearch, selectedComposer, new SqliteEdgeWalkGraph(search), timingTrace: timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null), new Speculation(search, selectedComposer), ManageProvider,
-        researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
-        new Apocrypha(search, selectedComposer), oraclePreview:
-            (query, paths) => OfflineOraclePacket.FromPackage(package.Path, query, paths), oracle: selectedComposer,
-        trailPreview: (trail, omitted) => OracleTrailPreview.FromPackage(package.Path, trail, omitted),
-        improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(package.Path, packet), records: records,
-        oracleGraph: (query, evidence) => OracleGraphProjection.FromPackage(package.Path, query, evidence,
-            records?.OpenedRecords().Select(r => new OracleGraphProjection.OpenRecord(
-                r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Descriptor.Sender)).ToArray() ?? []),
-        provisionalDisplay: provisionalDisplay);
+    var shell = PackageWorkflow.CreateShell(package.Path, output, intentParser, selectedComposer, records,
+        ManageProvider, researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
+        timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null, provisionalDisplay);
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);
@@ -423,19 +411,4 @@ finally
         catch (IOException) { Console.Error.WriteLine("Could not remove the temporary knowledge package."); }
         catch (UnauthorizedAccessException) { Console.Error.WriteLine("Could not remove the temporary knowledge package."); }
     }
-}
-
-// Keep the SQLite relationship graph when the search source is decorated.
-file sealed class SqliteEdgeWalkGraph(SqliteKnowledgeSearch search) : IEdgeWalkGraph
-{
-    public bool HasCompleteEdges => true;
-    public CompositionEvidence GetApocryphaArticle(string path) => search.GetApocryphaArticle(path);
-    public void Validate() => _ = search.GetEdges("");
-    public CompositionEvidence GetArticle(string path) => search.GetArticle(path);
-    public IReadOnlyList<EdgeWalkLink> GetEdges(string path) => search.GetEdges(path);
-    public IReadOnlyList<EdgeWalkLink> GetAllEdges(string path) => search.GetAllEdges(path);
-    public IReadOnlySet<string> RelatedPaths(IReadOnlyCollection<string> anchors, IReadOnlyCollection<string> candidates)
-        => search.RelatedPaths(anchors, candidates);
-    public string? GetArticleId(string path) => search.GetArticleId(path);
-    public string[] GetAliases(string path) => search.GetAliases(path);
 }

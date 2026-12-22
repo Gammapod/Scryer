@@ -140,11 +140,16 @@ public static class SqliteKnowledgePackage
     }
 
     public static void Create(string path, VaultCompilation corpus)
+        => Create(path, corpus, null);
+
+    internal static void Create(string path, VaultCompilation corpus, Action? afterSchema)
     {
         // Reserve the destination without overwriting an existing file.
-        using (new FileStream(path, FileMode.CreateNew, FileAccess.Write)) { }
+        var reserved = false;
         try
         {
+            using (var reservation = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                reserved = true;
             using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
             db.Open();
             using var transaction = db.BeginTransaction();
@@ -188,6 +193,7 @@ public static class SqliteKnowledgePackage
                 CREATE VIRTUAL TABLE section_search USING fts5(title, heading, aliases, body, frontmatter, tokenize='porter unicode61');
                 """;
             schema.ExecuteNonQuery();
+            afterSchema?.Invoke();
             UnifiedGraphPackage.Write(db, corpus.UnifiedGraph);
             foreach (var record in corpus.Records ?? [])
             {
@@ -278,9 +284,17 @@ public static class SqliteKnowledgePackage
             }
             transaction.Commit();
         }
-        catch
+        catch (Exception failure)
         {
-            File.Delete(path);
+            if (reserved)
+            {
+                try { File.Delete(path); }
+                catch (Exception cleanupFailure)
+                {
+                    throw new AggregateException("Package creation failed and the reserved file could not be removed.",
+                        failure, cleanupFailure);
+                }
+            }
             throw;
         }
     }

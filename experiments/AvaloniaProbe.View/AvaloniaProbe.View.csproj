@@ -5,7 +5,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Scryer.Contracts/Scryer.Contracts.csproj" />
-    <PackageReference Include="Avalonia" Version="11.3.7" />
+    <ProjectReference Include="../../src/Scryer.Desktop.View/Scryer.Desktop.View.csproj" />
   </ItemGroup>
 </Project>
