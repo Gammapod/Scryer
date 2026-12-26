@@ -1,10 +1,12 @@
+using System.Collections.Immutable;
 using System.Threading.Channels;
+using Scryer.Editorial;
 
 namespace Scryer;
 
 // The factory supplies a fresh, exclusively owned shell with this session's sink.
 // The host still owns provider choice, authorization and any package lifetime.
-public sealed class RunningInquirySession : IInquirySession
+public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySession
 {
     private readonly object gate = new();
     private readonly Shell shell;
@@ -15,9 +17,39 @@ public sealed class RunningInquirySession : IInquirySession
     private RecordSelectionReference? selectedRecordReference;
     private bool draining;
     private TaskCompletionSource? activeCommand;
+    private readonly EditorialRunner? editorialRunner;
+    private EditorialContextTransfer? pendingEditorialTransfer;
+    private string? pendingEditorialQuestion;
+    public EditorialCapabilityStatus EditorialAvailability
+    {
+        get
+        {
+            var runner = editorialRunner;
+            if (runner is null) return EditorialCapabilityStatus.Unavailable;
+            if (runner.RecoveryRequired) return EditorialCapabilityStatus.RecoveryRequired;
+            try
+            {
+                return runner.SelectionIdentity is null
+                    ? EditorialCapabilityStatus.Unavailable : EditorialCapabilityStatus.Available;
+            }
+            catch (ProviderSetupRecoveryException)
+            {
+                return EditorialCapabilityStatus.RecoveryRequired;
+            }
+            catch (Exception)
+            {
+                return EditorialCapabilityStatus.Unavailable;
+            }
+        }
+    }
 
-    public RunningInquirySession(Func<Action<HandoffUpdate>, Shell> createShell)
-        => shell = createShell(Observe);
+    public RunningInquirySession(Func<Action<HandoffUpdate>, Shell> createShell, EditorialRunner? editorialRunner = null)
+    {
+        ArgumentNullException.ThrowIfNull(createShell);
+        shell = createShell(Observe);
+        this.editorialRunner = editorialRunner;
+        if (editorialRunner is not null) editorialRunner.PacketUpdated += ObserveEditorialPacket;
+    }
 
     public InquiryView Attach()
     {
@@ -55,8 +87,208 @@ public sealed class RunningInquirySession : IInquirySession
     {
         ArgumentNullException.ThrowIfNull(action);
         if (!Enum.IsDefined(action.Kind)) throw new ArgumentOutOfRangeException(nameof(action));
-        if (action.Kind == InquiryActionKind.RecordSelection) throw new ArgumentException("Use SelectRecordAsync.", nameof(action));
+        if (action.Kind is InquiryActionKind.RecordSelection or InquiryActionKind.EditorialTurn)
+            throw new ArgumentException("Use the dedicated typed session method.", nameof(action));
         return SubmitCore(action, null);
+    }
+
+    public Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(question);
+        var query = question.Trim();
+        if (cancellationToken.IsCancellationRequested)
+            return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Cancelled));
+        var runner = editorialRunner;
+        if (runner is null)
+            return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Unavailable));
+        EditorialContextTransfer? transfer;
+        try
+        {
+            if (runner.SelectionIdentity is null)
+                return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Unavailable));
+            if (runner.RecoveryRequired)
+                return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.RecoveryRequired));
+            transfer = runner.RequiredContextTransfer();
+        }
+        catch (ProviderSetupRecoveryException)
+        {
+            return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.RecoveryRequired));
+        }
+        catch (Exception)
+        {
+            return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Failed));
+        }
+        runner.ValidateQuestion(query);
+        if (transfer is not null && contextTransferConfirmation is null)
+        {
+            lock (gate)
+            {
+                pendingEditorialTransfer = transfer with { ConfirmationId = Guid.NewGuid() };
+                pendingEditorialQuestion = query;
+                transfer = pendingEditorialTransfer;
+            }
+            return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.ContextTransferRequired,
+                ContextTransfer: transfer));
+        }
+        if (transfer is null && contextTransferConfirmation is null)
+        {
+            lock (gate)
+            {
+                pendingEditorialTransfer = null;
+                pendingEditorialQuestion = null;
+            }
+        }
+        if (contextTransferConfirmation is not null)
+        {
+            lock (gate)
+            {
+                if (pendingEditorialTransfer is null ||
+                    pendingEditorialTransfer.ConfirmationId != contextTransferConfirmation ||
+                    !string.Equals(pendingEditorialQuestion, query, StringComparison.Ordinal) ||
+                    transfer is null || !pendingEditorialTransfer.From.SequenceEqual(transfer.From) ||
+                    pendingEditorialTransfer.To != transfer.To)
+                {
+                    pendingEditorialTransfer = null;
+                    pendingEditorialQuestion = null;
+                    return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.InvalidConfirmation));
+                }
+                pendingEditorialTransfer = null;
+                pendingEditorialQuestion = null;
+            }
+        }
+
+        long turn;
+        lock (gate)
+        {
+            if (draining || state.Activity != InquiryActivity.Ready)
+                return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Busy));
+            activeCommand = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            turn = ++this.turn;
+            selectedRecordReference = null;
+            Publish(state with
+            {
+                Activity = InquiryActivity.EditorialTurn,
+                Conversation = state.Conversation.Add(new(turn, null, query, Action: InquiryActionKind.EditorialTurn)),
+                RelatedTopics = null,
+                RecordSearch = null,
+                EditorialTurn = new(turn, EditorialTurnStatus.Running,
+                    Enum.GetValues<EditorialTurnStage>()
+                        .Select(stage => new EditorialTurnStageOutcome(stage, EditorialTurnStageStatus.Pending,
+                            "not_started")).ToImmutableArray(), [])
+            });
+        }
+
+        return Task.Run(async () =>
+        {
+            EditorialTurnSubmission submission = new(EditorialTurnSubmissionStatus.Failed);
+            try
+            {
+                var packet = await runner.RunAsync(query, cancellationToken,
+                    confirmContextTransfer: contextTransferConfirmation is not null).ConfigureAwait(false);
+                submission = ProjectEditorialTurn(packet);
+                lock (gate)
+                {
+                    var lines = state.Conversation;
+                    foreach (var response in packet.Responses)
+                    {
+                        var id = response.Mode switch
+                        {
+                            EditorialStage.Scry => HandoffResponseId.Scry,
+                            EditorialStage.Apocrypha => HandoffResponseId.Apocrypha,
+                            EditorialStage.Speculate => HandoffResponseId.Speculation,
+                            _ => throw new InvalidOperationException("Unexpected editorial response mode.")
+                        };
+                        lines = lines.Add(new(turn, id, response.Text, Action: InquiryActionKind.EditorialTurn));
+                    }
+                    state = state with { Conversation = lines };
+                }
+            }
+            catch (EditorialException error) when (error.Failure == EditorialFailure.ContextTransferRequired)
+            {
+                var required = runner.RequiredContextTransfer();
+                submission = required is null
+                    ? new(EditorialTurnSubmissionStatus.Failed)
+                    : new(EditorialTurnSubmissionStatus.ContextTransferRequired, ContextTransfer: required);
+            }
+            catch (EditorialException error) when (error.Failure == EditorialFailure.Recovery)
+            {
+                submission = new(EditorialTurnSubmissionStatus.RecoveryRequired);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                submission = new(EditorialTurnSubmissionStatus.Cancelled);
+            }
+            catch (Exception)
+            {
+                submission = new(EditorialTurnSubmissionStatus.Failed);
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    try
+                    {
+                        var editorialTurn = state.EditorialTurn;
+                        if (editorialTurn is { Status: EditorialTurnStatus.Running } &&
+                            submission.Turn is null)
+                        {
+                            var terminal = submission.Status == EditorialTurnSubmissionStatus.Cancelled
+                                ? EditorialTurnStatus.Cancelled : EditorialTurnStatus.Failed;
+                            editorialTurn = editorialTurn with
+                            {
+                                Status = terminal,
+                                Stages = editorialTurn.Stages.Select(stage => stage.Status is
+                                    EditorialTurnStageStatus.Pending or EditorialTurnStageStatus.Running
+                                        ? stage with
+                                        {
+                                            Status = terminal == EditorialTurnStatus.Cancelled
+                                                ? EditorialTurnStageStatus.Cancelled
+                                                : EditorialTurnStageStatus.Failed,
+                                            Reason = terminal == EditorialTurnStatus.Cancelled
+                                                ? "cancellation_requested" : "turn_failed"
+                                        }
+                                        : stage).ToImmutableArray()
+                            };
+                        }
+                        Publish(state with { Activity = InquiryActivity.Ready, EditorialTurn = editorialTurn });
+                    }
+                    finally
+                    {
+                        activeCommand!.TrySetResult();
+                        activeCommand = null;
+                    }
+                }
+            }
+            return submission;
+        });
+    }
+
+    private void ObserveEditorialPacket(EditorialPacket packet)
+    {
+        var projected = ProjectEditorialTurn(packet).Turn;
+        if (projected is null) return;
+        lock (gate) Publish(state with { EditorialTurn = projected });
+    }
+
+    private static EditorialTurnSubmission ProjectEditorialTurn(EditorialPacket packet)
+    {
+        var stages = packet.Stages.Select(stage => new EditorialTurnStageOutcome(
+            Enum.Parse<EditorialTurnStage>(stage.Stage.ToString()),
+            Enum.Parse<EditorialTurnStageStatus>(stage.Status.ToString()), stage.Reason,
+            stage.DiagnosticReference)).ToImmutableArray();
+        var responses = packet.Responses.Select(response => new EditorialTurnResponse(
+            Enum.Parse<EditorialResponseMode>(response.Mode.ToString()), response.Text, response.Citations))
+            .ToImmutableArray();
+        var status = Enum.Parse<EditorialTurnStatus>(packet.Status.ToString());
+        var submissionStatus = status switch
+        {
+            EditorialTurnStatus.Completed => EditorialTurnSubmissionStatus.Completed,
+            EditorialTurnStatus.Partial => EditorialTurnSubmissionStatus.Partial,
+            EditorialTurnStatus.Cancelled => EditorialTurnSubmissionStatus.Cancelled,
+            _ => EditorialTurnSubmissionStatus.Failed
+        };
+        return new(submissionStatus, new(packet.Turn, status, stages, responses));
     }
 
     private Task<bool> SubmitCore(InquiryAction action, string? selectedRecord,

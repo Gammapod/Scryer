@@ -17,7 +17,7 @@ public sealed class SessionWindow : Window
     private readonly TextBox input = new() { Watermark = "Try an inquiry, or search for missing" };
     private readonly ComboBox mode = new()
     {
-        ItemsSource = new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour" }, SelectedIndex = 0
+        ItemsSource = new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour", "Editorial turn" }, SelectedIndex = 0
     };
     private readonly Button send = new() { Content = "Submit" };
     private readonly Button providerSettings = new() { Content = "Provider settings" };
@@ -171,6 +171,11 @@ public sealed class SessionWindow : Window
 
     private async Task Submit()
     {
+        if (mode.SelectedIndex == 5)
+        {
+            await SubmitEditorialTurn();
+            return;
+        }
         var kind = mode.SelectedIndex switch
         {
             1 => InquiryActionKind.Oracle, 2 => InquiryActionKind.Speculation,
@@ -178,6 +183,85 @@ public sealed class SessionWindow : Window
         };
         try { await session.SubmitActionAsync(new(kind, input.Text)); }
         catch (Exception) { status.Text = "Action failed; see session state. No automatic retry."; }
+    }
+
+    private async Task SubmitEditorialTurn()
+    {
+        if (session is not IEditorialInquirySession editorial)
+        {
+            status.Text = "Editorial turns are unavailable in this session.";
+            return;
+        }
+
+        // Availability is host-owned and is deliberately re-read immediately before
+        // submission; persisted settings are not authorization.
+        var availability = editorial.EditorialAvailability;
+        if (availability != EditorialCapabilityStatus.Available)
+        {
+            status.Text = availability == EditorialCapabilityStatus.RecoveryRequired
+                ? "Editorial turn unavailable: provider recovery is required."
+                : "Editorial turns are unavailable.";
+            return;
+        }
+
+        try
+        {
+            var result = await editorial.SubmitEditorialTurnAsync(input.Text);
+            if (result.Status == EditorialTurnSubmissionStatus.ContextTransferRequired &&
+                result.ContextTransfer is { } transfer)
+            {
+                if (!await ConfirmContextTransfer(transfer)) return;
+                // Check current host capability again before using the single-use ID.
+                if (editorial.EditorialAvailability != EditorialCapabilityStatus.Available)
+                {
+                    status.Text = "Editorial capability changed; no context was transferred.";
+                    return;
+                }
+                result = await editorial.SubmitEditorialTurnAsync(input.Text, transfer.ConfirmationId);
+            }
+
+            status.Text = result.Status switch
+            {
+                EditorialTurnSubmissionStatus.Completed => "Editorial turn completed.",
+                EditorialTurnSubmissionStatus.Partial => "Editorial turn completed partially.",
+                EditorialTurnSubmissionStatus.Failed => "Editorial turn failed.",
+                EditorialTurnSubmissionStatus.Cancelled => "Editorial turn cancelled.",
+                EditorialTurnSubmissionStatus.Busy => "Session is busy.",
+                EditorialTurnSubmissionStatus.Unavailable => "Editorial turns are unavailable.",
+                EditorialTurnSubmissionStatus.RecoveryRequired => "Provider recovery is required.",
+                EditorialTurnSubmissionStatus.InvalidConfirmation => "Context confirmation expired or no longer matches; no retry was made.",
+                EditorialTurnSubmissionStatus.ContextTransferRequired => "Context transfer confirmation is required.",
+                _ => "Editorial turn ended."
+            };
+        }
+        catch (Exception) { status.Text = "Editorial turn failed; see session state. No automatic retry."; }
+    }
+
+    private async Task<bool> ConfirmContextTransfer(EditorialContextTransfer transfer)
+    {
+        var dialog = new Window
+        {
+            Title = "Confirm editorial context transfer",
+            Width = 480, Height = 250, CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var accept = new Button { Content = "Transfer context and continue" };
+        var cancel = new Button { Content = "Cancel" };
+        var answer = false;
+        accept.Click += (_, _) => { answer = true; dialog.Close(); };
+        cancel.Click += (_, _) => dialog.Close();
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20), Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "This editorial turn requires transferring context between provider/model identities. No turn has started and no provider call has been made.", TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = $"From: {string.Join(", ", transfer.From)}\nTo: {transfer.To}", TextWrapping = TextWrapping.Wrap },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { accept, cancel } }
+            }
+        };
+        await dialog.ShowDialog(this);
+        return answer;
     }
 
     private async Task Observe()
@@ -282,6 +366,19 @@ public sealed class SessionWindow : Window
             trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: oracle fallback ({item.Reason})" });
         foreach (var item in snapshot.Diagnostics)
             trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: {item.Kind}" });
+        if (snapshot.EditorialTurn is { } editorialTurn)
+        {
+            trace.Children.Add(new TextBlock { Text = $"Editorial turn {editorialTurn.Turn}: {editorialTurn.Status}", FontWeight = FontWeight.Bold });
+            foreach (var stage in editorialTurn.Stages)
+                trace.Children.Add(new TextBlock { Text = $"{stage.Stage}: {stage.Status} — {stage.Reason}" });
+            foreach (var response in editorialTurn.Responses)
+            {
+                conversation.Children.Add(new TextBlock { Text = $"EDITORIAL / {response.Mode}", FontWeight = FontWeight.Bold, Foreground = Accent });
+                conversation.Children.Add(new TextBlock { Text = response.Text, TextWrapping = TextWrapping.Wrap });
+                if (!response.Citations.IsEmpty)
+                    conversation.Children.Add(new TextBlock { Text = "Citations: " + string.Join(", ", response.Citations), Foreground = Muted, TextWrapping = TextWrapping.Wrap });
+            }
+        }
         choices.Children.Clear();
         if (snapshot.RelatedTopics is { } related)
             for (var i = 0; i < related.Titles.Length; i++)

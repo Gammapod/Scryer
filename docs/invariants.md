@@ -198,6 +198,44 @@ completes after drain`, and `COORD late canceled preparation disposed without
 activation`.
 These are injected in-memory fixtures, not production persistence, GUI,
 authentication, network, or provider compatibility checks.
+
+### EDITORIAL-DESKTOP-SESSION — Optional in-process editorial capability
+
+Coordinated desktop sessions implement the optional `IEditorialInquirySession`;
+ordinary/offline sessions without an editorial provider report `Unavailable`.
+The existing startup disclosure authorizes editorial turns. The selected
+provider/model is resolved from the application-owned settings backend while
+`ProviderSettingsCoordinator` holds its operation gate; there is no fallback.
+Provider/model changes that would transfer packet context require a one-use
+confirmation ID bound to the question and exact `From`/`To` identities. A
+rejected transfer makes no source search or provider call.
+
+Editorial activity and sanitized fixed stage/status outcomes are projected into
+the revisioned inquiry snapshot; full packets, projections and raw exceptions
+are not part of the contract. Validated response text/citations are player-facing
+output and are not evidence of grounding. Submission waits for cancellation
+cleanup; session drain and host disposal wait for accepted work, and the host
+disposes its SQLite editorial source after drain.
+
+**Tests:** `tests/EditorialDesktopChecks` checks `completed turn status`,
+`completed summary status`, `Augury stage projection`, `accepted response
+projection`, `configured provider reports editorial capability`, `one explicit
+turn runs through the packet workflow`, `provider
+change requires explicit transfer`, `transfer denial makes no new search or
+provider call`, `transfer confirmation is bound to its question`, `confirmed
+transfer runs the next packet turn`, `unconfigured session stays unavailable`,
+`unconfigured session reports editorial capability unavailable`,
+`snapshot publishes sanitized in-flight stage progress`, `concurrent editorial
+turn is rejected as busy`, `accepted turn completes after release`, `cancelled
+editorial turn drains before returning`, `session accepts a new turn after
+cancellation drain`, and `pre-packet failure publishes terminal sanitized
+status`. `tests/DesktopHostChecks` checks `approved desktop session
+uses exact provider for editorial workflow` for synthetic ChatGPT/OpenRouter
+identities and mocked generation, and its host cleanup check exercises the
+SQLite-backed source lifetime (`desktop editorial SQLite source releases package
+after host drain`). These establish local routing and projection
+behavior only; they do not test live provider compatibility, model quality,
+vault grounding, or UI behavior.
 `IProviderSettingsCapabilities` additionally describes distinct new-account and
 saved-switch operations, capability/discovery disclosures, approval and decline,
 offline and confirmation-based removal with local and remote outcomes. Model

@@ -148,3 +148,37 @@ current snapshot. Display history stays in memory for this session's lifetime
 and has no scrollback cap or save/load support. The Avalonia desktop foundation
 is in `src/Scryer.Desktop` and is not yet a production release; see
 [desktop-host.md](desktop-host.md).
+
+## Editorial turns (optional capability)
+
+Coordinated desktop sessions may implement `IEditorialInquirySession`; ordinary
+or explicitly offline sessions need not. `EditorialAvailability` distinguishes
+available, unavailable and recovery-required states; a settings change may alter
+it between reads. Re-read it after provider-settings operations and immediately
+before offering/submitting an editorial action; it is not a snapshot update
+stream. The desktop startup disclosure covers
+editorial turns and their separate in-memory packet history. Provider choice
+remains application-owned with no fallback. `SubmitEditorialTurnAsync(question)`
+returns typed busy, unavailable, recovery and terminal statuses. Its task
+completes only after the turn has drained. Cancellation requests stop work where
+the active adapter honors the token; the task still waits for cleanup, and the
+session does not become ready until then.
+
+The revisioned snapshot stream publishes a sanitized `EditorialTurn` projection
+with fixed stage/status enums, application-authored reason codes and validated
+diagnostic references. It contains no packet, source graph, evidence projection,
+or raw exception. Validated response text and citations are player-facing
+content, not proof of grounding. The snapshot retains the latest editorial turn
+projection for later attachments.
+
+When packet context would cross an exact provider/model identity, the first
+submission returns `ContextTransferRequired` without starting a turn or making a
+provider call. Its opaque confirmation ID is single-use and binds a second
+submission to the same `From`/`To` identities. Stale, mismatched or reused IDs
+return `InvalidConfirmation`; settings changes are checked again before
+generation. There is no automatic confirmation or fallback.
+
+`ContextTransferRequired` includes `ContextTransfer` and no `Turn`; accepted
+work returns `Turn` with a terminal status (`Completed`, `Partial`, `Failed` or
+`Cancelled`). Other submission statuses include neither. Failed or cancelled
+turns can still contain validated partial responses in their `Turn`.

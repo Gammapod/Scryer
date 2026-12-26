@@ -1,3 +1,5 @@
+using Scryer.Editorial;
+
 namespace Scryer;
 
 /// <summary>An immutable startup choice to display and approve as a unit.</summary>
@@ -33,7 +35,9 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         "Using an online provider may automatically refresh credentials, request the model catalog, and make " +
         "multiple downstream provider calls during an inquiry. " +
         "Inquiries, selected excerpts or full article bodies, graph information, and conversation history " +
-        "may be sent to the selected provider, OpenAI or OpenRouter. Usage may be paid or count against your plan. " +
+        "may be sent to the selected provider, OpenAI or OpenRouter. The optional editorial-turn workflow makes " +
+        "multiple provider calls and keeps a separate in-memory packet history that may also be sent. " +
+        "Usage may be paid or count against your plan. " +
         "Availability, model behavior, accuracy, and cost are not guaranteed. " +
         "Provider settings can manage accounts and discover models; discovery requires separate authorization. " +
         "ChatGPT refresh failure or cancellation can require independent recovery. " +
@@ -43,11 +47,12 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
     private readonly RunningInquirySession running;
     private readonly ProviderSettingsCoordinator? coordinator;
     private readonly IDisposable? providerLease;
+    private readonly IDisposable? editorialSources;
     private readonly object gate = new();
     private Task? disposal;
 
     private DesktopInquiryHost(RunningInquirySession session, HttpClient client, ProviderSettingsCoordinator? coordinator = null,
-        IDisposable? providerLease = null)
+        IDisposable? providerLease = null, IDisposable? editorialSources = null)
     {
         running = session;
         this.coordinator = coordinator;
@@ -55,6 +60,7 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         Capabilities = coordinator?.ProviderSettings;
         this.client = client;
         this.providerLease = providerLease;
+        this.editorialSources = editorialSources;
     }
 
     public IInquirySession Session { get; }
@@ -250,6 +256,7 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(createClient);
         var lease = leaseStore?.AcquireLease();
         HttpClient? client = null;
+        SqliteEditorialSources? editorialSources = null;
         try
         {
             if (leaseStore?.RecoveryRequired == true) throw new ProviderSetupRecoveryException();
@@ -257,15 +264,28 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
             var selected = new SelectedComposer();
             var backend = createBackend(selected, client, lease);
             var records = VaultRecordCatalog.Load(packagePath)?.CreateSession();
+            EditorialRunner? editorialRunner = null;
+            if (backend is IEditorialProviderSource editorialSource)
+            {
+                var provider = new DesktopEditorialProviderSelection(editorialSource);
+                editorialSources = new SqliteEditorialSources(packagePath);
+                editorialRunner = new EditorialRunner(editorialSources,
+                    new EditorialGuardedGeneration(() => provider, editorialSource.EnsureEditorialHealthy));
+            }
             var session = new RunningInquirySession(update =>
                 PackageWorkflow.CreateShell(packagePath, TextWriter.Null, null, selected, records,
-                    handoffUpdate: update));
-            return new DesktopInquiryHost(session, client, new ProviderSettingsCoordinator(session, backend), lease);
+                    handoffUpdate: update), editorialRunner);
+            return new DesktopInquiryHost(session, client, new ProviderSettingsCoordinator(session, backend), lease,
+                editorialSources);
         }
         catch
         {
-            try { client?.Dispose(); }
-            finally { lease?.Dispose(); }
+            try { editorialSources?.Dispose(); }
+            finally
+            {
+                try { client?.Dispose(); }
+                finally { lease?.Dispose(); }
+            }
             throw;
         }
     }
@@ -287,8 +307,12 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         }
         finally
         {
-            try { client.Dispose(); }
-            finally { providerLease?.Dispose(); }
+            try { editorialSources?.Dispose(); }
+            finally
+            {
+                try { client.Dispose(); }
+                finally { providerLease?.Dispose(); }
+            }
         }
     }
 }

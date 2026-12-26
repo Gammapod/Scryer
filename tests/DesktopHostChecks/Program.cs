@@ -1,4 +1,5 @@
 using Scryer;
+using Scryer.Editorial;
 using System.Diagnostics;
 
 if (args.Length == 2 && args[0] == "lease-probe")
@@ -87,13 +88,16 @@ try
     var approvedDirectory = Path.Combine(root, "approved-coordinated");
     var approvedStore = new ProviderConfigurationStore(approvedDirectory);
     var approvedCalls = 0;
+    var editorialCalls = 0;
     var approvedHandler = new NoNetworkHandler();
     SavedProviderSettingsBackend ApprovedBackend(SelectedComposer selected, HttpClient _, ProviderConfigurationStore.ProviderLease lease) =>
         new(approvedStore, selected, configuration =>
         {
             approvedCalls++;
             return new SelectedComposer();
-        }, sessionLease: lease);
+        }, sessionLease: lease, createEditorialProvider: configuration =>
+            new SyntheticEditorialProvider(configuration.Provider + ":" + configuration.Model,
+                () => Interlocked.Increment(ref editorialCalls)));
     foreach (var provider in new[] { "chatgpt", "openrouter" })
     {
         var config = new ProviderConfiguration(provider, "exact-model");
@@ -103,12 +107,23 @@ try
         {
             Check(approvedHost.Settings!.Snapshot().Active == config && approvedHost.Capabilities is not null,
                 "approved coordinated startup restores exact provider with settings");
+            if (approvedHost.Session is not IEditorialInquirySession editorialSession)
+                throw new Exception("Approved desktop session lacks the editorial capability.");
+            var editorialResult = await editorialSession.SubmitEditorialTurnAsync("lantern editorial API");
+            Check(editorialResult.Status == EditorialTurnSubmissionStatus.Completed &&
+                editorialResult.Turn?.Responses.Any(r => r.Mode == EditorialResponseMode.Scry) == true &&
+                editorialCalls == (provider == "chatgpt" ? 2 : 4),
+                "approved desktop session uses exact provider for editorial workflow");
             Check(await ProbeLeaseAsync(approvedDirectory) == "busy",
                 "approved coordinated startup retains host lease");
         }
         Check(await ProbeLeaseAsync(approvedDirectory) == "available",
             "approved coordinated startup releases host lease");
     }
+    var movedPackage = package.Path + ".editorial-lifetime-check";
+    File.Move(package.Path, movedPackage);
+    File.Move(movedPackage, package.Path);
+    Check(true, "desktop editorial SQLite source releases package after host drain");
     approvedStore.Save(new("openrouter", "exact-model", "other-model"));
     Reject<InvalidOperationException>(() => DesktopInquiryHost.StartApprovedCoordinatedCore(package.Path,
         new("openrouter", "exact-model"), approvedDirectory, ApprovedBackend, () => new HttpClient(approvedHandler)),
@@ -446,6 +461,21 @@ try
     finally { fixture.Release.Set(); await host.DisposeAsync(); }
 }
 finally { Directory.Delete(root, true); }
+
+sealed class SyntheticEditorialProvider(string identity, Action called) : IEditorialJsonProvider, IEditorialSelectionIdentity
+{
+    public string? SelectionIdentity => identity;
+    public Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        called();
+        using var input = System.Text.Json.JsonDocument.Parse(request.InputJson);
+        var task = input.RootElement.GetProperty("task").GetString();
+        return Task.FromResult(task == "augury"
+            ? """{"handles":["e1"],"is_followup":false,"hypothetical":false}"""
+            : """{"text":"Synthetic desktop editorial response.","citations":["e1"],"sufficient":true,"interpretation":false}""");
+    }
+}
 
 sealed class NoNetworkHandler : HttpMessageHandler
 {

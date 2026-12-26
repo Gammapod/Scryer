@@ -53,6 +53,16 @@ work; changes require coordination with the application owner.
   retains its own bounded model-facing history separately.
 
 Host construction, provider selection and consent remain application-owned.
+`IEditorialInquirySession` is an optional capability; views must not infer
+authorization from saved settings. Its `EditorialAvailability` distinguishes
+available, unavailable and recovery-required states; reread after provider
+settings operations and before offering the action because it is not included
+in snapshot updates. Editorial stage progress is projected into
+`InquirySnapshot.EditorialTurn`. Its typed result carries terminal outcomes and,
+when needed, a single-use context-transfer confirmation ID. Await submission
+through cleanup even after requesting cancellation. See the editorial-turn
+section in [`docs/inquiry-display.md`](../../docs/inquiry-display.md) for
+result-shape and sanitization rules.
 Detailed host integration behavior and limitations are in
 [`docs/inquiry-display.md`](../../docs/inquiry-display.md); invariant-to-test traces are in
 [`docs/invariants.md`](../../docs/invariants.md).

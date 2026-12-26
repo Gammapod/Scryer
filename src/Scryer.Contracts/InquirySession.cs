@@ -4,9 +4,9 @@ using System.Threading.Channels;
 namespace Scryer;
 
 // Frontend-facing contracts; runtime behavior remains application-owned.
-public enum InquiryActivity { Ready, Searching, Oracle, Speculation, Apocrypha }
+public enum InquiryActivity { Ready, Searching, Oracle, Speculation, Apocrypha, EditorialTurn }
 public enum InquiryResponseStatus { Accepted, Provisional, Rejected, Interrupted }
-public enum InquiryActionKind { Scry, Oracle, Speculation, Apocrypha, Scour, RecordSelection }
+public enum InquiryActionKind { Scry, Oracle, Speculation, Apocrypha, Scour, RecordSelection, EditorialTurn }
 public enum HandoffResponseId { Scry, Oracle, Speculation, Apocrypha, Record, RecordSearch }
 public enum ScryErrorKind { Rejected, LookupFailed }
 public enum ScryStage { Search, Selection, Composition, Validation }
@@ -39,6 +39,7 @@ public sealed record InquirySnapshot(long Revision, InquiryActivity Activity,
     public ImmutableArray<InquiryDiagnostic> Diagnostics { get; init; } = [];
     public RelatedTopicMenu? RelatedTopics { get; init; }
     public RecordSearchReport? RecordSearch { get; init; }
+    public EditorialTurnView? EditorialTurn { get; init; }
 }
 
 public interface IInquirySession
@@ -49,6 +50,34 @@ public interface IInquirySession
     Task<bool> SelectRecordAsync(long menuId, int number);
     Task<bool> SelectRelatedTopicAsync(long menuId, int number);
 }
+
+// Optional capability: an ordinary inquiry session does not imply a configured
+// editorial provider. The host owns startup approval and provider selection.
+public interface IEditorialInquirySession
+{
+    EditorialCapabilityStatus EditorialAvailability { get; }
+    Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default);
+}
+
+public enum EditorialCapabilityStatus { Available, Unavailable, RecoveryRequired }
+public enum EditorialTurnStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle }
+public enum EditorialTurnStageStatus { Pending, Running, Succeeded, Skipped, Failed, Cancelled }
+public enum EditorialTurnStatus { Running, Completed, Partial, Failed, Cancelled }
+public enum EditorialTurnSubmissionStatus
+{
+    Completed, Partial, Failed, Cancelled, Busy, ContextTransferRequired,
+    Unavailable, RecoveryRequired, InvalidConfirmation
+}
+public enum EditorialResponseMode { Scry, Apocrypha, Speculate }
+public sealed record EditorialTurnStageOutcome(EditorialTurnStage Stage, EditorialTurnStageStatus Status,
+    string Reason, string? DiagnosticReference = null);
+public sealed record EditorialTurnResponse(EditorialResponseMode Mode, string Text, ImmutableArray<string> Citations);
+public sealed record EditorialContextTransfer(Guid ConfirmationId, ImmutableArray<string> From, string To);
+public sealed record EditorialTurnView(long Turn, EditorialTurnStatus Status,
+    ImmutableArray<EditorialTurnStageOutcome> Stages, ImmutableArray<EditorialTurnResponse> Responses);
+public sealed record EditorialTurnSubmission(EditorialTurnSubmissionStatus Status,
+    EditorialTurnView? Turn = null, EditorialContextTransfer? ContextTransfer = null);
 
 public sealed class InquiryView(InquirySnapshot initial, ChannelReader<InquirySnapshot> updates, Action detach) : IDisposable
 {

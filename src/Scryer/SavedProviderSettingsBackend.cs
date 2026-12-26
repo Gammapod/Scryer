@@ -1,8 +1,16 @@
+using Scryer.Editorial;
+
 namespace Scryer;
 
 // The coordinator serializes all calls; no other code may mutate the selected
 // composer. Optional setup and removal delegates own credential operations.
-public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IProviderRemovalBackend, IProviderSetupBackend, IProviderModelChangeBackend, IProviderConnectionBackend, IProviderPostActionRecovery, IProviderDiscoveryBackend
+internal interface IEditorialProviderSource
+{
+    IEditorialJsonProvider? CreateEditorialProvider();
+    void EnsureEditorialHealthy();
+}
+
+public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IProviderRemovalBackend, IProviderSetupBackend, IProviderModelChangeBackend, IProviderConnectionBackend, IProviderPostActionRecovery, IProviderDiscoveryBackend, IEditorialProviderSource
 {
     private readonly ProviderConfigurationStore store;
     private readonly ProviderConfigurationStore.ProviderLease? sessionLease;
@@ -17,6 +25,7 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
     private readonly Func<string, bool>? hasCredential;
     private readonly Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverRouter;
     private readonly Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverChat;
+    private readonly Func<ProviderConfiguration, IEditorialJsonProvider>? createEditorialProvider;
     private readonly HashSet<string> connectionRecovery = new(StringComparer.Ordinal);
     private volatile bool recoveryRequired;
     public bool SupportsRemoval => removal is not null;
@@ -65,6 +74,14 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
                     DateTimeOffset.UtcNow, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 return await ChatGptDiscoveryCatalog.ListAsync(client, credentials.AccessToken, token).ConfigureAwait(false);
+            },
+            configuration => configuration.Provider switch
+            {
+                "chatgpt" when chat.HasCredentials =>
+                    new CliChatGptEditorialProvider(chat, store, sessionLease, client, configuration.Model),
+                "openrouter" when router.HasKey =>
+                    new OpenRouterEditorialProvider(client, router.Load(), configuration.Model),
+                _ => throw new InvalidOperationException("Saved provider credentials are unavailable.")
             });
     }
 
@@ -75,7 +92,8 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
         Func<string, bool>? hasCredential = null,
         ProviderConfigurationStore.ProviderLease? sessionLease = null,
         Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverRouter = null,
-        Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverChat = null)
+        Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverChat = null,
+        Func<ProviderConfiguration, IEditorialJsonProvider>? createEditorialProvider = null)
     {
         this.store = store ?? throw new ArgumentNullException(nameof(store));
         if (sessionLease is not null && !store.OwnsLease(sessionLease))
@@ -89,10 +107,29 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
         this.hasCredential = hasCredential;
         this.discoverRouter = discoverRouter;
         this.discoverChat = discoverChat;
+        this.createEditorialProvider = createEditorialProvider;
         if (selected.Current is not null) throw new ArgumentException("Backend must start offline.", nameof(selected));
         using var lease = sessionLease?.Borrow() ?? store.AcquireLease();
         recoveryRequired = store.RecoveryRequired;
         saved = recoveryRequired ? DurableProviderConfiguration.Offline : store.Load();
+    }
+
+    IEditorialJsonProvider? IEditorialProviderSource.CreateEditorialProvider()
+    {
+        lock (sync)
+        {
+            EnsureEditorialHealthy();
+            return active is not null && createEditorialProvider is not null
+                ? createEditorialProvider(active) : null;
+        }
+    }
+
+    void IEditorialProviderSource.EnsureEditorialHealthy() => EnsureEditorialHealthy();
+
+    private void EnsureEditorialHealthy()
+    {
+        if (recoveryRequired || store.RecoveryRequired)
+            throw new ProviderSetupRecoveryException();
     }
 
     public bool SupportsDiscovery(string provider) => sessionLease is not null &&

@@ -12,7 +12,7 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `9213c84` — Add opt-in editorial CLI turns.
+**Latest commit:** `fb89031` — Record editorial checkpoint in backlog.
 
 ## Now
 
@@ -73,6 +73,26 @@ succeeding each time. This is encouraging; the earlier failure's exact cause is
 still unknown, and this log alone does not prove the prompt change fixed it.
 Production CLI provider-factory/lifecycle seam and other stages remain unverified.
 Then review diff and checkpoint.
+
+**Desktop editorial session API (uncommitted implementation):** Added optional
+`IEditorialInquirySession` to the existing in-process session path, bound to the
+approved active provider/model, with no fallback. Startup disclosure authorizes
+editorial turns; exact identity changes require a single-use, question-bound
+confirmation before packet context is transferred. Final outcomes are typed;
+sanitized stage progress is projected through the existing revisioned snapshot
+stream. The runner remains separate from `EditorialPacket` at the frontend
+boundary. The session task waits through cancellation cleanup and host shutdown
+disposes the SQLite editorial source only after drain. Synthetic checks cover
+approved provider routing, busy behavior, transfer confirmation, progress and
+source lifetime. UX review flagged missing live progress, confirmation binding
+and capability visibility; all three are now represented in the API and docs.
+The UX owner confirms Avalonia can proceed with no blocking contract gap; stage
+presentation is UX-owned. Availability is a property rather than a snapshot
+event, so the UI should reread it after settings operations and before offering
+editorial submission. Avalonia integration is still separate. Next: consider
+provider-settings gate-specific tests, run the broader offline suite, then review
+diff and checkpoint. No live editorial quality or
+provider-compatibility claim is established.
 
 **OpenRouter host-binding slice (uncommitted, local construction only):**
 `OpenRouterEditorialBinding` requires an existing durable selection naming

@@ -31,8 +31,29 @@ public sealed class EditorialRunner
     public ImmutableArray<EditorialChat> Chat => Recent.Select(p => new EditorialChat(p.Turn, p.Query, p.Responses)).ToImmutableArray();
     public EditorialResearch Research => EditorialGraphs.Research(Recent);
     public bool RecoveryRequired => Volatile.Read(ref recovery) != 0;
+    internal void ValidateQuestion(string query)
+    {
+        if (!EditorialText.Safe(query, policy.MaxQuery))
+            throw new ArgumentException("Invalid editorial query.", nameof(query));
+    }
+    internal event Action<EditorialPacket>? PacketUpdated;
+    internal string? SelectionIdentity => (generation as IEditorialSelectionIdentity)?.SelectionIdentity;
+    internal EditorialContextTransfer? RequiredContextTransfer()
+    {
+        var recent = Recent;
+        if (recent.IsEmpty || !recent.Any(packet => packet.Query.Length > 0)) return null;
+        var current = SelectionIdentity ?? "unbound";
+        var previous = recent[^1].ProviderSelection ?? "unbound";
+        if (previous == current) return null;
+        return new(Guid.Empty, recent.Select(packet => packet.ProviderSelection ?? "unbound")
+            .Distinct(StringComparer.Ordinal).ToImmutableArray(), current);
+    }
     private EditorialPacket Current => packets[^1];
-    private void Save(EditorialPacket packet) => Volatile.Write(ref packets, packets.SetItem(packets.Count - 1, packet));
+    private void Save(EditorialPacket packet)
+    {
+        Volatile.Write(ref packets, packets.SetItem(packets.Count - 1, packet));
+        PacketUpdated?.Invoke(packet);
+    }
     private void Stage(EditorialStage stage, StageStatus status, string reason, string? diagnosticReference = null) =>
         Save(Current with { Stages = Current.Stages.Select(s => s.Stage == stage
             ? new StageOutcome(stage, status, reason, diagnosticReference) : s).ToImmutableArray() });
@@ -40,7 +61,7 @@ public sealed class EditorialRunner
     public async Task<EditorialPacket> RunAsync(string query, CancellationToken cancellationToken = default,
         bool confirmContextTransfer = false)
     {
-        if (!EditorialText.Safe(query, policy.MaxQuery)) throw new ArgumentException("Invalid editorial query.", nameof(query));
+        ValidateQuestion(query);
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) throw new InvalidOperationException("Editorial runner is busy.");
         try
         {
@@ -64,6 +85,7 @@ public sealed class EditorialRunner
                 ContextTransferConfirmed = !transferFrom.IsEmpty && confirmContextTransfer,
                 ContextTransferFrom = transferFrom
             }));
+            PacketUpdated?.Invoke(Current);
             var halted = RecoveryRequired;
             var cancelled = cancellationToken.IsCancellationRequested;
             foreach (var stage in Enum.GetValues<EditorialStage>())

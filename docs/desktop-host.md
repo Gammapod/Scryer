@@ -110,11 +110,17 @@ multiple and automatic downstream provider calls. Credential refresh and model
 catalog requests can also occur. Usage may be paid or count against the user's
 plan; accuracy, model availability and cost are not guaranteed. The desktop
 host uses saved provider-specific low-reasoning options when available; ChatGPT
-provisional streaming is disabled.
+provisional streaming is disabled. The startup disclosure also covers the
+optional editorial-turn workflow: multiple calls and a separate in-memory packet
+history that may be sent with later turns. Editorial turns use the exact active
+provider/model; changing identity requires a separate context-transfer
+confirmation. Offline or unsupported sessions do not expose editorial execution.
 
 Closing disables the window and waits for an accepted operation to drain before
-disposing the provider client and removing the temporary package. There is no
-cancellation mechanism; a blocked operation can delay close indefinitely. If
+disposing the provider client and removing the temporary package. The session
+contract accepts cancellation for editorial turns, but the current Avalonia view
+does not expose a cancellation control; a blocked operation can delay close
+indefinitely. If
 the process is terminated forcibly, temporary-package cleanup is not guaranteed.
 The view and session do not provide a confidentiality or access-control boundary.
 

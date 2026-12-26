@@ -90,7 +90,7 @@ public interface IPreparedProvider : IDisposable
 // All access to the enclosed session and backend must go through this wrapper.
 // Calls are rejected while another action/settings operation is in progress.
 public sealed class ProviderSettingsCoordinator(IInquirySession session, IProviderSettingsBackend backend, TimeSpan? proposalLifetime = null)
-    : IInquirySession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
+    : IInquirySession, IEditorialInquirySession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly object sync = new();
@@ -104,6 +104,9 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     private bool disposed;
     private Task? shutdown;
     private IProviderSettingsCapabilities? capabilities;
+    public EditorialCapabilityStatus EditorialAvailability =>
+        session is IEditorialInquirySession editorial
+            ? editorial.EditorialAvailability : EditorialCapabilityStatus.Unavailable;
 
     public IProviderSettingsCapabilities ProviderSettings =>
         LazyInitializer.EnsureInitialized(ref capabilities,
@@ -186,6 +189,42 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public Task<bool> SubmitActionAsync(InquiryAction action) => RunInquiry(() => session.SubmitActionAsync(action));
     public Task<bool> SelectRecordAsync(long menuId, int number) => RunInquiry(() => session.SelectRecordAsync(menuId, number));
     public Task<bool> SelectRelatedTopicAsync(long menuId, int number) => RunInquiry(() => session.SelectRelatedTopicAsync(menuId, number));
+    public async Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+    {
+        if (session is not IEditorialInquirySession editorial)
+            return new(EditorialTurnSubmissionStatus.Unavailable);
+        if (!Enter()) return new(EditorialTurnSubmissionStatus.Busy);
+        try
+        {
+            if (backend is IProviderPostActionRecovery before && before.ReconcileAfterAction())
+            {
+                ClearProposal();
+                return new(EditorialTurnSubmissionStatus.RecoveryRequired);
+            }
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownCancellation.Token);
+            if (linked.IsCancellationRequested) return new(EditorialTurnSubmissionStatus.Cancelled);
+            var result = await editorial.SubmitEditorialTurnAsync(question, contextTransferConfirmation, linked.Token)
+                .ConfigureAwait(false);
+            if (backend is IProviderPostActionRecovery recovery && recovery.ReconcileAfterAction())
+            {
+                ClearProposal();
+                return new(EditorialTurnSubmissionStatus.RecoveryRequired);
+            }
+            return linked.IsCancellationRequested
+                ? new(EditorialTurnSubmissionStatus.Cancelled)
+                : result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || shutdownCancellation.IsCancellationRequested)
+        {
+            return new(EditorialTurnSubmissionStatus.Cancelled);
+        }
+        catch (Exception)
+        {
+            return new(EditorialTurnSubmissionStatus.Failed);
+        }
+        finally { gate.Release(); }
+    }
 
     private bool Enter()
     {
