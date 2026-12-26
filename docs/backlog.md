@@ -12,11 +12,96 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `3c372bc` — Removing Contents vault reference.
+**Latest commit:** `ce1faa0` — Checkpoint editorial turn experiment and article apocrypha metadata.
 
 ## Now
 
-**Editorial metadata and synthetic turn checkpoint:**
+**ChatGPT transport slice (uncommitted, mocked HTTP only):** Added a Responses API
+adapter taking an already-refreshed access token and exact model. It uses
+`store=false`, one nonstreaming response, strict structured output and bounded
+response parsing. Seven mocked-HTTP checks pass. This adapter does not refresh
+tokens, validate account model availability or acquire the ChatGPT provider lease;
+the host must perform those through the existing saved-provider path, retaining
+the lease and a valid credential across each editorial turn. CLI/Desktop wiring
+is still not done. Next: design an explicit ChatGPT editorial binding around
+`ChatGptTokenRefresh`/`ChatGptModelCatalog` and the approved durable snapshot,
+without running OAuth or network requests. Full issue is not resolved merely by
+adding this adapter.
+
+**OpenRouter host-binding slice (uncommitted, local construction only):**
+`OpenRouterEditorialBinding` requires an existing durable selection naming
+OpenRouter and a nonempty exact model, plus a caller-supplied key and health
+callback. It owns a no-redirect client and exact-model guarded adapter. It makes
+no credential reads or requests. Four binding checks pass. Durable configuration
+alone does not prove fresh approval, and this class does not acquire/hold a
+production lease or connect to `Program`/desktop. The existing CLI client allows
+redirects and was not reused. Next: design host ownership around approval,
+session lease and credential seams; determine how to pass a fresh approved
+snapshot. No requests or commit.
+
+**OpenRouter transport slice (uncommitted, mocked HTTP only):** Added an explicit
+key/model-bound `OpenRouterEditorialProvider` implementing the provider-neutral
+JSON transport. It requests one completion, exact selected model, strict schema,
+required parameters and `allow_fallbacks=false`; it caps request/response bodies,
+rejects ambiguous/refusal/tool/filtered/truncated envelopes, and does not parse
+non-success bodies. Seven mocked-HTTP checks pass alongside 10 guard, 8 protocol
+and 22 runner checks; app build succeeds. This is not connected to saved settings,
+credential lifecycle, `SelectedComposer`, a production client factory or command.
+The standalone adapter's caller-supplied `HttpClient` policy is not verified.
+`OpenRouterEditorialBinding` creates a separate no-redirect client but does not
+establish fresh approval or acquire the host lease. No live provider/model/schema
+compatibility is established. No UI/model activation, commit or external request.
+
+**Editorial guard slice (uncommitted):** `EditorialGuardedGeneration` connects the
+protocol to an explicitly injected selected JSON-provider instance and mandatory
+health callback. It checks health before/after awaited work, discards results
+after selection replacement or cancellation, sanitizes failures, and latches
+recovery with no automatic reset/retry/fallback. Ten fake-provider guard checks,
+eight protocol checks and 22 runner checks pass; the application builds.
+This is not wired to `SelectedComposer`, real settings/leases, HTTP or commands.
+Host approval, immutable exact-model adapter identity and whole-turn settings
+exclusion remain integration requirements. Next recommended slice: one provider
+transport adapter with mocked HTTP only, keeping live requests and UI deferred.
+No subagents, provider traffic or commit; unrelated agent-configuration edits were
+left untouched. Existing NU1903/CS9113 warnings remain.
+
+**Editorial protocol slice (uncommitted):** Provider-neutral request serialization,
+request-specific response schemas and strict JSON parsing are implemented without
+transport or command exposure. Eight focused protocol checks and 22 runner checks
+pass; the application builds. [Protocol reference](editorial-protocol.md) records
+explicit null judgments, local handle scope, context/evidence separation and bounds.
+No live provider/schema compatibility is claimed. The fake-provider guard boundary
+is now implemented in the slice above, before adding transport or UI.
+This slice did not rerun the package/full legacy
+suites; no new commit or provider calls.
+
+**Editorial workflow — recovered C# core/package slice (uncommitted):**
+The experimental runner, deterministic policy, bounded projection/validation and
+source/generation contracts now live separately under `src/Scryer/Editorial`.
+A SQLite source adapter and synthetic compiled-package demonstration pass focused
+offline checks: 22 runner checks, 13 package checks, and the four-turn demo.
+Article-scoped metadata replaces the Python
+fixture's independent section permission rule. No production `editorial_turn`
+command, shared-session action or live provider adapter is exposed in this slice.
+Interrupted provider/session edits were archived outside the repository and
+removed from the active build; legacy shell/contracts/composers are unchanged.
+The local recovery archive is
+`C:\Users\Scramble\AppData\Local\Temp\opencode\scryer-editorial-paused-0be5648fe7d546b2a42e2a04035c6f55`;
+it contains an integration patch and unfinished source/tests, not a supported
+implementation. Do not blindly reapply it.
+
+**Incremental development agreement:** Work serially in bounded slices; stop at
+each verified outcome rather than expanding into concurrent integration work.
+The provider-neutral protocol slice above is now complete, offline and unconnected.
+The guarded generation boundary and both mocked transports are now tested offline.
+Later slices can review host/client ownership, then add explicit routing/display
+and shutdown ownership. Preserve `SelectedComposer` pre/post health checks and the
+host's approved exact provider/model, lease and recovery lifecycle. Existing
+selector contracts lack follow-up/hypothetical judgments and interpretation;
+do not invent them. No second commit made. Current verification is focused, not a
+fresh full regression run; existing NU1903 and CS9113 warnings persist.
+
+**Editorial metadata and synthetic turn checkpoint (`ce1faa0`):**
 `experiments/EditorialTurn` now exposes a four-turn synthetic runner, frozen packets,
 bounded projections and deterministic oracle with 25 passing offline tests.
 [Experiment plan and status](editorial-turn-experiment.md) distinguishes implemented
@@ -31,9 +116,9 @@ the field work unchanged and missing metadata is ineligible. The accessible auth
 guide and one header verify top-level article boolean form; no section override or
 inheritance was inferred. No canon edit or compilation occurred.
 Five focused compiler/package tests pass; see EDITORIAL-METADATA in invariants.
-The user authorized this checkpoint commit, then further workflow work. Stop at
-this checkpoint for review; next implement the C# editorial runner against article
-permissions, replacing the Python fixture's provisional independent section flags.
+The user authorized and committed this checkpoint, then authorized the C# workflow
+slice above. The Python fixture remains an isolated comparison, not a production
+section-permission schema.
 Shared-session/provider integration remains future work; full-article expansion,
 vectors and reranking remain separate experiments. `TwoCallChecks` and 526
 `Scryer.Tests` checks also passed with `--no-restore`; NU1903 remains.

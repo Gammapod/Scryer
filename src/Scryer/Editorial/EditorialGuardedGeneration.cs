@@ -1,0 +1,94 @@
+namespace Scryer.Editorial;
+
+// A host supplies an explicitly selected instance bound to its approved provider
+// and exact model. This interface does not discover, select or activate providers.
+public interface IEditorialJsonProvider
+{
+    Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken);
+}
+
+// Offline-testable boundary only; no production host or transport is wired here.
+// The host owns adapter lifetime, approval, lease and the whole-turn settings gate.
+public sealed class EditorialGuardedGeneration : IEditorialGeneration
+{
+    private readonly Func<IEditorialJsonProvider?> selectedProvider;
+    private readonly Action ensureHealthy;
+    private readonly EditorialPolicy policy;
+    private int recovery;
+
+    public EditorialGuardedGeneration(Func<IEditorialJsonProvider?> selectedProvider,
+        Action ensureHealthy, EditorialPolicy? policy = null)
+    {
+        this.selectedProvider = selectedProvider ?? throw new ArgumentNullException(nameof(selectedProvider));
+        this.ensureHealthy = ensureHealthy ?? throw new ArgumentNullException(nameof(ensureHealthy));
+        this.policy = policy ?? new();
+        this.policy.Validate();
+    }
+
+    public bool RecoveryRequired => Volatile.Read(ref recovery) != 0;
+
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
+        InvokeAsync(EditorialStage.Augury, request,
+            json => EditorialJsonProtocol.ParseSelection(json, request, policy), cancellationToken);
+
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken)
+    {
+        if (stage is not (EditorialStage.Scry or EditorialStage.Apocrypha or EditorialStage.Speculate))
+            return Task.FromException<AnswerProposal>(new EditorialException(EditorialFailure.InvalidProposal));
+        return InvokeAsync(stage, request,
+            json => EditorialJsonProtocol.ParseAnswer(stage, json, request, policy), cancellationToken);
+    }
+
+    private async Task<T> InvokeAsync<T>(EditorialStage stage, EditorialRequest request,
+        Func<string, T> parse, CancellationToken token)
+    {
+        // Validate/budget the complete request before consulting host/provider state.
+        var wire = EditorialJsonProtocol.CreateRequest(stage, request, policy);
+        if (RecoveryRequired) throw new EditorialException(EditorialFailure.Recovery);
+        CheckHealth();
+        token.ThrowIfCancellationRequested();
+        var provider = ReadSelection() ?? throw new EditorialException(EditorialFailure.Provider);
+        string json;
+        try
+        {
+            json = await provider.GenerateAsync(wire, token).ConfigureAwait(false);
+        }
+        catch (EditorialException error)
+        {
+            if (error.Failure == EditorialFailure.Recovery) Interlocked.Exchange(ref recovery, 1);
+            throw new EditorialException(Enum.IsDefined(error.Failure) ? error.Failure : EditorialFailure.Provider);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(token);
+        }
+        catch (Exception)
+        {
+            // Never retain raw provider exceptions or response text in failures.
+            throw new EditorialException(EditorialFailure.Provider);
+        }
+        finally
+        {
+            // Must run AFTER awaited work, including synchronous/asynchronous errors
+            // and cancellation. Ambiguous health takes priority over those outcomes.
+            CheckHealth();
+            if (!ReferenceEquals(provider, ReadSelection()))
+                throw new EditorialException(EditorialFailure.Provider);
+        }
+        token.ThrowIfCancellationRequested(); // Discard a late, otherwise valid reply.
+        return parse(json);
+    }
+
+    private void CheckHealth()
+    {
+        try { ensureHealthy(); }
+        catch (Exception) { Interlocked.Exchange(ref recovery, 1); }
+        if (RecoveryRequired) throw new EditorialException(EditorialFailure.Recovery);
+    }
+
+    private IEditorialJsonProvider? ReadSelection()
+    {
+        try { return selectedProvider(); }
+        catch (Exception) { throw new EditorialException(EditorialFailure.Provider); }
+    }
+}

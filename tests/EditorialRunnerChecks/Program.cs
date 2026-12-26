@@ -1,0 +1,811 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Scryer;
+using Scryer.Editorial;
+
+if (args.Length != 0 && !args.SequenceEqual(["--demo"]))
+{
+    Console.Error.WriteLine("Usage: EditorialRunnerChecks [--demo]");
+    return 2;
+}
+
+if (args.Length == 1)
+{
+    var source = Fixtures.Basic();
+    source.Find = (query, _) => query == "first" ? [Fixtures.Key("A", 1)] : [Fixtures.Key("B", 1)];
+    var generator = new Generator
+    {
+        Select = (request, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.True, Judgment.Unknown))
+    };
+    var runner = new EditorialRunner(source, generator);
+    var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };
+    foreach (var query in new[] { "first", "second" })
+        Console.WriteLine(JsonSerializer.Serialize(await runner.RunAsync(query), options));
+    return 0;
+}
+
+var checks = new (string Name, Func<Task> Run)[]
+{
+    ("six stages execute in fixed order", Checks.Order),
+    ("no evidence and empty selection skip generation", Checks.Empty),
+    ("strict tri-state decisions and invalid enum rejection", Checks.Judgments),
+    ("selection handles must be offered unique and bounded", Checks.Selections),
+    ("answers reject invalid citations empty unsafe and copied bodies", Checks.Answers),
+    ("speculation is deterministic and requires positive signals", Checks.Speculation),
+    ("multi-turn direct-only research separates history prefix and provenance", Checks.MultipleTurns),
+    ("recent window includes exactly current plus nine previous turns", Checks.Window),
+    ("running and terminal snapshots remain immutable", Checks.Snapshots),
+    ("apocrypha filters article permissions and provenance edges", Checks.Apocrypha),
+    ("apocrypha requires true sufficiency and fitting connected bodies", Checks.ApocryphaGates),
+    ("context item and body budgets record omissions", Checks.Budgets),
+    ("provider safety adapter and recovery failures never retry", Checks.Failures),
+    ("late answer cancellation preserves earlier accepted output", Checks.Cancellation),
+    ("late selection and pre-cancelled turns accept no output", Checks.SelectionCancellation),
+    ("cancellation during resolution stops further source reads", Checks.ResolutionCancellation),
+    ("failed composition retains selected research without rejected chat", Checks.FailedResearch),
+    ("recovery failure takes precedence over simultaneous cancellation", Checks.RecoveryCancellation),
+    ("concurrent and reentrant runs are refused", Checks.Busy),
+    ("oracle uses distinct degree exact fractions ties and top five", Checks.Oracle),
+    ("invalid source graph and search results fail closed", Checks.Sources),
+    ("invalid queries and policies do not start turns", Checks.Inputs)
+};
+var failures = 0;
+foreach (var (name, run) in checks)
+{
+    try
+    {
+        await run();
+        Console.WriteLine($"PASS {name}");
+    }
+    catch (Exception error)
+    {
+        failures++;
+        Console.Error.WriteLine($"FAIL {name}: {error}");
+    }
+}
+Console.WriteLine($"{checks.Length - failures}/{checks.Length} checks passed.");
+return failures == 0 ? 0 : 1;
+
+static class Checks
+{
+    internal static async Task Order()
+    {
+        var source = Fixtures.Basic();
+        var generator = new Generator
+        {
+            Select = (_, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.True, Judgment.Unknown))
+        };
+        EditorialRunner? runner = null;
+        var observed = new List<EditorialStage>();
+        source.Find = (_, _) =>
+        {
+            observed.Add(Running(runner!));
+            return [Fixtures.Key("A", 1)];
+        };
+        generator.Before = _ => observed.Add(Running(runner!));
+        runner = new(source, generator);
+        var packet = await runner.RunAsync("synthetic question");
+        Equal(TurnStatus.Completed, packet.Status);
+        Sequence(Enum.GetValues<EditorialStage>(), packet.Stages.Select(s => s.Stage));
+        True(packet.Stages.All(s => s.Status == StageStatus.Succeeded), "all six should succeed");
+        Sequence(new[] { EditorialStage.Dowsing, EditorialStage.Augury, EditorialStage.Scry,
+            EditorialStage.Apocrypha, EditorialStage.Speculate }, observed);
+        Sequence(new[] { EditorialStage.Scry, EditorialStage.Apocrypha, EditorialStage.Speculate },
+            packet.Responses.Select(r => r.Mode));
+        Equal("ranked_adjacent", Outcome(packet, EditorialStage.Oracle).Reason);
+    }
+
+    internal static async Task Empty()
+    {
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [];
+        var generator = new Generator();
+        var packet = await new EditorialRunner(source, generator).RunAsync("empty");
+        Equal(TurnStatus.Completed, packet.Status);
+        Equal(0, generator.Calls.Count);
+        Equal("no_offers", Outcome(packet, EditorialStage.Dowsing).Reason);
+        Equal("no_offers", Outcome(packet, EditorialStage.Augury).Reason);
+        Equal("no_selected_evidence", Outcome(packet, EditorialStage.Scry).Reason);
+        Equal(Judgment.Unknown, packet.Sufficient);
+        Equal(Judgment.False, packet.EffectiveSufficiency);
+        Equal("no_direct_research", Outcome(packet, EditorialStage.Speculate).Reason);
+        Equal("no_research_graph", Outcome(packet, EditorialStage.Oracle).Reason);
+
+        generator = new() { Select = (_, _) => Task.FromResult(new SelectionProposal([], Judgment.True, Judgment.True)) };
+        packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("select none");
+        Equal(1, generator.Calls.Count);
+        Equal("empty_selection", Outcome(packet, EditorialStage.Augury).Reason);
+        True(packet.Selected.IsEmpty && packet.Direct.Nodes.IsEmpty && packet.Adjacent.Nodes.IsEmpty);
+        Equal("no_direct_research", Outcome(packet, EditorialStage.Speculate).Reason);
+    }
+
+    internal static async Task Judgments()
+    {
+        foreach (var judgment in Enum.GetValues<Judgment>())
+        {
+            var generator = new Generator
+            {
+                Select = (_, _) => Task.FromResult(new SelectionProposal(["e1"], judgment, judgment)),
+                Compose = (_, request, _) => Task.FromResult(new AnswerProposal("An original synthetic answer.",
+                    [request.Evidence[0].Handle], judgment, judgment))
+            };
+            var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("tri state");
+            Equal(judgment, packet.FollowUp);
+            Equal(judgment, packet.Hypothetical);
+            Equal(judgment, packet.Sufficient);
+            Equal(judgment, packet.Interpretation);
+            Equal(judgment, packet.EffectiveSufficiency);
+            Equal(judgment == Judgment.True ? StageStatus.Succeeded : StageStatus.Skipped,
+                Outcome(packet, EditorialStage.Apocrypha).Status);
+        }
+        foreach (var value in new[] { -1, 3, int.MaxValue })
+        {
+            foreach (var selection in new[]
+            {
+                new SelectionProposal(["e1"], (Judgment)value, Judgment.Unknown),
+                new SelectionProposal(["e1"], Judgment.Unknown, (Judgment)value)
+            })
+                await BadSelection(selection);
+            await BadAnswer(new("Synthetic answer.", ["e1"], (Judgment)value));
+            await BadAnswer(new("Synthetic answer.", ["e1"], Judgment.Unknown, (Judgment)value));
+        }
+    }
+
+    internal static async Task Selections()
+    {
+        foreach (var selection in new SelectionProposal?[]
+        {
+            null, new(default, Judgment.Unknown, Judgment.Unknown),
+            new(["e1", "e1"], Judgment.Unknown, Judgment.Unknown),
+            new(["e2"], Judgment.Unknown, Judgment.Unknown),
+            new(["E1"], Judgment.Unknown, Judgment.Unknown),
+            new([""], Judgment.Unknown, Judgment.Unknown),
+            new([null!], Judgment.Unknown, Judgment.Unknown)
+        })
+            await BadSelection(selection);
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [Fixtures.Key("A", 1), Fixtures.Key("B", 1)];
+        var generator = new Generator
+        {
+            Select = (_, _) => Task.FromResult(new SelectionProposal(["e1", "e2"], Judgment.Unknown, Judgment.Unknown))
+        };
+        var packet = await new EditorialRunner(source, generator, new() { MaxSelected = 1 }).RunAsync("bounded");
+        Equal("invalid_proposal", Outcome(packet, EditorialStage.Augury).Reason);
+        True(packet.Selected.IsEmpty);
+    }
+
+    internal static async Task Answers()
+    {
+        foreach (var answer in new AnswerProposal?[]
+        {
+            null, new("", []), new(" \t\n", []), new("Answer.", default),
+            new("Answer.", ["e2"]), new("Answer.", ["e1", "e1"]),
+            new("Answer.", [null!]), new("Answer.", ["E1"]),
+            new("unsafe\u001b[31m", []), new("unsafe\u200b", []),
+            new("unsafe\rreturn", []), new("unsafe\u2028line", []),
+            new("unsafe\u2029paragraph", []), new("unsafe\ud800", []),
+            new(new string('x', 1001), []),
+            new("Copied: " + Fixtures.Body(Fixtures.Key("A", 1)), ["e1"])
+        })
+            await BadAnswer(answer);
+        var generator = new Generator
+        {
+            Compose = (_, _, _) => Task.FromResult(new AnswerProposal("Valid \U0001F642\r\nline\tend", []))
+        };
+        var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("valid");
+        Equal(StageStatus.Succeeded, Outcome(packet, EditorialStage.Scry).Status);
+        Equal(1, packet.Responses.Length);
+    }
+
+    internal static Task Speculation()
+    {
+        var policy = new EditorialPolicy();
+        foreach (var follow in Enum.GetValues<Judgment>())
+        foreach (var hypothetical in Enum.GetValues<Judgment>())
+        foreach (var sufficient in Enum.GetValues<Judgment>())
+        foreach (var interpretation in Enum.GetValues<Judgment>())
+        {
+            var packet = new EditorialPacket(1, "fixture", "fixture-package", policy)
+            {
+                FollowUp = follow, Hypothetical = hypothetical, Sufficient = sufficient, Interpretation = interpretation
+            };
+            var expected = sufficient == Judgment.False && interpretation == Judgment.True
+                ? (true, "insufficient_interpretable")
+                : hypothetical == Judgment.True ? (true, "hypothetical_preference")
+                : follow == Judgment.True ? (true, "follow_up_preference")
+                : (false, "no_positive_speculation_signal");
+            Equal(expected, policy.Speculation(packet, true));
+            Equal(expected, policy.Speculation(packet, true));
+            Equal((false, "no_direct_research"), policy.Speculation(packet, false));
+            var noPreference = policy with { PreferFollowUp = false, PreferHypothetical = false };
+            Equal(sufficient == Judgment.False && interpretation == Judgment.True,
+                noPreference.Speculation(packet, true).Run);
+        }
+        var skipped = new EditorialPacket(1, "fixture", "fixture-package", policy)
+        {
+            Interpretation = Judgment.True,
+            Stages = Enum.GetValues<EditorialStage>().Select(s =>
+                new StageOutcome(s, s == EditorialStage.Scry ? StageStatus.Skipped : StageStatus.Pending, "fixture")).ToImmutableArray()
+        };
+        Equal((true, "insufficient_interpretable"), policy.Speculation(skipped, true));
+        return Task.CompletedTask;
+    }
+
+    internal static async Task MultipleTurns()
+    {
+        var source = Fixtures.Basic();
+        source.Find = (query, _) => query == "first" ? [Fixtures.Key("A", 1)] : [Fixtures.Key("B", 1)];
+        var generator = new Generator
+        {
+            Select = (_, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.True, Judgment.Unknown))
+        };
+        var runner = new EditorialRunner(source, generator);
+        var first = await runner.RunAsync("first");
+        var frozen = JsonSerializer.Serialize(first);
+        var second = await runner.RunAsync("second");
+        foreach (var projection in second.Projections)
+        {
+            Equal(1, projection.Request.History.Length);
+            Equal("first", projection.Request.History[0].Query);
+            Sequence(first.Responses, projection.Request.History[0].Responses);
+            var preceding = second.Responses.Where(r => r.Mode < projection.Stage).ToArray();
+            Sequence(preceding, projection.Request.ResponsePrefix);
+            Equal("second", projection.Request.Query);
+            True(projection.Sources.All(s => s.Source.Package == source.PackageId));
+            Sequence(projection.Sources.Select(s => s.Handle), projection.Request.Evidence.Select(e => e.Handle));
+        }
+        var speculation = second.Projections.Single(p => p.Stage == EditorialStage.Speculate);
+        Sequence(new[] { Fixtures.Key("A", 1), Fixtures.Key("B", 1) }, speculation.Sources.Select(s => s.Source));
+        True(!speculation.Sources.Any(s => s.Source.Article == "C"), "adjacent-only C must not enter speculation");
+        Sequence(new[] { Fixtures.Key("A", 1), Fixtures.Key("B", 1) }, runner.Research.DirectSections);
+        var a = runner.Research.Nodes.Single(n => n.Source == Fixtures.Key("A", 1));
+        Sequence(new[] { new ResearchContribution(1, "direct"), new ResearchContribution(2, "adjacent") }, a.Contributions);
+        var edge = runner.Research.Edges.Single(e => e.Identity == "AB");
+        Sequence(new[] { new ResearchContribution(1, "adjacent"), new ResearchContribution(2, "adjacent") }, edge.Contributions);
+        Equal(frozen, JsonSerializer.Serialize(first));
+        Equal(2, runner.Chat.Length);
+        Sequence(second.Responses, runner.Chat[1].Responses);
+        // The model-facing contract has no local keys, graph, eligibility or record metadata.
+        Sequence(new[] { "Query", "History", "ResponsePrefix", "Evidence" },
+            typeof(EditorialRequest).GetProperties().Select(p => p.Name));
+        Sequence(new[] { "Handle", "Title", "Heading", "Text" },
+            typeof(OfferedEvidence).GetProperties().Select(p => p.Name));
+    }
+
+    internal static async Task Window()
+    {
+        var source = Fixtures.Create(Enumerable.Range(1, 12).Select(i => ($"N{i:00}", ApocryphaPermission.Denied)));
+        source.Find = (query, _) => [Fixtures.Key(query, 1)];
+        var generator = new Generator();
+        var runner = new EditorialRunner(source, generator);
+        for (var i = 1; i <= 12; i++) await runner.RunAsync($"N{i:00}");
+        Equal(12, runner.Packets.Length);
+        Sequence(Enumerable.Range(3, 10), runner.Recent.Select(p => p.Turn));
+        Sequence(Enumerable.Range(3, 10), runner.Chat.Select(p => p.Turn));
+        var final = runner.Packets[^1];
+        Sequence(Enumerable.Range(3, 9), final.Projections[0].Request.History.Select(h => h.Turn));
+        Sequence(Enumerable.Range(3, 10).Select(i => Fixtures.Key($"N{i:00}", 1)), runner.Research.DirectSections);
+        True(runner.Research.Nodes.All(n => n.Contributions.All(c => c.Turn >= 3)));
+        var one = new EditorialRunner(source, new Generator(), new() { RecentPackets = 1 });
+        await one.RunAsync("N01");
+        var packet = await one.RunAsync("N02");
+        True(packet.Projections.All(p => p.Request.History.IsEmpty));
+        Sequence(new[] { Fixtures.Key("N02", 1) }, one.Research.DirectSections);
+    }
+
+    internal static async Task Snapshots()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<SelectionProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var generator = new Generator
+        {
+            Select = (_, _) => { entered.SetResult(); return release.Task; }
+        };
+        var runner = new EditorialRunner(Fixtures.Basic(), generator);
+        var pending = runner.RunAsync("snapshot");
+        await entered.Task;
+        var running = runner.Packets;
+        var recent = runner.Recent;
+        var chat = runner.Chat;
+        var research = runner.Research;
+        var before = JsonSerializer.Serialize(running);
+        Equal(TurnStatus.Running, running[0].Status);
+        Equal(StageStatus.Running, Outcome(running[0], EditorialStage.Augury).Status);
+        release.SetResult(new(["e1"], Judgment.Unknown, Judgment.Unknown));
+        var terminal = await pending;
+        Equal(before, JsonSerializer.Serialize(running));
+        Equal(TurnStatus.Running, recent[0].Status);
+        True(chat[0].Responses.IsEmpty && research.Graph.Nodes.IsEmpty);
+        Equal(TurnStatus.Completed, terminal.Status);
+        True(!ReferenceEquals(running[0], terminal));
+        var saved = JsonSerializer.Serialize(terminal);
+        generator.Select = (_, _) => Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
+        await runner.RunAsync("later");
+        Equal(saved, JsonSerializer.Serialize(terminal));
+    }
+
+    internal static async Task Apocrypha()
+    {
+        var source = Fixtures.Create(new[]
+        {
+            ("A", ApocryphaPermission.Allowed), ("B", ApocryphaPermission.Allowed),
+            ("C", ApocryphaPermission.Allowed), ("D", ApocryphaPermission.Denied),
+            ("M", ApocryphaPermission.Missing), ("I", ApocryphaPermission.Invalid)
+        }, ("AB", "A", "B", null), ("AC-tainted", "A", "C", "D"),
+            ("AD", "A", "D", null), ("AM", "A", "M", null), ("AI", "A", "I", null));
+        var runner = new EditorialRunner(source, new Generator());
+        var packet = await runner.RunAsync("permissions");
+        var projection = packet.Projections.Single(p => p.Stage == EditorialStage.Apocrypha);
+        Sequence(new[] { "A", "B" }, projection.Sources.Select(p => p.Source.Article));
+        var filtered = source.Graph.Filter(n => n.Apocrypha == ApocryphaPermission.Allowed);
+        True(filtered.Edges.Any(e => e.Identity == "AB"));
+        True(!filtered.Edges.Any(e => e.Identity is "AC-tainted" or "AD" or "AM" or "AI"));
+        True(!filtered.Nodes.Any(n => n.Key.Article is "D" or "M" or "I"));
+        True(packet.Adjacent.Nodes.Any(n => n.Key.Article == "D"), "local research retains denied evidence");
+        foreach (var permission in new[] { ApocryphaPermission.Missing, ApocryphaPermission.Denied, ApocryphaPermission.Invalid })
+        {
+            source = Fixtures.Create(new[] { ("A", permission), ("B", ApocryphaPermission.Allowed) },
+                ("AB", "A", "B", null));
+            packet = await new EditorialRunner(source, new Generator()).RunAsync("denied core");
+            Equal("eligible_connectivity_below_threshold", Outcome(packet, EditorialStage.Apocrypha).Reason);
+        }
+        source = Fixtures.Basic();
+        source.Graph = source.Graph with
+        {
+            Nodes = source.Graph.Nodes.Select(n => n.Key == Fixtures.Key("A", 1)
+                ? n with { Apocrypha = ApocryphaPermission.Denied } : n).ToImmutableArray()
+        };
+        Throws<EditorialException>(() => new EditorialRunner(source, new Generator()));
+    }
+
+    internal static async Task ApocryphaGates()
+    {
+        foreach (var sufficient in new[] { Judgment.Unknown, Judgment.False })
+        {
+            var generator = new Generator
+            {
+                Compose = (_, _, _) => Task.FromResult(new AnswerProposal("Synthetic answer.", ["e1"], sufficient))
+            };
+            var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("gate");
+            Equal("requires_accepted_sufficient_scry", Outcome(packet, EditorialStage.Apocrypha).Reason);
+            True(!generator.Calls.Any(c => c.Stage == EditorialStage.Apocrypha));
+        }
+        var limited = await new EditorialRunner(Fixtures.Basic(), new Generator(), new() { MaxItems = 1 }).RunAsync("fit");
+        Equal("eligible_bodies_do_not_fit", Outcome(limited, EditorialStage.Apocrypha).Reason);
+        var projection = limited.Projections.Single(p => p.Stage == EditorialStage.Apocrypha);
+        True(projection.Omitted.Contains(Fixtures.Key("B", 1)));
+        var threshold = await new EditorialRunner(Fixtures.Basic(), new Generator(),
+            new() { MinAdjacentArticles = 3 }).RunAsync("threshold");
+        Equal("eligible_connectivity_below_threshold", Outcome(threshold, EditorialStage.Apocrypha).Reason);
+    }
+
+    internal static async Task Budgets()
+    {
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [Fixtures.Key("A", 1), Fixtures.Key("B", 1), Fixtures.Key("C", 1)];
+        var packet = await new EditorialRunner(source, new Generator(),
+            new() { MaxItems = 1, MaxBody = 12 }).RunAsync("body");
+        var projection = packet.Projections[0];
+        Equal(1, projection.Sources.Length);
+        Equal(12, projection.Sources[0].Text.Length);
+        True(projection.Sources[0].Truncated);
+        Sequence(new[] { Fixtures.Key("B", 1), Fixtures.Key("C", 1) }, projection.Omitted);
+        True(source.Resolutions.All(r => r.Bound <= 12));
+
+        source = Fixtures.Basic();
+        source.Find = (_, _) => [Fixtures.Key("A", 1), Fixtures.Key("B", 1)];
+        packet = await new EditorialRunner(source, new Generator(), new() { MaxContext = 35 }).RunAsync("q");
+        projection = packet.Projections[0];
+        Equal(1, projection.Sources.Length);
+        True(projection.Sources[0].Truncated);
+        Sequence(new[] { Fixtures.Key("B", 1) }, projection.Omitted);
+        Equal(35, 1 + projection.Request.Evidence.Sum(e => e.Handle.Length + e.Title.Length + e.Heading.Length + e.Text.Length));
+
+        source = Fixtures.Basic();
+        var generator = new Generator();
+        packet = await new EditorialRunner(source, generator, new() { MaxContext = 1 }).RunAsync("q");
+        Equal("no_fitting_offers", Outcome(packet, EditorialStage.Augury).Reason);
+        Equal(0, source.Resolutions.Count);
+        Equal(0, generator.Calls.Count);
+        packet = await new EditorialRunner(Fixtures.Basic(), new Generator(),
+            new() { MaxContext = 1 }).RunAsync("long");
+        Equal("context_budget", Outcome(packet, EditorialStage.Augury).Reason);
+
+        var runner = new EditorialRunner(Fixtures.Basic(), new Generator(), new() { MaxContext = 60 });
+        var first = await runner.RunAsync("q");
+        Equal(1, first.Responses.Length);
+        Equal("context_budget", Outcome(first, EditorialStage.Apocrypha).Reason);
+        var second = await runner.RunAsync("q");
+        Equal("context_budget", Outcome(second, EditorialStage.Augury).Reason);
+    }
+
+    internal static async Task Failures()
+    {
+        foreach (var (failure, reason) in new[]
+        {
+            (EditorialFailure.Provider, "provider_failure"), (EditorialFailure.Safety, "safety_failure"),
+            (EditorialFailure.Recovery, "recovery_required"), (EditorialFailure.Adapter, "adapter_failure"),
+            (EditorialFailure.MissingSource, "unresolved_source"), (EditorialFailure.ContextBudget, "context_budget")
+        })
+        {
+            var generator = new Generator
+            {
+                Select = (_, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.True, Judgment.True)),
+                Compose = (stage, request, _) => stage == EditorialStage.Apocrypha
+                    ? Task.FromException<AnswerProposal>(new EditorialException(failure))
+                    : Task.FromResult(Generator.Answer(request))
+            };
+            var runner = new EditorialRunner(Fixtures.Basic(), generator);
+            var packet = await runner.RunAsync("failure");
+            Equal(TurnStatus.Partial, packet.Status);
+            Equal(reason, Outcome(packet, EditorialStage.Apocrypha).Reason);
+            Equal(1, packet.Responses.Length);
+            Equal(EditorialStage.Scry, packet.Responses[0].Mode);
+            Equal(3, generator.Calls.Count);
+            Equal(StageStatus.Skipped, Outcome(packet, EditorialStage.Speculate).Status);
+            Equal(StageStatus.Succeeded, Outcome(packet, EditorialStage.Oracle).Status);
+            Equal(failure == EditorialFailure.Recovery, runner.RecoveryRequired);
+            var count = generator.Calls.Count;
+            generator.Compose = (_, request, _) => Task.FromResult(Generator.Answer(request));
+            var next = await runner.RunAsync("next");
+            if (failure == EditorialFailure.Recovery)
+            {
+                Equal(count, generator.Calls.Count);
+                Equal(TurnStatus.Failed, next.Status);
+                Equal("recovery_required", Outcome(next, EditorialStage.Augury).Reason);
+                Equal(StageStatus.Succeeded, Outcome(next, EditorialStage.Dowsing).Status);
+            }
+            else
+            {
+                Equal(TurnStatus.Completed, next.Status);
+                True(generator.Calls.Count > count);
+            }
+            Equal(1, packet.Responses.Length);
+        }
+        foreach (var error in new Exception[] { new Exception("secret-provider-text"), new OperationCanceledException("secret-provider-text") })
+        {
+            var generator = new Generator { Select = (_, _) => Task.FromException<SelectionProposal>(error) };
+            var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("adapter");
+            Equal(TurnStatus.Failed, packet.Status);
+            Equal("adapter_failure", Outcome(packet, EditorialStage.Augury).Reason);
+            Equal(1, generator.Calls.Count);
+            True(!JsonSerializer.Serialize(packet).Contains("secret-provider-text", StringComparison.Ordinal));
+        }
+    }
+
+    internal static async Task Cancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<AnswerProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var generator = new Generator
+        {
+            Compose = (stage, request, _) =>
+            {
+                if (stage != EditorialStage.Apocrypha) return Task.FromResult(Generator.Answer(request));
+                entered.SetResult();
+                return release.Task;
+            }
+        };
+        var runner = new EditorialRunner(Fixtures.Basic(), generator);
+        var task = runner.RunAsync("cancel late", cancellation.Token);
+        await entered.Task;
+        var before = runner.Packets[0];
+        cancellation.Cancel();
+        release.SetResult(new("Late result must be discarded.", ["e1"]));
+        var packet = await task;
+        Equal(TurnStatus.Cancelled, packet.Status);
+        Sequence(before.Responses, packet.Responses);
+        Equal(1, packet.Responses.Length);
+        True(packet.Stages.Where(s => s.Stage >= EditorialStage.Apocrypha).All(s => s.Status == StageStatus.Cancelled));
+        True(!JsonSerializer.Serialize(packet).Contains("Late result", StringComparison.Ordinal));
+        generator.Compose = (_, request, _) => Task.FromResult(Generator.Answer(request));
+        Equal(TurnStatus.Completed, (await runner.RunAsync("after cancellation")).Status);
+    }
+
+    internal static async Task SelectionCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var generator = new Generator
+        {
+            Select = (_, _) =>
+            {
+                cancellation.Cancel();
+                return Task.FromResult(new SelectionProposal(["e1"], Judgment.True, Judgment.True));
+            }
+        };
+        var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("late selection", cancellation.Token);
+        Equal(TurnStatus.Cancelled, packet.Status);
+        True(packet.Selected.IsEmpty && packet.Responses.IsEmpty && packet.Direct.Nodes.IsEmpty);
+        Equal(1, generator.Calls.Count);
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => throw new Exception("Search must not run.");
+        generator = new();
+        packet = await new EditorialRunner(source, generator).RunAsync("pre cancelled", cancellation.Token);
+        True(packet.Stages.All(s => s.Status == StageStatus.Cancelled));
+        Equal(0, generator.Calls.Count);
+    }
+
+    internal static async Task Busy()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<SelectionProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        EditorialRunner? runner = null;
+        var generator = new Generator
+        {
+            Select = async (_, _) =>
+            {
+                await ThrowsAsync<InvalidOperationException>(() => runner!.RunAsync("reentrant"));
+                entered.SetResult();
+                return await release.Task;
+            }
+        };
+        runner = new(Fixtures.Basic(), generator);
+        var first = runner.RunAsync("first");
+        await entered.Task;
+        await ThrowsAsync<InvalidOperationException>(() => runner.RunAsync("concurrent"));
+        Equal(1, runner.Packets.Length);
+        release.SetResult(new(["e1"], Judgment.Unknown, Judgment.Unknown));
+        Equal(TurnStatus.Completed, (await first).Status);
+        generator.Select = (_, _) => Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
+        Equal(2, (await runner.RunAsync("released")).Turn);
+    }
+
+    // EDITORIAL-SYNTHETIC / editorial-turn-experiment: cancellation stops remaining
+    // work, validated selection remains research, and recovery latches across turns.
+    internal static async Task ResolutionCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [Fixtures.Key("A", 1), Fixtures.Key("B", 1)];
+        source.ReadBody = (key, _) =>
+        {
+            cancellation.Cancel();
+            return new(Fixtures.Body(key), false);
+        };
+        var generator = new Generator();
+        var packet = await new EditorialRunner(source, generator).RunAsync("cancel resolution", cancellation.Token);
+        Equal(TurnStatus.Cancelled, packet.Status);
+        Equal(1, source.Resolutions.Count);
+        Equal(0, generator.Calls.Count);
+        True(packet.Projections.IsEmpty && packet.Selected.IsEmpty && packet.Responses.IsEmpty);
+        True(packet.Stages.Where(s => s.Stage >= EditorialStage.Augury).All(s => s.Status == StageStatus.Cancelled));
+    }
+
+    internal static async Task FailedResearch()
+    {
+        var source = Fixtures.Basic();
+        var generator = new Generator
+        {
+            Compose = (_, _, _) => Task.FromResult(new AnswerProposal("Rejected synthetic draft.", ["unknown"]))
+        };
+        var runner = new EditorialRunner(source, generator);
+        var first = await runner.RunAsync("failed factual");
+        Equal("invalid_proposal", Outcome(first, EditorialStage.Scry).Reason);
+        Sequence(new[] { Fixtures.Key("A", 1) }, runner.Research.DirectSections);
+        True(runner.Chat.Single().Responses.IsEmpty);
+        source.Find = (_, _) => [Fixtures.Key("B", 1)];
+        generator.Select = (_, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.True, Judgment.Unknown));
+        generator.Compose = (_, request, _) => Task.FromResult(Generator.Answer(request));
+        var second = await runner.RunAsync("follow up");
+        Equal(TurnStatus.Completed, second.Status);
+        var projection = second.Projections.Single(p => p.Stage == EditorialStage.Speculate);
+        Sequence(new[] { Fixtures.Key("A", 1), Fixtures.Key("B", 1) }, projection.Sources.Select(s => s.Source));
+        True(projection.Request.History.Single().Responses.IsEmpty);
+        True(!JsonSerializer.Serialize(second).Contains("Rejected synthetic draft.", StringComparison.Ordinal));
+    }
+
+    internal static async Task RecoveryCancellation()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var generator = new Generator
+        {
+            Compose = (stage, request, _) =>
+            {
+                if (stage != EditorialStage.Apocrypha) return Task.FromResult(Generator.Answer(request));
+                cancellation.Cancel();
+                throw new EditorialException(EditorialFailure.Recovery);
+            }
+        };
+        var runner = new EditorialRunner(Fixtures.Basic(), generator);
+        var packet = await runner.RunAsync("ambiguous cancelled operation", cancellation.Token);
+        Equal(TurnStatus.Partial, packet.Status);
+        Equal("recovery_required", Outcome(packet, EditorialStage.Apocrypha).Reason);
+        Equal(1, packet.Responses.Length);
+        True(runner.RecoveryRequired);
+        var count = generator.Calls.Count;
+        Equal(TurnStatus.Failed, (await runner.RunAsync("later")).Status);
+        Equal(count, generator.Calls.Count);
+    }
+
+    internal static Task Oracle()
+    {
+        var names = new[] { "A", "B", "C", "D", "E", "F", "G", "H", "I" };
+        var links = new[]
+        {
+            ("AC", "A", "C", (string?)null), ("AD", "A", "D", (string?)null),
+            ("AE", "A", "E", (string?)null), ("AF", "A", "F", (string?)null),
+            ("AG", "A", "G", (string?)null), ("AH", "A", "H", (string?)null),
+            ("BC", "B", "C", (string?)null), ("BI", "B", "I", (string?)null),
+            ("AC-duplicate-relation", "C", "A", (string?)null), ("AA-self", "A", "A", (string?)null)
+        };
+        var source = Fixtures.Create(names.Select(n => (n, ApocryphaPermission.Allowed)), links);
+        var research = new EditorialResearch(source.Graph, [], [], [Fixtures.Key("A", 1), Fixtures.Key("B", 1)]);
+        var policy = new EditorialPolicy();
+        var suggestions = policy.RankOracle(source.Graph, research);
+        Sequence(new[] { "C", "I", "D", "E", "F" }, suggestions.Select(s => s.Article.Article));
+        Sequence(new[] { 2, 1, 1, 1, 1 }, suggestions.Select(s => s.ConnectedCore));
+        Sequence(new[] { "2/3", "1/2", "1/6", "1/6", "1/6" }, suggestions.Select(s => s.InverseDegree));
+        var reversed = new SourceGraph(source.Graph.Nodes.Reverse().ToImmutableArray(), source.Graph.Edges.Reverse().ToImmutableArray());
+        Sequence(suggestions, policy.RankOracle(reversed, research with { Graph = reversed }));
+        Equal(2, (policy with { OracleLimit = 2 }).RankOracle(source.Graph, research).Length);
+        True(policy.RankOracle(source.Graph, research with { DirectSections = [] }).IsEmpty);
+        return Task.CompletedTask;
+    }
+
+    internal static async Task Sources()
+    {
+        foreach (var offers in new ImmutableArray<SourceKey>[]
+        {
+            default, [Fixtures.Key("A", 1), Fixtures.Key("A", 1)],
+            [Fixtures.Key("A")], [Fixtures.Key("missing", 1)],
+            [new("foreign-package", "A", 1)]
+        })
+        {
+            var source = Fixtures.Basic();
+            source.Find = (_, _) => offers;
+            var generator = new Generator();
+            var packet = await new EditorialRunner(source, generator).RunAsync("bad search");
+            Equal("unresolved_source", Outcome(packet, EditorialStage.Dowsing).Reason);
+            Equal(0, generator.Calls.Count);
+        }
+        var missingMembership = Fixtures.Basic();
+        missingMembership.Graph = missingMembership.Graph with
+        {
+            Edges = missingMembership.Graph.Edges.Where(e => e.Identity != "member-A").ToImmutableArray()
+        };
+        Throws<EditorialException>(() => new EditorialRunner(missingMembership, new Generator()));
+        foreach (var body in new[] { "", "\u001bunsafe" })
+        {
+            var source = Fixtures.Basic();
+            source.ReadBody = (_, _) => new(body, false);
+            var generator = new Generator();
+            var packet = await new EditorialRunner(source, generator).RunAsync("bad body");
+            Equal("unresolved_source", Outcome(packet, EditorialStage.Augury).Reason);
+            Equal(0, generator.Calls.Count);
+        }
+    }
+
+    internal static async Task Inputs()
+    {
+        foreach (var policy in new[]
+        {
+            new EditorialPolicy { RecentPackets = 0 }, new() { OracleLimit = 6 }, new() { MaxBody = 0 },
+            new() { MaxSelected = 21 }, new() { Version = "" }, new() { MaxContext = -1 }
+        })
+            Throws<ArgumentException>(() => new EditorialRunner(Fixtures.Basic(), new Generator(), policy));
+        var runner = new EditorialRunner(Fixtures.Basic(), new Generator());
+        foreach (var query in new[] { "", "  ", "\u001b", "\ud800", new string('q', 501) })
+            await ThrowsAsync<ArgumentException>(() => runner.RunAsync(query));
+        True(runner.Packets.IsEmpty);
+    }
+
+    private static async Task BadSelection(SelectionProposal? selection)
+    {
+        var generator = new Generator { Select = (_, _) => Task.FromResult(selection!) };
+        var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("invalid selection");
+        Equal(TurnStatus.Failed, packet.Status);
+        Equal("invalid_proposal", Outcome(packet, EditorialStage.Augury).Reason);
+        True(packet.Selected.IsEmpty && packet.Responses.IsEmpty);
+        Equal(1, generator.Calls.Count);
+    }
+
+    private static async Task BadAnswer(AnswerProposal? answer)
+    {
+        var generator = new Generator { Compose = (_, _, _) => Task.FromResult(answer!) };
+        var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("invalid answer");
+        Equal(TurnStatus.Failed, packet.Status);
+        Equal("invalid_proposal", Outcome(packet, EditorialStage.Scry).Reason);
+        True(packet.Responses.IsEmpty);
+        Equal(Judgment.Unknown, packet.Sufficient);
+        Equal(Judgment.Unknown, packet.Interpretation);
+        Equal(2, generator.Calls.Count);
+    }
+
+    private static EditorialStage Running(EditorialRunner runner) =>
+        runner.Packets[^1].Stages.Single(s => s.Status == StageStatus.Running).Stage;
+    private static StageOutcome Outcome(EditorialPacket packet, EditorialStage stage) => packet.Stages.Single(s => s.Stage == stage);
+    private static void True(bool condition, string message = "Assertion failed")
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+    private static void Equal<T>(T expected, T actual) =>
+        True(EqualityComparer<T>.Default.Equals(expected, actual), $"Expected {expected}; got {actual}.");
+    private static void Sequence<T>(IEnumerable<T> expected, IEnumerable<T> actual)
+    {
+        var a = expected.ToArray();
+        var b = actual.ToArray();
+        True(a.SequenceEqual(b), $"Expected [{string.Join(", ", a)}]; got [{string.Join(", ", b)}].");
+    }
+    private static void Throws<T>(Action action) where T : Exception
+    {
+        try { action(); }
+        catch (T) { return; }
+        throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+    }
+    private static async Task ThrowsAsync<T>(Func<Task> action) where T : Exception
+    {
+        try { await action(); }
+        catch (T) { return; }
+        throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+    }
+}
+
+sealed class MemorySources(SourceGraph graph) : IEditorialSources
+{
+    public string PackageId => "fixture-package";
+    public SourceGraph Graph { get; set; } = graph;
+    internal Func<string, int, ImmutableArray<SourceKey>> Find { get; set; } = (_, _) => [Fixtures.Key("A", 1)];
+    internal Func<SourceKey, int, ResolvedSource>? ReadBody { get; set; }
+    internal List<(SourceKey Source, int Bound)> Resolutions { get; } = [];
+    public ImmutableArray<SourceKey> Search(string query, int limit) => Find(query, limit);
+    public ResolvedSource Resolve(SourceKey section, int maxCharacters)
+    {
+        Resolutions.Add((section, maxCharacters));
+        if (ReadBody is not null) return ReadBody(section, maxCharacters);
+        var text = Fixtures.Body(section);
+        return new(text[..Math.Min(text.Length, maxCharacters)], text.Length > maxCharacters);
+    }
+}
+
+sealed class Generator : IEditorialGeneration
+{
+    internal List<(EditorialStage Stage, EditorialRequest Request)> Calls { get; } = [];
+    internal Action<EditorialStage>? Before { get; set; }
+    internal Func<EditorialRequest, CancellationToken, Task<SelectionProposal>> Select { get; set; } =
+        (_, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.Unknown, Judgment.Unknown));
+    internal Func<EditorialStage, EditorialRequest, CancellationToken, Task<AnswerProposal>> Compose { get; set; } =
+        (_, request, _) => Task.FromResult(Answer(request));
+    internal static AnswerProposal Answer(EditorialRequest request) =>
+        new("This is an original synthetic response for the offline fixture.", [request.Evidence[0].Handle], Judgment.True, Judgment.Unknown);
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken)
+    {
+        Calls.Add((EditorialStage.Augury, request));
+        Before?.Invoke(EditorialStage.Augury);
+        return Select(request, cancellationToken);
+    }
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken)
+    {
+        Calls.Add((stage, request));
+        Before?.Invoke(stage);
+        return Compose(stage, request, cancellationToken);
+    }
+}
+
+static class Fixtures
+{
+    internal static SourceKey Key(string article, long? section = null) => new("fixture-package", article, section);
+    internal static string Body(SourceKey key) =>
+        $"Synthetic source body for article {key.Article}, section {key.Section}; invented evidence with no canon or provider access.";
+    internal static MemorySources Basic() => Create(
+        new[] { ("A", ApocryphaPermission.Allowed), ("B", ApocryphaPermission.Allowed), ("C", ApocryphaPermission.Allowed) },
+        ("AB", "A", "B", null), ("AC", "A", "C", null), ("BC", "B", "C", null));
+    internal static MemorySources Create(IEnumerable<(string Article, ApocryphaPermission Permission)> articles,
+        params (string Id, string Subject, string Object, string? Provenance)[] links)
+    {
+        var nodes = ImmutableArray.CreateBuilder<SourceNode>();
+        var edges = ImmutableArray.CreateBuilder<SourceEdge>();
+        foreach (var (article, permission) in articles)
+        {
+            // Deliberately colliding authored labels never define identity.
+            nodes.Add(new(Key(article), "duplicate-record-label", $"Title {article}", "", permission));
+            nodes.Add(new(Key(article, 1), "duplicate-record-label", $"Title {article}", "Section", permission));
+            edges.Add(new($"member-{article}", Key(article), Key(article, 1), "membership", "fixture", [], true));
+        }
+        foreach (var (id, subject, obj, provenance) in links)
+            edges.Add(new(id, Key(subject), Key(obj), "synthetic-link", "fixture",
+                provenance is null ? [] : [Key(provenance, 1)]));
+        return new(new(nodes.ToImmutable(), edges.ToImmutable()));
+    }
+}

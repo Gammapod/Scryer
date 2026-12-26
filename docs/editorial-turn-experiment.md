@@ -1,12 +1,49 @@
 # Editorial turn experiment
 
-Status: **first offline synthetic slice implemented; product integration deferred**.
+Status: **C# core/package slice verified offline; interactive/provider integration deferred**.
 The user approved the purpose and three starting policies: deterministic speculation
 decisions initially; missing `apocrypha_allowed` is ineligible (only explicit true
 qualifies); separate experimental packet history. Other thresholds and policies
 below remain proposals, not accepted product requirements.
 
 ## Implemented checkpoint
+
+The C# follow-on separates `EditorialRunner`, `EditorialPolicy`,
+`EditorialProjectionBuilder`, `IEditorialSources` and `IEditorialGeneration`.
+Its standalone synthetic package host is
+`dotnet run --no-restore --project experiments/EditorialPackageDemo` (add
+`-- --json` for full packets). See the [C# slice README](../experiments/EditorialPackageDemo/README.md)
+for policies, limits and integration boundaries. This is not a registered product
+command. Production command recognition and shared-session action/display remain
+unchanged; the standalone executable is explicitly a scripted development tool.
+
+The next integration seam is **not** the existing color pipeline:
+`SelectedComposer` needs a separately guarded editorial generation capability and
+provider-specific structured selection/answer contracts. Existing two-call selection
+does not supply follow-up/hypothetical judgments, and factual synthesis does not
+supply interpretation. New JSON adapters must validate field presence/types before
+constructing typed proposals, retain explicit provider/model selection, and enforce
+pre/post provider health/recovery checks under the host-owned lease. Shared-session
+action/packet display and shutdown/drain integration must precede normal exposure.
+No live provider path or fake scripted product command is added here.
+
+Recovery checkpoint: 22 C# runner checks, 13 synthetic package checks and the
+four-turn C# demo pass. The application assembly builds through those package
+checks. Unfinished provider/session integration was preserved in a local recovery
+archive and removed from the active build; see the backlog. This slice does not
+rerun the full legacy suite or establish live provider compatibility.
+The [provider-neutral JSON protocol](editorial-protocol.md) now has strict
+request/response contracts and eight passing offline checks, with no provider
+wiring. A mandatory-health guarded selected-provider boundary now also passes
+ten fake-provider checks, including recovery blocking later turns. A separate
+OpenRouter transport has seven mocked-HTTP checks, and an exact-model binding
+factory has four local construction/disposal checks. A ChatGPT Responses API
+adapter also has seven mocked-handler checks; it accepts only an already-refreshed
+token/model and does not refresh, catalog or lease. No host wiring passes a fresh
+approval snapshot or lease to either provider. Live requests and command/display
+integration remain deferred.
+
+### Original Python comparison
 
 Run from the repository root, with Python 3.10+ and no dependencies:
 
@@ -177,7 +214,8 @@ The UI must distinguish partial completion, no evidence and provider failure.
   chat view is broader and must retain clear non-evidence framing.
 - Compiler/catalog preservation and interpretation of `apocrypha_allowed` are now
   implemented for the verified article-frontmatter boolean (see checkpoint above).
-  Real-package workflow hookup still follows the synthetic runner review.
+   The C# adapter now consumes article metadata from synthetic compiled packages;
+   interactive real-package workflow exposure remains deferred.
   Approved experimental default: only explicit true is eligible; do not silently
   infer editorial permission from links or scores. The synthetic requirement on
   both section and article is provisional and must not be used as the vault schema.
@@ -196,9 +234,10 @@ fixed-order stages, three-valued judgments, derived views, local graph filtering
 and deterministic oracle. Script the generation adapters. Exercise two or more
 turns so follow-up context and graph union can be observed.
 
-Next port the runner to C# using the article metadata catalog, then expose the
-explicit command through the shared session boundary and add
-provider-specific structured contracts, without changing default scry. A client
+The C# runner, SQLite adapter and provider-neutral protocol now exist and are
+tested offline, along with the injected guarded generation boundary. Next implement
+provider adapters in bounded mocked-HTTP slices, then the explicit command through the shared session boundary,
+without changing default scry. A client
 button is optional; do not expose an apparent working command backed only by a
 scripted production response.
 

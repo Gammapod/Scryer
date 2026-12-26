@@ -902,6 +902,249 @@ Compiler/catalog support is now available under EDITORIAL-METADATA below;
 real-package workflow hookup remains deferred. The independent section flag in
 this synthetic runner is not the article-frontmatter authoring schema.
 
+### EDITORIAL-CORE — Isolated C# packet runner and package adapter
+The C# runner visits six stages in order, records skip/failure reasons and keeps
+immutable running/terminal packets as its history. Recent/chat/research views are
+derived; response prefixes are context, not evidence. Deterministic policies and
+bounded projections are separate from source and generation adapters. Article
+permission gates apocrypha only. Accepted responses survive later failure;
+recovery latches, cancellation discards late results, and neither retries
+generation. Terminal packets remain in memory without a retention cap.
+
+`SqliteEditorialSources` holds a caller-owned read-only transaction and
+package-instance identity. It preserves article relationships, section membership,
+direction and provenance separately. It loads full article Markdown and the
+knowledge graph at startup, and materializes search matches before limiting them;
+only section-body resolution is bounded. Ordinary SQLite snapshot isolation does
+not protect against hostile file replacement. Dispose the adapter after the
+runner finishes; the runner does not own its adapters.
+
+**Verification:** `dotnet run --no-restore --project tests/EditorialRunnerChecks`
+passes 22 named checks. Key traces:
+
+- Order and judgments: `six stages execute in fixed order`,
+  `no evidence and empty selection skip generation`,
+  `strict tri-state decisions and invalid enum rejection`.
+- Validation and budgets: `selection handles must be offered unique and bounded`,
+  `answers reject invalid citations empty unsafe and copied bodies`,
+  `context item and body budgets record omissions`.
+- Packet/history: `multi-turn direct-only research separates history prefix and provenance`,
+  `recent window includes exactly current plus nine previous turns`,
+  `running and terminal snapshots remain immutable`,
+  `failed composition retains selected research without rejected chat`.
+- Rules: `speculation is deterministic and requires positive signals`,
+  `apocrypha filters article permissions and provenance edges`,
+  `apocrypha requires true sufficiency and fitting connected bodies`,
+  `oracle uses distinct degree exact fractions ties and top five`.
+- Recovery/cancellation: `provider safety adapter and recovery failures never retry`,
+  `late answer cancellation preserves earlier accepted output`,
+  `late selection and pre-cancelled turns accept no output`,
+  `cancellation during resolution stops further source reads`,
+  `recovery failure takes precedence over simultaneous cancellation`,
+  `concurrent and reentrant runs are refused`.
+- Input: `invalid source graph and search results fail closed`,
+  `invalid queries and policies do not start turns`.
+
+`dotnet run --no-restore --project tests/EditorialPackageChecks` passes 13 checks.
+Named package traces include `PACKAGE compiler permissions and article scope`,
+`PACKAGE search matches existing ranking and deterministic limits`,
+`PACKAGE bounded resolution exact truncation and stale keys`,
+`PACKAGE bounded Unicode and embedded NUL section text`,
+`PACKAGE directed semantic edges membership and source provenance`,
+`PACKAGE readonly file unchanged and caller disposal`,
+`PACKAGE WAL writer cannot mix snapshot metadata graph search bodies`,
+`PACKAGE multi-turn runner permission-gated apocrypha and direct research`, and
+`PACKAGE packet graph filtering preserves direction and turn provenance`.
+Additional checks cover duplicate headings, missing/invalid packages and
+malformed endpoint/section/provenance identities.
+
+The synthetic `experiments/EditorialPackageDemo` four-turn demo also passes.
+The cancellation-during-resolution regression was reported failing before its
+fix; no general preimplementation red phase is claimed for the recovered core.
+A synchronous source read already in progress cannot be interrupted.
+No production command, shared-session action or provider adapter is wired.
+Legacy shell/contracts/composers are unchanged after archiving incomplete
+integration work. This checkpoint reran focused checks, not the full legacy
+suite. NU1903 and CS9113 persist. These checks do not prove relevance, model
+grounding, real-vault eligibility consistency, performance or live provider safety.
+
+### EDITORIAL-PROTOCOL — Provider-neutral structured boundary
+`EditorialJsonProtocol` serializes only current query, explicitly labeled prior
+conversation/current response prefix, and offered evidence handles/labels/text.
+Historical citations and local packet/source/graph/permission fields are not
+serialized. Augury and scry require explicit boolean-or-null judgments; missing
+is invalid, null means unknown. Creative responses have only text and citations.
+Strict root-property validation rejects extras, duplicates and missing fields;
+typed selection/answer validation is shared with the runner.
+
+Supported generation stages have request-specific schemas. Parsers reject wrong
+types, invalid/duplicate handles and unsafe/oversized/complete-copy responses,
+with sanitized failure codes. Input text/count limits follow policy; raw response
+JSON is capped at 65,536 UTF-16 units/depth 8 and serialized input at 131,072 units.
+Instructions/schema lie outside the input budget. No provider transport, model
+selection, credentials, command routing or automatic logging is introduced.
+See [protocol reference](editorial-protocol.md) for the exact format and limits.
+
+**Tests:** `dotnet run --no-restore --project tests/EditorialProtocolChecks`
+passes eight named checks:
+`PROTOCOL request separates evidence history and response prefix`;
+`PROTOCOL schemas require exact fields and scoped handles`;
+`PROTOCOL explicit null judgments remain unknown`;
+`PROTOCOL rejects ambiguous malformed or extra selection fields`;
+`PROTOCOL rejects invalid answers without retaining provider content`;
+`PROTOCOL applies request and raw response bounds`;
+`PROTOCOL handles empty selection and literal hostile text as data`;
+`PROTOCOL enforces decoded answer and selection limits`.
+The first seven failed to compile for the missing protocol before implementation;
+the final boundary check was added afterward. The 22 runner checks also pass,
+and the application builds. Full legacy/package suites were not rerun in this
+slice. Existing NU1903/CS9113 warnings persist. Schema structure and prompts are
+tested locally, not against a provider/schema engine; no live compatibility,
+semantic grounding or prompt-injection resistance is established.
+
+### EDITORIAL-GUARD — Selected generation boundary, fake providers only
+`EditorialGuardedGeneration` requires an explicit selected-instance getter and a
+health callback. It validates/serializes requests before consulting either, checks
+health before and after awaited generation (including errors/cancellation), and
+parses only after those checks. Missing selection fails without fallback.
+Post-call replacement of the selected instance discards the reply; reference
+identity is not validation of a mutable adapter's internal model configuration.
+
+Any health-check exception fails closed as recovery. A provider-reported recovery
+also latches; subsequent valid requests cannot call the provider even if the
+health callback later succeeds. Recovery takes precedence over caller cancellation
+and provider failures. Generic transport errors/unrequested cancellation map to
+Provider; typed failures preserve their defined code. Caller cancellation discards
+late responses. Failure exceptions retain neither raw provider details nor inner
+exceptions, including cancellation messages. There is no retry, fallback or reset.
+
+**Tests:** `dotnet run --no-restore --project tests/EditorialGuardChecks` passes:
+`GUARD validates requests before selection or provider access`;
+`GUARD absent selection fails without fallback`;
+`GUARD checks health before and after awaited provider work`;
+`GUARD health failures latch and block later calls`;
+`GUARD post-call recovery overrides provider failure and cancellation`;
+`GUARD discards results after selection replacement without fallback`;
+`GUARD sanitizes errors validates output and never retries`;
+`GUARD caller cancellation prevents calls and discards late results`;
+`GUARD asynchronous failures and cancellation remain sanitized`;
+`GUARD runner preserves accepted scry and latches recovery across turns`.
+The original nine checks failed to compile for the missing interface before
+implementation. The async-error/cancellation check was added afterward. The
+eight protocol and 22 runner checks also pass; the application builds.
+
+This is a tested injected boundary, not enforcement in existing host entry points.
+No production settings, `SelectedComposer` bridge, lease, credential store or
+transport is wired. The future host must keep the exact approved provider/model
+immutable within each adapter and exclude switching/disposal for the entire turn,
+not merely each request. It must supply the same policy as the runner and own the
+lease/adapter lifetime. A no-op callback is possible in trusted injection and is
+not proof of health; this layer does not acquire leases or sandbox adapters.
+Noncooperative generation can delay cancellation. No live compatibility or full
+legacy/package regression run is claimed for this slice.
+
+### EDITORIAL-OPENROUTER — Explicit-model bounded transport, mocked HTTP
+`OpenRouterEditorialProvider` is constructed with an explicit nonempty printable
+key and exact model ID plus caller-owned `HttpClient`; construction does not make
+a request or read credentials. It posts one nonstreaming completion to the fixed
+OpenRouter chat-completions endpoint with required parameters, strict JSON schema,
+and `allow_fallbacks=false`. It has no provider/model discovery, retries or
+fallback calls in this adapter. The request carries only protocol instructions,
+serialized narrow input and response schema. Caller owns client/provider lifetime.
+
+Request/input JSON bounds are checked before sending; the response is read with
+headers-first streaming, content-length precheck and a 524,288-byte read cap.
+Non-success bodies are not read. The envelope must contain one assistant message,
+one stop-completed choice and string structured content. Refusal/content filter is
+Safety; truncation, tool calls, malformed/duplicate members, invalid content and
+oversize are InvalidProposal; transport/status errors are Provider. No exception
+or raw error response is retained in typed failures. Caller cancellation retains
+only its token. Protocol/guard perform the final structured payload validation.
+
+**Tests:** `dotnet run --no-restore --project tests/EditorialOpenRouterChecks`
+passes seven named checks:
+`OPENROUTER exact model schema endpoint and no fallback`;
+`OPENROUTER all generated stages use protocol validation`;
+`OPENROUTER HTTP errors do not read bodies or retry`;
+`OPENROUTER rejects incomplete ambiguous and unsafe envelopes`;
+`OPENROUTER bounds declared and streamed response bodies`;
+`OPENROUTER cancellation and transport errors stay sanitized`;
+`OPENROUTER invalid configuration and wire never send HTTP`.
+All use injected in-memory `HttpMessageHandler`s; no socket/provider call or
+credential access occurred. Guard (10), protocol (8), runner (22) checks and
+application build also pass in this slice. Full package and legacy suites were
+not rerun.
+
+The provider does **not** own or configure the supplied `HttpClient` handler.
+Automatic redirects, underlying handler retries, proxy behavior, timeout and
+connection policies are not proven by these tests. Before production integration,
+the host must supply a policy-reviewed client with explicit redirect/retry/timeout
+behavior and keep exact approved provider/model configuration immutable for the
+whole turn. OpenRouter model support for the requested strict schema dialect,
+live compatibility, pricing, grounding and safety are unverified. No live request
+was authorized or made.
+
+### EDITORIAL-BINDING — Exact OpenRouter selection and owned transport
+`OpenRouterEditorialBinding.Create` accepts an existing
+`DurableProviderConfiguration`, an already-obtained key and mandatory host-health
+callback. It rejects non-OpenRouter or absent model selections; no default model
+is supplied. It captures the exact model in a provider and creates/owns an
+`HttpClientHandler` with automatic redirects disabled. The client has infinite
+outer timeout because transport has a cancellable 60-second deadline. Dispose is
+idempotent; later valid requests fail closed through the guard. The key is not
+exposed as a property. Construction does not call health, access credentials or
+perform network I/O.
+
+The durable configuration is **not proof of current user approval**, and the
+callback is trusted host code, not a lease. Host integration must pass a freshly
+approved exact snapshot, obtain the key through its approved credential flow,
+and keep the host session lease and binding alive until turns drain. `Program`
+and desktop are not wired. CLI's OpenRouter client allows redirects and is not
+reused; this binding owns a distinct no-redirect client.
+
+**Tests:** `dotnet run --no-restore --project tests/EditorialBindingChecks`:
+`BIND exact saved provider/model captured without default`;
+`BIND construction does not call health or provider`;
+`BIND mismatched provider rejected before activity`;
+`BIND disposal rejects generation and retains no alternate selection`.
+All use synthetic config/key and local construction/disposal. Source configures
+redirects off, but tests make no requests and do not observe network redirect
+handling. Guard (10), protocol (8), runner (22), OpenRouter mocked HTTP (7) checks
+and app build also pass. Package/full legacy suites were not rerun. No live
+compatibility, credential access or user-approval claim is established.
+
+### EDITORIAL-CHATGPT — Responses API adapter, mocked HTTP only
+`ChatGptEditorialProvider` takes a caller-owned `HttpClient`, an already-refreshed
+access token and an explicit model ID. It never refreshes, selects, discovers or
+stores credentials. It posts to the Responses API with `store=false`, streaming
+off and strict JSON schema. It returns only completed assistant output text through
+the provider-neutral guard/protocol parser; refusals are Safety and transport or
+HTTP errors are sanitized. Request/response and deadline bounds match the
+OpenRouter adapter. It performs no explicit retry or fallback.
+
+**Tests:** `dotnet run --no-restore --project tests/EditorialChatGptChecks`
+passes seven checks:
+`CHATGPT exact Responses API model and nonstored nonstreaming request`;
+`CHATGPT stages parse through shared protocol`;
+`CHATGPT rejects malformed duplicate refusal tool and incomplete envelopes`;
+`CHATGPT HTTP errors do not read bodies or retry`;
+`CHATGPT response bytes and structured content are bounded`;
+`CHATGPT cancellation timeout and transport failures are sanitized`;
+`CHATGPT invalid config and invalid request never send`.
+All use fake credentials and an in-memory `HttpMessageHandler`; no OAuth, token
+refresh, account catalog or live OpenAI call occurs. The 7 OpenRouter, 4 binding,
+10 guard, 8 protocol and 22 runner checks and application build are also verified
+in this incremental sequence.
+
+This adapter is not a ChatGPT binding or host integration. Existing
+`ChatGptSavedComposer` refreshes credentials and checks the account model catalog
+under its lease for each composer operation. An editorial turn makes several
+operations; the host must design token refresh/expiry handling, exact approved
+snapshot checks and lease ownership across that full sequence. Do not cache an
+access token without proving it remains valid for all stages. Existing CLI and
+Desktop paths remain unchanged. Live API schema/model compatibility and plan
+entitlement are unverified.
+
 ### EDITORIAL-METADATA — Article permission without legacy gating
 The compiler validates top-level article `apocrypha_allowed` with strict boolean
 semantics matching the existing hidden-marker scalar convention: plain true
