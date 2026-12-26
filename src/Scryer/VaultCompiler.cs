@@ -7,7 +7,11 @@ using YamlDotNet.RepresentationModel;
 
 namespace Scryer;
 
-public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false, bool ProvisionalId = false);
+public sealed record VaultDocument(string Path, string RecordId, string Markdown, string? Salience = null, bool InvalidSalience = false, bool ProvisionalId = false)
+{
+    // Derived from retained source, never an independently mutable permission.
+    public ApocryphaPermission Apocrypha => VaultCompiler.ReadApocryphaPermission(Markdown);
+}
 public sealed record VaultRecord(string Path, string RecordId, string Body, string Frontmatter, bool ProvisionalId = false, IReadOnlyList<string>? Aliases = null);
 public sealed record VaultCompilation(IReadOnlyList<VaultDocument> Documents,
     IReadOnlyList<KnowledgeSection> Sections, IReadOnlyList<string> Warnings,
@@ -58,28 +62,8 @@ public static class VaultCompiler
                 body = markdown[front.Length..];
                 try
                 {
-                    // Only scalar aliases are supported. This permits ordinary metadata and
-                    // marker aliases without recursive graphs or exponential expansion.
-                    var scalarAnchors = new HashSet<AnchorName>();
-                    var parser = new Parser(new StringReader(frontmatter));
-                    var aliasCount = 0;
-                    while (parser.MoveNext())
+                    var map = ParseFrontmatter(frontmatter);
                     {
-                        if (parser.Current is NodeEvent node && !node.Anchor.IsEmpty)
-                        {
-                            scalarAnchors.Remove(node.Anchor);
-                            if (node is Scalar) scalarAnchors.Add(node.Anchor);
-                        }
-                        if (parser.Current is AnchorAlias alias &&
-                            (++aliasCount > 128 || !scalarAnchors.Contains(alias.Value)))
-                            throw new ScryException("Unsupported YAML alias");
-                    }
-                    var yaml = new YamlStream();
-                    yaml.Load(new StringReader(frontmatter));
-                    if (yaml.Documents.Count == 1 && yaml.Documents[0].RootNode is YamlMappingNode map)
-                    {
-                        if (map.Children.Keys.Any(k => k is not YamlScalarNode key || key.Value == "<<"))
-                            throw new ScryException("Unsupported frontmatter key");
                         if (map.Children.TryGetValue(new YamlScalarNode("hidden"), out var hidden))
                         {
                             if (hidden is not YamlScalarNode marker ||
@@ -136,9 +120,9 @@ public static class VaultCompiler
                         if (map.Children.TryGetValue(new YamlScalarNode("discoverability"), out var discoverabilityNode) &&
                             !ValidDiscoverability(discoverabilityNode, out _))
                             warnings.Add($"{relative}: discoverability must be an integer from 1 to 5; using 3");
+                        if (ParseApocryphaPermission(map) == ApocryphaPermission.Invalid)
+                            warnings.Add($"{relative}: apocrypha_allowed must be a boolean; apocrypha ineligible");
                     }
-                    else
-                        throw new ScryException("Frontmatter must be a single mapping");
                 }
                 catch (Exception e) when (e is YamlException or ArgumentException or ScryException)
                 {
@@ -207,6 +191,63 @@ public static class VaultCompiler
         warnings.AddRange(knowledgeWarnings.Where(w => !resolvedWarnings.Contains(w)));
         warnings.AddRange(mixedWarnings);
         return new(documents, sections, warnings, links, relationships, records, unified);
+    }
+
+    private static YamlMappingNode ParseFrontmatter(string frontmatter)
+    {
+        // Shared by compilation and package metadata interpretation: scalar aliases
+        // only, no merge keys or recursive/collection expansion.
+        var scalarAnchors = new HashSet<AnchorName>();
+        var parser = new Parser(new StringReader(frontmatter));
+        var aliasCount = 0;
+        while (parser.MoveNext())
+        {
+            if (parser.Current is NodeEvent node && !node.Anchor.IsEmpty)
+            {
+                scalarAnchors.Remove(node.Anchor);
+                if (node is Scalar) scalarAnchors.Add(node.Anchor);
+            }
+            if (parser.Current is AnchorAlias alias &&
+                (++aliasCount > 128 || !scalarAnchors.Contains(alias.Value)))
+                throw new ScryException("Unsupported YAML alias");
+        }
+        var yaml = new YamlStream();
+        yaml.Load(new StringReader(frontmatter));
+        if (yaml.Documents.Count != 1 || yaml.Documents[0].RootNode is not YamlMappingNode map)
+            throw new ScryException("Frontmatter must be a single mapping");
+        if (map.Children.Keys.Any(k => k is not YamlScalarNode key || key.Value == "<<"))
+            throw new ScryException("Unsupported frontmatter key");
+        return map;
+    }
+
+    private static ApocryphaPermission ParseApocryphaPermission(YamlMappingNode map)
+    {
+        if (!map.Children.TryGetValue(new YamlScalarNode("apocrypha_allowed"), out var node))
+            return ApocryphaPermission.Missing;
+        if (node is not YamlScalarNode scalar || scalar.Style != ScalarStyle.Plain ||
+            (!scalar.Tag.IsEmpty && scalar.Tag.Value != "tag:yaml.org,2002:bool"))
+            return ApocryphaPermission.Invalid;
+        return scalar.Value switch
+        {
+            "true" or "True" or "TRUE" => ApocryphaPermission.Allowed,
+            "false" or "False" or "FALSE" => ApocryphaPermission.Denied,
+            _ => ApocryphaPermission.Invalid
+        };
+    }
+
+    // Article frontmatter only: body/heading text cannot grant permission.
+    // Existing v5 packages retain Markdown, requiring no migration or new column.
+    public static ApocryphaPermission ReadApocryphaPermission(string markdown)
+    {
+        var front = Regex.Match(markdown, FrontmatterPattern);
+        if (!front.Success)
+            return Regex.IsMatch(markdown, @"\A\uFEFF?---[ \t]*(?:\r?\n|\r?$)")
+                ? ApocryphaPermission.Invalid : ApocryphaPermission.Missing;
+        try { return ParseApocryphaPermission(ParseFrontmatter(front.Groups["yaml"].Value)); }
+        catch (Exception e) when (e is YamlException or ArgumentException or ScryException)
+        {
+            return ApocryphaPermission.Invalid;
+        }
     }
 
     private static bool ValidDiscoverability(YamlNode node, out int value)

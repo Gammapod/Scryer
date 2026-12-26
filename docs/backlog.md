@@ -12,9 +12,33 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `5a814c4` — Provider connection menu.
+**Latest commit:** `3c372bc` — Removing Contents vault reference.
 
 ## Now
+
+**Editorial metadata and synthetic turn checkpoint:**
+`experiments/EditorialTurn` now exposes a four-turn synthetic runner, frozen packets,
+bounded projections and deterministic oracle with 25 passing offline tests.
+[Experiment plan and status](editorial-turn-experiment.md) distinguishes implemented
+comparison policies from product proposals. Approved starting policies are deterministic
+speculation, explicit-true-only apocrypha eligibility (missing is ineligible), and
+separate experimental history. Connectivity thresholds, the particular decision table,
+empty-evidence and continuation policies remain provisional. Existing commands are
+unchanged; no production `editorial_turn` exists. Compiler validation and a read-only
+v5 metadata catalog now expose Allowed/Denied/Missing/Invalid from retained article
+Markdown. No package schema bump or migration is needed; existing v5 packages with
+the field work unchanged and missing metadata is ineligible. The accessible author
+guide and one header verify top-level article boolean form; no section override or
+inheritance was inferred. No canon edit or compilation occurred.
+Five focused compiler/package tests pass; see EDITORIAL-METADATA in invariants.
+The user authorized this checkpoint commit, then further workflow work. Stop at
+this checkpoint for review; next implement the C# editorial runner against article
+permissions, replacing the Python fixture's provisional independent section flags.
+Shared-session/provider integration remains future work; full-article expansion,
+vectors and reranking remain separate experiments. `TwoCallChecks` and 526
+`Scryer.Tests` checks also passed with `--no-restore`; NU1903 remains.
+No live evaluation is authorized. This exploration supersedes the older general
+hold on editorial workflow work below, not release-safety tasks.
 
 **Desktop launch follow-ups:** Independently review actual dependency advisories
 before distribution; the current offline durable-store test reports NU1903 for

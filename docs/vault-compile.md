@@ -101,6 +101,49 @@ applies at compilation: rebuild existing or bundled packages. Included text,
 links and diagnostics can still mention hidden material. It is not secrecy or
 access control.
 
+### Apocrypha permission metadata
+
+The compiler now validates the article-frontmatter field:
+
+```yaml
+apocrypha_allowed: true
+```
+
+Only an explicit YAML boolean true grants eligibility. Plain `true`, `True`,
+`TRUE` and explicit boolean tags are accepted; false is retained as explicit
+denial. Missing is ineligible. Quoted strings, `yes`, numbers, null, other tags
+and collections are invalid/ineligible and produce a fixed compiler warning,
+without dropping otherwise valid knowledge. Malformed/ambiguous frontmatter
+continues to quarantine the document. Existing scalar-alias rules apply.
+
+This is **article-scoped** metadata, not a new section-frontmatter syntax.
+There is no directory, link, subject-ID or section override inheritance.
+The local author guide and an existing article header were read to verify the
+top-level boolean form; this was not a full vault audit or canon change.
+The Python experiment's independent article/section flags were provisional and
+must not be copied into the production schema.
+
+`VaultDocument.Apocrypha` and the read-only
+`SqliteKnowledgePackage.ReadEditorialMetadata(packagePath)` expose
+`Allowed`, `Denied`, `Missing` or `Invalid`. Catalog entries retain exact source
+path and authored/provisional ID; duplicate authored IDs are not merged. Paths
+are package-local: callers must keep package identity and resolve selected
+sections to their owning article, never match titles or infer permission from
+graph scores. Records have no entry in this knowledge-article catalog.
+
+Packages remain **v5**, with no new table, column, extension marker or migration.
+Both new and already compatible v5 packages are interpreted from retained original
+Markdown; a missing field stays ineligible. No metadata is written back and no
+missing permission is inferred. Missing/broken catalogs or non-v5 packages fail
+explicitly; rebuild unsupported packages through the ordinary reviewed workflow.
+The reader scans full retained Markdown and has no bounded package-I/O claim.
+
+This checkpoint exposes metadata for the upcoming editorial workflow only.
+**Legacy apocrypha, factual search/scry and Oracle behavior is unchanged**; no
+production command enforces this permission yet. It is not an access-control
+or secrecy feature. Verify with synthetic inputs using
+`dotnet run --no-restore --project tests/EditorialMetadataChecks`.
+
 ## Wiki links and relationships
 
 Wiki links resolve by vault path, unique filename or alias, including unique

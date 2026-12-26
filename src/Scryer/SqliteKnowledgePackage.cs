@@ -14,6 +14,42 @@ public sealed record RelationshipSearchResult(string RecordId, string Heading, s
 // Experimental development package. It is not an access-control boundary.
 public static class SqliteKnowledgePackage
 {
+    // Read-only local metadata seam for the upcoming editorial runner. This does
+    // not filter factual search, navigation or any legacy creative command.
+    public static IReadOnlyList<ArticleEditorialMetadata> ReadEditorialMetadata(string path)
+    {
+        try
+        {
+            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            db.Open();
+            using (var version = db.CreateCommand())
+            {
+                version.CommandText = "PRAGMA user_version";
+                if (Convert.ToInt32(version.ExecuteScalar()) != 5)
+                    throw new ScryException("Editorial metadata requires a v5 knowledge package.");
+            }
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT source_path, record_id, markdown FROM documents ORDER BY source_path COLLATE BINARY";
+            using var reader = command.ExecuteReader();
+            var entries = new List<ArticleEditorialMetadata>();
+            var paths = new HashSet<string>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                var source = reader.GetString(0);
+                var id = reader.GetString(1);
+                if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(id) || !paths.Add(source))
+                    throw new ScryException("Editorial metadata has invalid or duplicate source identities.");
+                entries.Add(new(source, id, VaultCompiler.ReadApocryphaPermission(reader.GetString(2))));
+            }
+            return entries.AsReadOnly();
+        }
+        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or InvalidOperationException or FormatException or InvalidCastException)
+        {
+            throw new ScryException("Editorial metadata unavailable. Check the v5 knowledge package.");
+        }
+    }
+
     public static (IReadOnlyList<RelationshipSearchResult> Hits, NavigationResult? Result) NavigateScripted(string path, string query)
     {
         try

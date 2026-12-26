@@ -829,6 +829,121 @@ composing without latest anchor`.
 
 ## Inquiry workflow and evidence
 
+### EDITORIAL-SYNTHETIC — Isolated packet-owned comparison
+`experiments/EditorialTurn` is an offline Python spike with embedded fixtures,
+not an application command. It neither imports production/provider wiring nor
+reads canon or credentials. Injection is trusted executable test code, not a
+network sandbox. Dowsing is a fixture map, not production retrieval. The only
+approved starting policies are deterministic speculation, explicit true
+apocrypha eligibility (missing is ineligible), and separate experimental history.
+The detailed table, limits and continuation policy in its README are provisional.
+
+Fixed Dowsing→Augury→Scry→Apocrypha→Speculate→Oracle stages record explicit
+outcomes. Strict tri-state judgments distinguish unknown from false; skipped
+scry has effective false without an assessment. Accepted responses survive later
+failure. Any stage exception blocks subsequent generated stages, with no retry;
+local Oracle may continue. Scripted safety/provider failures are operational
+outcomes, not insufficient evidence. Recovery latches across turns; cancellation
+discards late output and stops remaining work. Frozen packet snapshots include
+the running turn; recent/chat/research views derive from a ten-packet window.
+All terminal packets remain in memory, without a retention cap or persistence.
+
+Source keys are package/article/section identities. Graph union retains turn/role
+provenance, while filtering removes incident and ineligible-provenance edges.
+Article relationships remain distinct from section membership and come only
+from fixtures. Apocrypha eligibility is not a factual/navigation prohibition.
+Chat/current response prefixes are never research evidence. Validated selections
+remain research after composition failure (provisional). Projections bound body
+count, text and aggregate context, retaining omissions/truncation; whole synthetic
+bodies already reside in memory, so bounded package I/O is not established.
+Oracle ranks at most five distinct adjacent non-core articles by core adjacency,
+inverse full-fixture eligible-core degree, then stable identity, without generation.
+
+**Verification:** `python -B -m unittest discover -s experiments/EditorialTurn -p
+"test_*.py" -v` passed **25 tests** at this checkpoint. Named traces in
+`test_editorial.py`:
+
+- Stage/judgment/decision behavior:
+  `test_fixed_order_skips_and_empty_evidence`,
+  `test_unknown_is_not_false_and_skipped_has_no_assessment`,
+  `test_deterministic_speculation_table`.
+- Validation: `test_invalid_selection_and_judgments_fail_closed`,
+  `test_invalid_responses_never_enter_chat`, `test_exact_source_copy_rejected`.
+- Failure/cancellation/recovery:
+  `test_accepted_output_survives_failure_and_next_turn`,
+  `test_operational_failure_types_stop_generation_without_insufficiency`,
+  `test_cancellation_discards_late_output_and_preserves_accepted`,
+  `test_recovery_latches_and_blocks_follow_on_and_later_calls`.
+- Packet/context boundaries:
+  `test_packet_snapshots_are_immutable_and_running_is_authoritative`,
+  `test_exact_recent_window_includes_current_and_keeps_terminal_packets`,
+  `test_chat_prefix_and_direct_only_research`,
+  `test_selection_from_failed_composition_remains_research_explicitly`.
+- Graph/eligibility:
+  `test_explicit_true_only_filters_before_connectivity_and_reads`,
+  `test_apocrypha_permission_does_not_block_factual_or_oracle_use`,
+  `test_graph_filter_removes_incident_and_ineligible_provenance_edges`,
+  `test_invisible_nodes_never_offered_or_read`,
+  `test_catalog_rejects_ambiguous_identity_and_semantic_section_edges`.
+- Bounds: `test_projection_bounds_omissions_and_missing_sources`,
+  `test_aggregate_context_budget_stops_before_call`.
+- Oracle: `test_oracle_deduplicates_articles_parallel_edges_and_stable_ties`,
+  `test_oracle_inverse_degree_uses_full_eligible_graph_and_distinct_core`,
+  `test_oracle_top_five_bound`.
+- Standalone isolation/repeatability:
+  `test_demo_process_is_repeatable_and_rejects_external_inputs`.
+
+The operational failure-type test failed for missing types before implementation;
+no initial-runner red phase is claimed. `TwoCallChecks` and 526 `Scryer.Tests`
+checks also passed with `--no-restore` (existing NU1903 warning).
+These are offline checks, not grounding, retrieval relevance, semantic safety,
+real metadata, provider compatibility or mixed-command integration evidence.
+Compiler/catalog support is now available under EDITORIAL-METADATA below;
+real-package workflow hookup remains deferred. The independent section flag in
+this synthetic runner is not the article-frontmatter authoring schema.
+
+### EDITORIAL-METADATA — Article permission without legacy gating
+The compiler validates top-level article `apocrypha_allowed` with strict boolean
+semantics matching the existing hidden-marker scalar convention: plain true
+variants or an explicit boolean tag qualify; quoted strings/other tags, numbers,
+null and collections do not. Scalar aliases follow the existing bounded compiler
+rules. Invalid fields warn but preserve otherwise valid articles; malformed or
+ambiguous frontmatter still quarantines the document.
+
+`VaultDocument.Apocrypha` and `SqliteKnowledgePackage.ReadEditorialMetadata`
+share the parser and expose Allowed/Denied/Missing/Invalid. The read-only catalog
+preserves package-local source paths and authored/provisional IDs without merging
+duplicate authored IDs. Records are outside this knowledge-article catalog.
+Article scope/top-level boolean form were verified by reading the accessible author
+guide and an article header only; no canon was edited or compiled. No section
+override, directory/link inheritance or real-vault audit is claimed.
+
+Original Markdown already carries the field through v5 packages, so no schema
+bump, marker, migration or write-back is added. Compatible existing v5 packages
+need no rebuild just for interpretation; absent metadata is Missing/ineligible.
+Malformed retained metadata is Invalid/ineligible. Missing/broken catalogs and
+non-v5 versions fail explicitly. Reading loads complete article Markdown; I/O
+and parsing performance are unmeasured. This is a local metadata API for future
+editorial integration, not enforcement in legacy creative/factual/Oracle commands
+or an access-control guarantee.
+
+**Tests:** `dotnet run --no-restore --project tests/EditorialMetadataChecks`:
+`META compiler package roundtrip and article scope`,
+`META strict booleans and invalid diagnostics`,
+`META malformed documents remain quarantined`,
+`META compatible v5 retained markdown needs no migration`,
+`META missing unsupported and broken packages fail closed`.
+The five checks were observed failing to compile for the missing API before
+implementation, then passing with synthetic inputs. Roundtrip covers two sections,
+duplicate authored IDs, provisional identity, hidden/record exclusion, read-only
+bytes and factual search retention. Compatibility uses a minimal legacy-shaped
+v5 documents table, not a whole legacy session or published bundle.
+Regression verification also passed `TwoCallChecks`, 526 `Scryer.Tests` checks,
+and all 25 Python editorial checks. Existing NU1903 and offline-host CS0162
+warnings remain; this is not dependency-advisory remediation.
+Live model grounding, full real-vault metadata consistency and performance remain
+unverified.
+
 ### UNIFIED-SPIKE — Isolated mixed Markdown graph
 `experiments/UnifiedMarkdown` uses embedded synthetic strings only; it does not
 read a vault or change the application. Its provisional, deliberately narrow
