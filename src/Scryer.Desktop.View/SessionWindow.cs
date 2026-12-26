@@ -19,6 +19,7 @@ public sealed class SessionWindow : Window
     {
         ItemsSource = new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour", "Editorial turn" }, SelectedIndex = 0
     };
+    private readonly TextBlock inputPrompt = new() { Text = ">", FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     private readonly Button send = new() { Content = "Submit" };
     private readonly Button providerSettings = new() { Content = "Provider settings" };
     private readonly TextBlock status = new();
@@ -57,6 +58,7 @@ public sealed class SessionWindow : Window
     private InquirySnapshot? latestSnapshot;
     private bool streamFailed;
     private ProviderSettingsWindow? settingsPanel;
+    private bool editorialModeInitialized;
 
     // Observed only by the offline synthetic capture host.
     public long AppliedRevision { get; private set; } = -1;
@@ -75,6 +77,7 @@ public sealed class SessionWindow : Window
     public SessionWindow(IInquirySession session)
     {
         this.session = session;
+        RefreshEditorialModeAvailability();
         Title = "Scryer — interface experiment";
         Width = 1100; Height = 720; MinWidth = 700; MinHeight = 450;
         view = session.Attach();
@@ -110,8 +113,7 @@ public sealed class SessionWindow : Window
         DockPanel.SetDock(header, Dock.Top);
         top.Children.Add(header);
         var query = new DockPanel { LastChildFill = true };
-        var prompt = new TextBlock { Text = ">", Foreground = InterfaceThemes.DebugAccent, FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-        DockPanel.SetDock(prompt, Dock.Left); query.Children.Add(prompt);
+        DockPanel.SetDock(inputPrompt, Dock.Left); query.Children.Add(inputPrompt);
         DockPanel.SetDock(mode, Dock.Left); query.Children.Add(mode);
         DockPanel.SetDock(send, Dock.Right); query.Children.Add(send);
         input.Margin = new Thickness(8, 0, 8, 0);
@@ -125,13 +127,19 @@ public sealed class SessionWindow : Window
         debugHeading.Children.Add(new TextBlock { Text = "DEBUG CONTROLS", Foreground = InterfaceThemes.DebugAccent, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(themePicker);
-        var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
+        var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, status } };
         var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
             BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0), Child = debugContent };
         DockPanel.SetDock(debugArea, Dock.Bottom);
         top.Children.Add(debugArea);
         var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*"), ColumnSpacing = 12 };
-        terminalSurface.Padding = new Thickness(18); transcriptScroll.Content = conversation; terminalSurface.Child = transcriptScroll;
+        terminalSurface.Padding = new Thickness(18);
+        transcriptScroll.Content = conversation;
+        var terminalLayout = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(query, Dock.Bottom);
+        terminalLayout.Children.Add(query);
+        terminalLayout.Children.Add(transcriptScroll);
+        terminalSurface.Child = terminalLayout;
         stateHeading.Text = "◈  INSTRUMENTS / STATE"; stateHeading.FontWeight = FontWeight.Bold;
         offersHeading.Text = "◈  CURRENT OFFERS"; offersHeading.FontWeight = FontWeight.Bold; offersHeading.Margin = new Thickness(0, 12, 0, 0);
         stateSurface.Padding = new Thickness(18);
@@ -189,6 +197,10 @@ public sealed class SessionWindow : Window
             if (animatedStateLine is not null)
                 animatedStateLine.Text = $"{spinnerFrames[spinnerFrame]}  {animatedStateText}";
         };
+        mode.SelectionChanged += (_, _) => input.Watermark = mode.SelectedItem?.ToString() == "Editorial turn"
+            ? "Ask an editorial question…" : "Enter an inquiry or search";
+        input.Watermark = mode.SelectedItem?.ToString() == "Editorial turn"
+            ? "Ask an editorial question…" : "Enter an inquiry or search";
         Closed += (_, _) => stateAnimation.Stop();
         Render(view.Initial);
         UpdateProviderLabel();
@@ -588,6 +600,11 @@ public sealed class SessionWindow : Window
         Background = theme.Background; Foreground = theme.Text; FontFamily = theme.Font;
         terminalSurface.Background = theme.Terminal; stateSurface.Background = offersSurface.Background = theme.State;
         heading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
+        inputPrompt.Foreground = theme.Accent;
+        input.Background = mode.Background = theme.Button;
+        input.Foreground = mode.Foreground = theme.Text;
+        send.Background = theme.Accent;
+        send.Foreground = theme.Background;
         subtitle.Foreground = documentSubtitle.Foreground = theme.Muted;
         documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
@@ -595,9 +612,34 @@ public sealed class SessionWindow : Window
 
     private void UpdateProviderLabel()
     {
+        RefreshEditorialModeAvailability();
         if (session is not IProviderSettingsSession providerSession) return;
         try { providerSettings.Content = $"Provider: {ProviderMenuPresentation.ActiveName(providerSession.ProviderSettings.Snapshot())}"; }
         catch { providerSettings.Content = "Provider: unavailable"; }
+    }
+
+    private void RefreshEditorialModeAvailability()
+    {
+        var available = false;
+        try
+        {
+            available = session is IEditorialInquirySession editorial &&
+                editorial.EditorialAvailability == EditorialCapabilityStatus.Available;
+        }
+        catch { }
+
+        var supportedModes = available
+            ? new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour", "Editorial turn" }
+            : new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour" };
+        var selected = mode.SelectedItem?.ToString();
+        if (mode.ItemsSource is not string[] currentModes || !currentModes.SequenceEqual(supportedModes))
+            mode.ItemsSource = supportedModes;
+
+        var desired = editorialModeInitialized
+            ? (selected is not null && supportedModes.Contains(selected) ? selected : "Scry")
+            : available ? "Editorial turn" : "Scry";
+        mode.SelectedIndex = Array.IndexOf(supportedModes, desired);
+        editorialModeInitialized = true;
     }
 
     private void ShowDocument(string body)
