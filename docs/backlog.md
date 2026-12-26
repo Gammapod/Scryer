@@ -12,11 +12,11 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `1a834f1` — Add experimental editorial provider transports.
+**Latest commit:** `9213c84` — Add opt-in editorial CLI turns.
 
 ## Now
 
-**CLI packet command slice (uncommitted):** Added explicit
+**CLI packet command slice (checkpointed):** Added explicit
 `editorial_turn <question>` dispatch and an opt-in host that confirms disclosure
 before each turn. It uses the current exact provider/model, ordinary CLI lease and
 health checks, a separate in-memory packet history, and a second confirmation
