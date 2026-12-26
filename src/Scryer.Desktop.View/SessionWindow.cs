@@ -1,11 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Scryer;
+using System.Globalization;
 
 namespace Scryer.Desktop.View;
 
@@ -15,11 +18,36 @@ public sealed class SessionWindow : Window
     private readonly InquiryView view;
     private readonly CancellationTokenSource closed = new();
     private readonly TextBox input = new() { Watermark = "Try an inquiry, or search for missing" };
+    private readonly TextBox terminalInput = new()
+    {
+        Background = InterfaceThemes.Player[0].Terminal,
+        BorderBrush = InterfaceThemes.Player[0].Terminal,
+        BorderThickness = new Thickness(0),
+        Padding = new Thickness(0),
+        Height = 34,
+        VerticalAlignment = VerticalAlignment.Center,
+        VerticalContentAlignment = VerticalAlignment.Center,
+        CaretBrush = InterfaceThemes.Player[0].Accent,
+        FocusAdorner = null
+    };
+    private readonly TextBlock terminalPlaceholder = new()
+    {
+        Text = "Ask an editorial question…",
+        IsHitTestVisible = false,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly Canvas terminalCursorLayer = new() { IsHitTestVisible = false };
+    private readonly TextBlock terminalCursor = new()
+    {
+        Text = "_",
+        IsHitTestVisible = false,
+        IsVisible = false
+    };
+    private readonly TextBlock terminalPrompt = new() { Text = ">", FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     private readonly ComboBox mode = new()
     {
         ItemsSource = new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour", "Editorial turn" }, SelectedIndex = 0
     };
-    private readonly TextBlock inputPrompt = new() { Text = ">", FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     private readonly Button send = new() { Content = "Submit" };
     private readonly Button providerSettings = new() { Content = "Provider settings" };
     private readonly TextBlock status = new();
@@ -58,7 +86,6 @@ public sealed class SessionWindow : Window
     private InquirySnapshot? latestSnapshot;
     private bool streamFailed;
     private ProviderSettingsWindow? settingsPanel;
-    private bool editorialModeInitialized;
 
     // Observed only by the offline synthetic capture host.
     public long AppliedRevision { get; private set; } = -1;
@@ -77,7 +104,45 @@ public sealed class SessionWindow : Window
     public SessionWindow(IInquirySession session)
     {
         this.session = session;
-        RefreshEditorialModeAvailability();
+        terminalInput.Classes.Add("terminal-prompt-input");
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input"))
+        {
+            Setters =
+            {
+                new Setter(TemplatedControl.BackgroundProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderBrushProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
+                new Setter(TemplatedControl.PaddingProperty, new Thickness(0))
+            }
+        });
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input").Class(":focus"))
+        {
+            Setters =
+            {
+                new Setter(TemplatedControl.BackgroundProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderBrushProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
+                new Setter(TemplatedControl.PaddingProperty, new Thickness(0))
+            }
+        });
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input")
+            .Class(":focus").Template().OfType<Border>().Name("PART_BorderElement"))
+        {
+            Setters =
+            {
+                new Setter(Border.BackgroundProperty, theme.Terminal),
+                new Setter(Border.BorderBrushProperty, theme.Terminal),
+                new Setter(Border.BorderThicknessProperty, new Thickness(0))
+            }
+        });
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input")
+            .Class(":focus").Template().OfType<TextPresenter>().Name("PART_TextPresenter"))
+        {
+            Setters =
+            {
+                new Setter(TextPresenter.CaretBrushProperty, Brushes.Transparent)
+            }
+        });
         Title = "Scryer — interface experiment";
         Width = 1100; Height = 720; MinWidth = 700; MinHeight = 450;
         view = session.Attach();
@@ -99,8 +164,8 @@ public sealed class SessionWindow : Window
                 top.IsEnabled = false;
                 documentPanel.IsEnabled = false;
                 settingsPanel = new ProviderSettingsWindow(providerSession.ProviderSettings, this,
-                    () => { ((Grid)Content!).Children.Remove(overlay); settingsPanel = null; top.IsEnabled = true; documentPanel.IsEnabled = true; providerSettings.Focus(); },
-                    UpdateProviderLabel, !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready)
+                    () => { ((Grid)Content!).Children.Remove(overlay); settingsPanel = null; top.IsEnabled = true; documentPanel.IsEnabled = true; UpdateEditorialInputState(); providerSettings.Focus(); },
+                    () => { UpdateProviderLabel(); UpdateEditorialInputState(); }, !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready)
                 { Margin = new Thickness(100, 65, 100, 65) };
                 overlay.Children.Add(settingsPanel);
                 ((Grid)Content!).Children.Add(overlay);
@@ -113,7 +178,8 @@ public sealed class SessionWindow : Window
         DockPanel.SetDock(header, Dock.Top);
         top.Children.Add(header);
         var query = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(inputPrompt, Dock.Left); query.Children.Add(inputPrompt);
+        var prompt = new TextBlock { Text = ">", Foreground = InterfaceThemes.DebugAccent, FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        DockPanel.SetDock(prompt, Dock.Left); query.Children.Add(prompt);
         DockPanel.SetDock(mode, Dock.Left); query.Children.Add(mode);
         DockPanel.SetDock(send, Dock.Right); query.Children.Add(send);
         input.Margin = new Thickness(8, 0, 8, 0);
@@ -127,7 +193,7 @@ public sealed class SessionWindow : Window
         debugHeading.Children.Add(new TextBlock { Text = "DEBUG CONTROLS", Foreground = InterfaceThemes.DebugAccent, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(themePicker);
-        var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, status } };
+        var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
         var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
             BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0), Child = debugContent };
         DockPanel.SetDock(debugArea, Dock.Bottom);
@@ -135,9 +201,19 @@ public sealed class SessionWindow : Window
         var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*"), ColumnSpacing = 12 };
         terminalSurface.Padding = new Thickness(18);
         transcriptScroll.Content = conversation;
+        var terminalPromptRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 14, 0, 0) };
+        DockPanel.SetDock(terminalPrompt, Dock.Left);
+        terminalPromptRow.Children.Add(terminalPrompt);
+        var terminalEntry = new Grid();
+        terminalEntry.Children.Add(terminalInput);
+        terminalEntry.Children.Add(terminalPlaceholder);
+        terminalEntry.Children.Add(terminalCursorLayer);
+        terminalCursorLayer.Children.Add(terminalCursor);
+        terminalPromptRow.Children.Add(terminalEntry);
+        terminalPromptRow.Background = Brushes.Transparent;
         var terminalLayout = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(query, Dock.Bottom);
-        terminalLayout.Children.Add(query);
+        DockPanel.SetDock(terminalPromptRow, Dock.Bottom);
+        terminalLayout.Children.Add(terminalPromptRow);
         terminalLayout.Children.Add(transcriptScroll);
         terminalSurface.Child = terminalLayout;
         stateHeading.Text = "◈  INSTRUMENTS / STATE"; stateHeading.FontWeight = FontWeight.Bold;
@@ -190,6 +266,33 @@ public sealed class SessionWindow : Window
         {
             if (e.Key == Key.Enter && send.IsEnabled) { e.Handled = true; await Submit(); }
         };
+        terminalInput.KeyDown += async (_, e) =>
+        {
+            if (e.Key != Key.Enter || !terminalInput.IsEnabled) return;
+            e.Handled = true;
+            var question = terminalInput.Text ?? "";
+            terminalInput.Clear();
+            await SubmitEditorialTurn(question);
+            UpdateEditorialInputState();
+        };
+        terminalInput.TextChanged += (_, _) =>
+        {
+            UpdateTerminalCursor();
+            terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text) && !terminalInput.IsFocused;
+        };
+        terminalInput.KeyUp += (_, _) => UpdateTerminalCursor();
+        terminalInput.PointerReleased += (_, _) => UpdateTerminalCursor();
+        terminalInput.GotFocus += (_, _) =>
+        {
+            terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text) && !terminalInput.IsFocused;
+            Dispatcher.UIThread.Post(UpdateTerminalCursor);
+        };
+        terminalInput.LostFocus += (_, _) =>
+        {
+            terminalCursor.IsVisible = false;
+            terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text);
+        };
+        Opened += (_, _) => Dispatcher.UIThread.Post(() => { if (terminalInput.IsEnabled) terminalInput.Focus(); });
         Closed += (_, _) => { settingsPanel?.Shutdown(); closed.Cancel(); view.Dispose(); };
         stateAnimation.Tick += (_, _) =>
         {
@@ -197,13 +300,10 @@ public sealed class SessionWindow : Window
             if (animatedStateLine is not null)
                 animatedStateLine.Text = $"{spinnerFrames[spinnerFrame]}  {animatedStateText}";
         };
-        mode.SelectionChanged += (_, _) => input.Watermark = mode.SelectedItem?.ToString() == "Editorial turn"
-            ? "Ask an editorial question…" : "Enter an inquiry or search";
-        input.Watermark = mode.SelectedItem?.ToString() == "Editorial turn"
-            ? "Ask an editorial question…" : "Enter an inquiry or search";
         Closed += (_, _) => stateAnimation.Stop();
         Render(view.Initial);
         UpdateProviderLabel();
+        UpdateEditorialInputState();
         _ = Observe();
     }
 
@@ -211,7 +311,7 @@ public sealed class SessionWindow : Window
     {
         if (mode.SelectedIndex == 5)
         {
-            await SubmitEditorialTurn();
+            await SubmitEditorialTurn(input.Text ?? string.Empty);
             return;
         }
         var kind = mode.SelectedIndex switch
@@ -219,32 +319,32 @@ public sealed class SessionWindow : Window
             1 => InquiryActionKind.Oracle, 2 => InquiryActionKind.Speculation,
             3 => InquiryActionKind.Apocrypha, 4 => InquiryActionKind.Scour, _ => InquiryActionKind.Scry
         };
-        try { await session.SubmitActionAsync(new(kind, input.Text)); }
+        try { await session.SubmitActionAsync(new(kind, input.Text ?? string.Empty)); }
         catch (Exception) { status.Text = "Action failed; see session state. No automatic retry."; }
     }
 
-    private async Task SubmitEditorialTurn()
+    private async Task SubmitEditorialTurn(string question)
     {
-        if (session is not IEditorialInquirySession editorial)
-        {
-            status.Text = "Editorial turns are unavailable in this session.";
-            return;
-        }
-
-        // Availability is host-owned and is deliberately re-read immediately before
-        // submission; persisted settings are not authorization.
-        var availability = editorial.EditorialAvailability;
-        if (availability != EditorialCapabilityStatus.Available)
-        {
-            status.Text = availability == EditorialCapabilityStatus.RecoveryRequired
-                ? "Editorial turn unavailable: provider recovery is required."
-                : "Editorial turns are unavailable.";
-            return;
-        }
-
+        terminalInput.IsEnabled = false;
         try
         {
-            var question = input.Text ?? string.Empty;
+            if (session is not IEditorialInquirySession editorial)
+            {
+                status.Text = "Editorial turns are unavailable in this session.";
+                return;
+            }
+
+            // Availability is host-owned and is deliberately re-read immediately before
+            // submission; persisted settings are not authorization.
+            var availability = editorial.EditorialAvailability;
+            if (availability != EditorialCapabilityStatus.Available)
+            {
+                status.Text = availability == EditorialCapabilityStatus.RecoveryRequired
+                    ? "Editorial turn unavailable: provider recovery is required."
+                    : "Editorial turns are unavailable.";
+                return;
+            }
+
             var result = await editorial.SubmitEditorialTurnAsync(question);
             if (result.Status == EditorialTurnSubmissionStatus.ContextTransferRequired &&
                 result.ContextTransfer is { } transfer)
@@ -274,6 +374,11 @@ public sealed class SessionWindow : Window
             };
         }
         catch (Exception) { status.Text = "Editorial turn failed; see session state. No automatic retry."; }
+        finally
+        {
+            UpdateEditorialInputState();
+            if (terminalInput.IsEnabled) terminalInput.Focus();
+        }
     }
 
     private async Task<bool> ConfirmContextTransfer(EditorialContextTransfer transfer)
@@ -318,6 +423,7 @@ public sealed class SessionWindow : Window
                 status.Text = "Display stream ended. Restart the probe to reattach.";
                 streamFailed = true;
                 send.IsEnabled = false;
+                UpdateEditorialInputState();
                 settingsPanel?.SetTurnReady(false);
             });
         }
@@ -331,6 +437,7 @@ public sealed class SessionWindow : Window
             stateScroll.Offset.Y + stateScroll.Viewport.Height >= stateScroll.Extent.Height - 24;
         latestSnapshot = snapshot;
         UpdateProviderLabel();
+        UpdateEditorialInputState();
         if (!streamFailed) status.Text = $"SESSION • {snapshot.Activity} • revision {snapshot.Revision}";
         send.IsEnabled = !streamFailed && snapshot.Activity == InquiryActivity.Ready;
         settingsPanel?.SetTurnReady(!streamFailed && snapshot.Activity == InquiryActivity.Ready);
@@ -599,12 +706,13 @@ public sealed class SessionWindow : Window
     {
         Background = theme.Background; Foreground = theme.Text; FontFamily = theme.Font;
         terminalSurface.Background = theme.Terminal; stateSurface.Background = offersSurface.Background = theme.State;
+        terminalInput.Background = theme.Terminal; terminalInput.BorderBrush = theme.Terminal;
+        terminalInput.Foreground = theme.Text; terminalPlaceholder.Foreground = theme.Muted;
+        terminalCursor.Foreground = theme.Accent;
+        terminalCursor.FontFamily = theme.Font;
+        terminalInput.CaretBrush = Brushes.Transparent;
+        terminalInput.CaretBrush = theme.Accent; terminalPrompt.Foreground = theme.Accent;
         heading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
-        inputPrompt.Foreground = theme.Accent;
-        input.Background = mode.Background = theme.Button;
-        input.Foreground = mode.Foreground = theme.Text;
-        send.Background = theme.Accent;
-        send.Foreground = theme.Background;
         subtitle.Foreground = documentSubtitle.Foreground = theme.Muted;
         documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
@@ -612,34 +720,45 @@ public sealed class SessionWindow : Window
 
     private void UpdateProviderLabel()
     {
-        RefreshEditorialModeAvailability();
         if (session is not IProviderSettingsSession providerSession) return;
         try { providerSettings.Content = $"Provider: {ProviderMenuPresentation.ActiveName(providerSession.ProviderSettings.Snapshot())}"; }
         catch { providerSettings.Content = "Provider: unavailable"; }
     }
 
-    private void RefreshEditorialModeAvailability()
+    private void UpdateEditorialInputState()
     {
-        var available = false;
-        try
+        var enabled = !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready &&
+            session is IEditorialInquirySession;
+        if (enabled && session is IEditorialInquirySession editorial)
         {
-            available = session is IEditorialInquirySession editorial &&
-                editorial.EditorialAvailability == EditorialCapabilityStatus.Available;
+            try { enabled = editorial.EditorialAvailability == EditorialCapabilityStatus.Available; }
+            catch { enabled = false; }
         }
-        catch { }
+        terminalInput.IsEnabled = enabled;
+        terminalInput.Opacity = enabled ? 1.0 : 0.65;
+    }
 
-        var supportedModes = available
-            ? new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour", "Editorial turn" }
-            : new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour" };
-        var selected = mode.SelectedItem?.ToString();
-        if (mode.ItemsSource is not string[] currentModes || !currentModes.SequenceEqual(supportedModes))
-            mode.ItemsSource = supportedModes;
-
-        var desired = editorialModeInitialized
-            ? (selected is not null && supportedModes.Contains(selected) ? selected : "Scry")
-            : available ? "Editorial turn" : "Scry";
-        mode.SelectedIndex = Array.IndexOf(supportedModes, desired);
-        editorialModeInitialized = true;
+    private void UpdateTerminalCursor()
+    {
+        terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text) && !terminalInput.IsFocused;
+        if (!terminalInput.IsFocused)
+        {
+            terminalCursor.IsVisible = false;
+            return;
+        }
+        var text = terminalInput.Text ?? "";
+        var index = Math.Clamp(terminalInput.CaretIndex, 0, text.Length);
+        var prefix = text[..index];
+        var typeface = new Typeface(theme.Font);
+        var measured = new FormattedText(prefix, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            typeface, terminalInput.FontSize, theme.Text);
+        var lineMetrics = new FormattedText("M", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            typeface, terminalInput.FontSize, theme.Text);
+        Canvas.SetLeft(terminalCursor, measured.WidthIncludingTrailingWhitespace);
+        terminalCursor.Height = lineMetrics.Height;
+        Canvas.SetTop(terminalCursor, Math.Max(0, (terminalInput.Height - lineMetrics.Height) / 2));
+        terminalCursor.FontSize = terminalInput.FontSize;
+        terminalCursor.IsVisible = true;
     }
 
     private void ShowDocument(string body)
