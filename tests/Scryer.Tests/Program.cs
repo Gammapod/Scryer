@@ -320,6 +320,10 @@ Check(boundedOracle.Anchors.SequenceEqual(["a0", "a1", "a2"]) && boundedOracle.A
     "ORACLE packet reports deterministic anchor and relationship limits");
 var oracleCli = CliProcess.Run("--experiment-oracle-packet", "fallback");
 var badOracleCli = CliProcess.Run("--experiment-oracle-packet", "invalid");
+var disabledLiveDecisionCli = CliProcess.Run("--experiment-chatgpt-decision", "synthetic", "query");
+Check(disabledLiveDecisionCli.ExitCode != 0 &&
+    disabledLiveDecisionCli.Error.Contains("disabled in the offline CLI test host"),
+    "CLI offline host explicitly disables live ChatGPT decision experiment");
 Check(oracleCli.ExitCode == 0 && oracleCli.Output.Contains("OFFLINE SYNTHETIC") &&
     oracleCli.Output.Contains("\"AnchorSource\":\"fallback\"") &&
     badOracleCli.ExitCode != 0 && badOracleCli.Error.Contains("Usage:"),
@@ -2044,7 +2048,8 @@ try
     Check(paidWithConsent.ExitCode == 0 && paidWithConsent.Output.Contains("example/paid") &&
         paidWithConsent.Output.Contains("paid"), "CLI-14 paid OpenRouter model announces selection");
     var freeModel = CliProcess.Run("--vault", cliVault, "--openrouter-model", "example/model:free");
-    Check(freeModel.ExitCode == 0 && freeModel.Output.Contains("free model selected"),
+    Check(freeModel.ExitCode == 0 && freeModel.Output.Contains("example/model:free") &&
+        !freeModel.Output.Contains("paid calls explicitly enabled"),
         "CLI-15 explicit free OpenRouter model needs no paid consent");
     var mixedModels = CliProcess.Run("--vault", cliVault, "--openrouter-model", "example/model:free", "--chatgpt-model", "example");
     Check(mixedModels.ExitCode != 0 && mixedModels.Error.Contains("not both"),
@@ -3161,6 +3166,8 @@ if (OperatingSystem.IsWindows())
     try
     {
         var credentialStore = new ChatGptWindowsCredentialStore(credentialDir);
+        var providerSettings = new ProviderConfigurationStore(credentialDir);
+        using var providerLease = providerSettings.AcquireLease();
         var firstHost = credentialStore.GetOrCreateHostId();
         Check(firstHost.StartsWith("urn:uuid:") && firstHost == credentialStore.GetOrCreateHostId(),
             "GPT-22 local host identity persists between sign-ins");
@@ -3172,12 +3179,13 @@ if (OperatingSystem.IsWindows())
             "GPT-18 Windows credential store encrypts and restores tokens");
         var integratedHandler = new ChatGptIntegratedHandler();
         using var integratedClient = new HttpClient(integratedHandler);
-        var integratedComposer = new ChatGptSavedComposer(credentialStore, integratedClient, "small");
+        var integratedComposer = new ChatGptSavedComposer(credentialStore, integratedClient, "small",
+            configurationStore: providerSettings, lease: providerLease);
         Check(integratedComposer.Speculate("Where?", [], [new CompositionEvidence("Title", "Heading", "Text")]) == "A moth." &&
             integratedHandler.CatalogCalls == 1 && integratedHandler.CompositionCalls == 1,
             "GPT-29 saved login composes using visible selected model");
         var unknownModelRejected = false;
-        try { new ChatGptSavedComposer(credentialStore, integratedClient, "unknown").Speculate("Where?", [], [new CompositionEvidence("Title", "Heading", "Text")]); }
+        try { new ChatGptSavedComposer(credentialStore, integratedClient, "unknown", configurationStore: providerSettings, lease: providerLease).Speculate("Where?", [], [new CompositionEvidence("Title", "Heading", "Text")]); }
         catch (ScryException) { unknownModelRejected = true; }
         Check(unknownModelRejected && integratedHandler.CompositionCalls == 1,
             "GPT-30 unavailable model does not trigger composition");
@@ -3187,26 +3195,28 @@ if (OperatingSystem.IsWindows())
             "GPT-19 Windows credential store does not replace existing login");
         var refreshHandler = new ChatGptRefreshHandler();
         using var refreshClient = new HttpClient(refreshHandler);
-        var stillFresh = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+        var stillFresh = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, providerSettings, providerLease, refreshClient,
             DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
         Check(stillFresh.AccessToken == "sensitive-access" && refreshHandler.Body.Length == 0,
             "GPT-25 unexpired access token does not trigger refresh");
-        var almostExpired = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+        var almostExpired = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, providerSettings, providerLease, refreshClient,
             credentialStore.Load().SavedAt.AddSeconds(credentialStore.Load().ExpiresIn).AddSeconds(-30),
             CancellationToken.None).GetAwaiter().GetResult();
         Check(almostExpired.AccessToken == "sensitive-access" && refreshHandler.Body.Length == 0,
             "GPT-28 unknown refresh time waits until expiration");
         var delayedDir = Path.Combine(credentialDir, "delayed");
         var delayedStore = new ChatGptWindowsCredentialStore(delayedDir);
+        var delayedSettings = new ProviderConfigurationStore(delayedDir);
+        using var delayedLease = delayedSettings.AcquireLease();
         var allowedAt = DateTimeOffset.UtcNow.AddMinutes(58);
         delayedStore.SaveNew("oaiapp_delayed", "subject",
             new UnvalidatedChatGptTokens("access", "id", "refresh", 3600, ["chatgpt.tokens.use.direct"], allowedAt));
-        var delayed = ChatGptTokenRefresh.EnsureFreshAsync(delayedStore, refreshClient,
+        var delayed = ChatGptTokenRefresh.EnsureFreshAsync(delayedStore, delayedSettings, delayedLease, refreshClient,
             allowedAt.AddMinutes(-1), CancellationToken.None).GetAwaiter().GetResult();
         Check(delayed.AccessToken == "access" && refreshHandler.Body.Length == 0 &&
             delayedStore.Load().EarliestRefreshAt == allowedAt,
             "GPT-28 stored earliest refresh time prevents early rotation");
-        var fresh = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+        var fresh = ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, providerSettings, providerLease, refreshClient,
             DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult();
         var refreshForm = System.Web.HttpUtility.ParseQueryString(refreshHandler.Body);
         Check(fresh.AccessToken == "new-access" && credentialStore.Load().RefreshToken == "new-refresh" &&
@@ -3216,26 +3226,36 @@ if (OperatingSystem.IsWindows())
             "GPT-25 refresh persists rotating tokens with issued client");
         refreshHandler.StatusCode = System.Net.HttpStatusCode.BadRequest;
         var refreshRejected = false;
-        try { ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+        try { ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, providerSettings, providerLease, refreshClient,
             DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult(); }
         catch (ScryException e) { refreshRejected = !e.Message.Contains("new-refresh"); }
-        Check(refreshRejected && credentialStore.Load().RefreshToken == "new-refresh",
+        Check(refreshRejected && credentialStore.Load().RefreshToken == "new-refresh" && providerSettings.RecoveryRequired,
             "GPT-26 refresh failure preserves stored credentials without exposing secrets");
         refreshHandler.Response = """{"error":"invalid_grant","error_description":"sensitive-refresh"}""";
         refreshHandler.RequestId = "req_refresh123";
+        var terminalDir = Path.Combine(credentialDir, "terminal");
+        var terminalStore = new ChatGptWindowsCredentialStore(terminalDir);
+        var terminalSettings = new ProviderConfigurationStore(terminalDir);
+        using var terminalLease = terminalSettings.AcquireLease();
+        terminalStore.SaveNew("oaiapp_example", "subject", testTokens);
         var terminalRefresh = "";
-        try { ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+        try { ChatGptTokenRefresh.EnsureFreshAsync(terminalStore, terminalSettings, terminalLease, refreshClient,
             DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult(); }
         catch (ScryException e) { terminalRefresh = e.Message; }
         Check(terminalRefresh.Contains("--chatgpt-login") && terminalRefresh.Contains("HTTP 400") &&
-            terminalRefresh.Contains("req_refresh123") && !terminalRefresh.Contains("sensitive-refresh"),
+            terminalRefresh.Contains("req_refresh123") && !terminalRefresh.Contains("sensitive-refresh") && terminalSettings.RecoveryRequired,
             "GPT-36 terminal refresh errors direct user to reauthorize");
-        using var heldLock = credentialStore.AcquireRefreshLock();
+        var concurrentDir = Path.Combine(credentialDir, "concurrent");
+        var concurrentStore = new ChatGptWindowsCredentialStore(concurrentDir);
+        var concurrentSettings = new ProviderConfigurationStore(concurrentDir);
+        using var concurrentLease = concurrentSettings.AcquireLease();
+        concurrentStore.SaveNew("oaiapp_example", "subject", testTokens);
+        using var heldLock = concurrentStore.AcquireRefreshLock();
         var simultaneousRejected = false;
-        try { ChatGptTokenRefresh.EnsureFreshAsync(credentialStore, refreshClient,
+        try { ChatGptTokenRefresh.EnsureFreshAsync(concurrentStore, concurrentSettings, concurrentLease, refreshClient,
             DateTimeOffset.UtcNow.AddHours(2), CancellationToken.None).GetAwaiter().GetResult(); }
         catch (ScryException) { simultaneousRejected = true; }
-        Check(simultaneousRejected, "GPT-27 concurrent refresh cannot reuse rotating token");
+        Check(simultaneousRejected && !concurrentSettings.RecoveryRequired, "GPT-27 concurrent refresh cannot reuse rotating token");
         var signOutDir = Path.Combine(credentialDir, "signout");
         var signOutStore = new ChatGptWindowsCredentialStore(signOutDir);
         signOutStore.SaveNew("oaiapp_example", "subject", testTokens);
@@ -3606,6 +3626,11 @@ static class CliProcess
 {
     public static (int ExitCode, string Output, string Error) Run(params string[] arguments)
     {
+        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", "opencode",
+            "cli-characterization-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
         var info = new System.Diagnostics.ProcessStartInfo("dotnet")
         {
             RedirectStandardOutput = true,
@@ -3613,14 +3638,25 @@ static class CliProcess
             RedirectStandardInput = true,
             UseShellExecute = false
         };
-        info.ArgumentList.Add(typeof(Shell).Assembly.Location);
+        info.Environment.Remove("OPENROUTER_API_KEY");
+        info.Environment.Remove("SCRYER_DIAGNOSTICS");
+        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        var host = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../Scryer.CliOfflineHost/bin",
+            configuration, "net10.0/Scryer.CliOfflineHost.dll"));
+        info.ArgumentList.Add(host);
+        info.ArgumentList.Add(root);
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = System.Diagnostics.Process.Start(info)!;
         process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
-        return (process.ExitCode, output.GetAwaiter().GetResult(), error.GetAwaiter().GetResult());
+        var stderr = error.GetAwaiter().GetResult();
+        if (stderr.Contains("OFFLINE TEST FAILURE", StringComparison.Ordinal))
+            throw new Exception("The offline CLI attempted a provider request.");
+        return (process.ExitCode, output.GetAwaiter().GetResult(), stderr);
+        }
+        finally { Directory.Delete(root, true); }
     }
 }
 

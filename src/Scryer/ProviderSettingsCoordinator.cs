@@ -13,6 +13,13 @@ public interface IProviderSettingsBackend
     Task RemoveAsync(string provider);
 }
 
+// Called under the coordinator gate after an accepted session action has ended.
+// It must not inspect in-progress settings writes or provider operations.
+internal interface IProviderPostActionRecovery
+{
+    bool ReconcileAfterAction();
+}
+
 public interface IProviderRemovalBackend
 {
     bool SupportsRemoval { get; }
@@ -31,12 +38,47 @@ public interface IProviderSetupCoordinator
     Task<ProviderSetupProposal?> PrepareNewAsync(ProviderConfiguration configuration, CancellationToken cancellationToken);
 }
 
+public interface IProviderModelChangeBackend
+{
+    Task<IPreparedProvider?> PrepareModelChangeAsync(ProviderConfiguration configuration, CancellationToken cancellationToken);
+}
+
+public interface IProviderConnectionBackend
+{
+    bool SupportsConnection { get; }
+    Task<ActivationResult> ConnectAsync(string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken);
+}
+
+public interface IProviderConnectionCoordinator
+{
+    bool SupportsConnection { get; }
+    Task<ActivationResult> ConnectAsync(string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken);
+}
+
+public interface IProviderDiscoveryBackend
+{
+    bool SupportsDiscovery(string provider);
+    Task<ModelDiscoveryResult> DiscoverAsync(string provider, CancellationToken cancellationToken);
+}
+
+public interface IProviderDiscoveryCoordinator
+{
+    bool SupportsDiscovery(string provider);
+    Task<ModelDiscoveryResult> DiscoverAsync(string provider, bool networkAuthorized, CancellationToken cancellationToken);
+}
+
+public interface IProviderModelChangeCoordinator
+{
+    bool SupportsSavedModelChange { get; }
+    Task<ProviderSetupProposal?> PrepareModelChangeAsync(ProviderConfiguration configuration, CancellationToken cancellationToken);
+}
+
 public sealed class ProviderSetupRecoveryException : Exception;
 
 public interface IProviderRemovalCoordinator
 {
     bool SupportsRemoval { get; }
-    Task<RemovalResult> RemoveConfirmedAsync(ProviderConfiguration configuration, CancellationToken cancellationToken);
+    Task<RemovalResult> RemoveConfirmedAsync(string provider, ProviderConfiguration? configuration, CancellationToken cancellationToken);
 }
 
 public interface IPreparedProvider : IDisposable
@@ -48,7 +90,7 @@ public interface IPreparedProvider : IDisposable
 // All access to the enclosed session and backend must go through this wrapper.
 // Calls are rejected while another action/settings operation is in progress.
 public sealed class ProviderSettingsCoordinator(IInquirySession session, IProviderSettingsBackend backend, TimeSpan? proposalLifetime = null)
-    : IInquirySession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IDisposable, IAsyncDisposable
+    : IInquirySession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly object sync = new();
@@ -71,6 +113,48 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public ProviderSettingsSnapshot Snapshot() => backend.Snapshot();
     public bool SupportsRemoval => backend is IProviderRemovalBackend { SupportsRemoval: true };
     public bool SupportsNewAccount => backend is IProviderSetupBackend { SupportsNewAccount: true };
+    public bool SupportsConnection => backend is IProviderConnectionBackend { SupportsConnection: true };
+    public bool SupportsDiscovery(string provider) => backend is IProviderDiscoveryBackend discovery && discovery.SupportsDiscovery(provider);
+    public async Task<ModelDiscoveryResult> DiscoverAsync(string provider, bool networkAuthorized, CancellationToken cancellationToken)
+    {
+        if (!networkAuthorized) return new(ProviderOperationStatus.Canceled, []);
+        if (backend is not IProviderDiscoveryBackend discovery || !discovery.SupportsDiscovery(provider))
+            return new(ProviderOperationStatus.Unsupported, []);
+        if (!Enter()) return new(ProviderOperationStatus.Busy, []);
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownCancellation.Token);
+            if (linked.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, []);
+            var result = await discovery.DiscoverAsync(provider, linked.Token).ConfigureAwait(false);
+            if (result.Status == ProviderOperationStatus.RecoveryRequired) return result;
+            return linked.IsCancellationRequested ? new(ProviderOperationStatus.Canceled, []) : result;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested || shutdownCancellation.IsCancellationRequested)
+            { return new(ProviderOperationStatus.Canceled, []); }
+        catch { return new(ProviderOperationStatus.Failed, []); }
+        finally { gate.Release(); }
+    }
+    public async Task<ActivationResult> ConnectAsync(string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (backend is not IProviderConnectionBackend { SupportsConnection: true } connection)
+            return new(ProviderOperationStatus.Unsupported, PriorConfigurationState.Unchanged);
+        if (!Enter()) return new(ProviderOperationStatus.Busy, PriorConfigurationState.Unchanged);
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownCancellation.Token);
+            if (linked.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, PriorConfigurationState.Unchanged);
+            ClearProposal();
+            return await connection.ConnectAsync(provider, progress, linked.Token).ConfigureAwait(false);
+        }
+        finally { gate.Release(); }
+    }
+    public bool SupportsSavedModelChange => backend is IProviderModelChangeBackend;
+    public Task<ProviderSetupProposal?> PrepareModelChangeAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        if (backend is not IProviderModelChangeBackend modelChange) throw new NotSupportedException();
+        return StageAsync(token => modelChange.PrepareModelChangeAsync(configuration, token), cancellationToken, configuration);
+    }
     public Task<ProviderSetupProposal?> PrepareNewAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -79,7 +163,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
         return StageAsync(token => setup.PrepareNewAsync(configuration, token), cancellationToken, configuration);
     }
 
-    public async Task<RemovalResult> RemoveConfirmedAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
+    public async Task<RemovalResult> RemoveConfirmedAsync(string provider, ProviderConfiguration? configuration, CancellationToken cancellationToken)
     {
         if (backend is not IProviderRemovalBackend { SupportsRemoval: true } removal)
             return new(ProviderOperationStatus.Unsupported, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
@@ -89,10 +173,12 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
         {
             if (cancellationToken.IsCancellationRequested)
                 return new(ProviderOperationStatus.Canceled, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
-            if (!backend.Snapshot().Saved.Contains(configuration))
+            var snapshot = backend.Snapshot();
+            if (configuration is not null ? !snapshot.Saved.Contains(configuration) :
+                !snapshot.ConnectedProviders.Contains(provider) || snapshot.Saved.Any(x => x.Provider == provider))
                 return new(ProviderOperationStatus.Stale, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
             ClearProposal();
-            return await removal.RemoveConfirmedAsync(configuration.Provider, cancellationToken).ConfigureAwait(false);
+            return await removal.RemoveConfirmedAsync(provider, cancellationToken).ConfigureAwait(false);
         }
         finally { gate.Release(); }
     }
@@ -110,7 +196,15 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     {
         if (!Enter()) return false;
         try { return await action().ConfigureAwait(false); }
-        finally { gate.Release(); }
+        finally
+        {
+            try
+            {
+                if (backend is IProviderPostActionRecovery recovery && recovery.ReconcileAfterAction())
+                    ClearProposal();
+            }
+            finally { gate.Release(); }
+        }
     }
 
     private static TimeSpan ValidateLifetime(TimeSpan? value)

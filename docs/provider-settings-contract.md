@@ -1,5 +1,9 @@
 # Provider settings frontend contract: current seam and remaining design
 
+> The production desktop settings host holds a cooperative provider lease for
+> its session lifetime. Synthetic checks do not establish live provider or
+> frontend behavior.
+
 `IProviderSettings` is an experimental internal seam, not a complete desktop
 settings API. Its current `PrepareAsync(configuration)` does not identify whether
 the user wants a new OAuth login or to switch to a saved account, expose supported
@@ -9,34 +13,59 @@ The separate
 `IProviderSettingsCapabilities` interface now defines the proposed typed shape
 below, including separate prepare/switch, decline, offline and confirmed removal
 operations. The Windows adapter implements saved switching, new OAuth setup,
-offline and confirmed removal; model discovery is unsupported. With explicit
-`--offline --settings`, the Windows desktop supplies this optional service through
+offline, confirmed removal, staged saved-model changes and separately authorized
+OpenRouter and ChatGPT model discovery. Normal Windows desktop startup
+supplies this optional service through
 `IProviderSettingsSession.ProviderSettings` on its `IInquirySession`. The view
-checks for that interface and capability flags; standard startup does not
-provide it. An optional amber panel shows active, saved and offline status and
-offers exact-model new-account setup, saved switching, offline and confirmed
-removal. Model discovery and changing a saved model are unavailable. Frontend
+checks for that interface and capability flags; explicit `--offline` does not
+provide it. `--settings` is retired. An optional amber panel shows active, saved and offline status and
+offers credential-only connection, exact first-model selection and saved-model
+changes, saved switching, discovery, offline and confirmed removal
+including credential-only entries. Frontend
 lifecycle and visual behavior and live OAuth are not proven.
 
-An opt-in Windows `DesktopInquiryHost.StartOfflineWithSavedSettings` exposes the
-older `IProviderSettings` for switching an already populated separate
-`provider-configuration.json`, with explicit approval. The explicit desktop flag
-uses it. Model discovery remains unavailable.
-Its store is not migrated from the CLI's legacy selection. Its `Capabilities`
-property supplies the explicitly limited implementation.
+The normal host uses a coordinated saved-provider backend with the separate
+`provider-configuration.json`. It restores only an approved exact selection,
+or starts offline. If that store is absent, a separately confirmed one-time
+legacy ChatGPT import is offered. The panel exposes separately authorized
+provider discovery. `Capabilities` supplies the explicitly limited implementation.
 
 ## Implemented lifecycle for the frontend
 
 - Read `IProviderSettingsSession.ProviderSettings` and the capability flags.
   `Snapshot()` is local; saved entries do not establish valid credentials. The
-  separate model store is not migrated from the CLI.
+  desktop selection is separate from the CLI except for the explicit import.
+- `ConnectAccountAsync` explicitly initiates a credential-only browser connection;
+  it does not select a model or change the active composer. The snapshot can show
+  a connected provider without a model. Use a separately approved saved-model
+  proposal to activate its first model. The typed backend uses a write-ahead
+  recovery marker and blocks changes after an indeterminate write, including
+  after backend restart. There is no independent verification or marker-clear
+  workflow. Legacy selection reads and writes check a pre-existing marker but
+  older binaries and uncoordinated lower-level callers share credential stores
+  and are not covered; do not use them to bypass recovery. Marker file contents
+  are flushed, but directory-entry durability under power loss is not guaranteed.
+  On success `HasLocalCredential` may be true while `SavedConfiguration` is
+  null. `ExistingAccount` prevents replacement. Local presence is not proof
+  that a credential is valid.
 - For new login, obtain explicit user initiation before `PrepareNewAccountAsync`.
   It opens a browser and may contact the selected provider. Pass a cancellation
   token tied to the setup window; cancellation stops waiting and prevents a late
   local commit. It cannot undo a remote approval or guarantee that a provider did
   not issue a credential. ChatGPT preparation may create a local host identity.
-  Model discovery is unavailable; accept an exact model ID and display the
+  Accept an exact model ID and display the
   returned disclosure, including cost warnings, before approval.
+- OpenRouter discovery is a separate authorized network action, not inference
+  consent or activation. Display `GetModelDiscoveryDisclosure`, obtain affirmative
+  authorization, and pass a cancellation token to `DiscoverModelsAsync`. It sends
+  the saved account credential to OpenRouter, requests a bounded first page and
+  marks it potentially incomplete. No pricing or availability is guaranteed.
+  ChatGPT discovery may refresh rotating credentials before catalog access;
+  cancellation or other ambiguous refresh failure can retain a recovery marker.
+  `RecoveryRequired` takes precedence over cancellation; remain offline and seek
+  independent review rather than retrying or clearing the marker.
+  Cancellation cannot retract a request already sent; shutdown waits for accepted
+  work. Offline mocks do not establish provider compatibility.
 - An activation proposal is single-use. `ExpiresAt` is an approximate wall-clock
   hint; the host enforces a five-minute monotonic deadline and disposes staged
   credentials even if the view does nothing. Expired, replaced or declined IDs
@@ -44,27 +73,49 @@ property supplies the explicitly limited implementation.
   `Canceled`; if commit has begun decline returns `Busy` and cannot roll it back.
   If another settings operation is running, decline can also return `Busy`;
   retain the ID and retry once it completes or rely on host expiry.
+- When `SupportsSavedModelChange` is true, `PrepareSavedModelChangeAsync`
+  stages an exact model for an already saved provider **or a connected
+  credential without a saved model**, without reopening OAuth.
+  Display its returned provider/model and cost disclosure and separately approve
+  with `ApproveActivationAsync`; decline does not change the active configuration.
+  An ambiguous write fails offline and blocks further changes pending recovery.
+  Approval both saves the exact model and selects that provider for inference;
+  it is not merely a default-model save. A saved configuration does not establish
+  that credentials or a model are valid.
 - `ApproveActivationAsync` requires affirmative user approval of that exact
   disclosure. Progress reports `Committing` with `CanCancel=false`; after the
   commit boundary, cancellation does not imply rollback. Shutdown cancels
   in-progress preparation, waits for cleanup and drains accepted work; it does
   not cancel a commit or an active inquiry. A blocked operation may delay close.
-- On `RecoveryRequired`, remain offline and refresh the snapshot. If
-  `Snapshot().RecoveryRequired` is false, a confirmed credential may have been
-  reconciled to a saved model offline; switch to it only with a new approval.
-  If true, settings changes are blocked for that host and credential/configuration
-  state needs independent review; no in-app repair is implemented. Do not retry,
-  delete credentials blindly, or restart merely to bypass the block.
+- On `RecoveryRequired`, remain offline and refresh the snapshot. A marker blocks
+  typed settings changes across backend restart; credential/configuration state
+  needs independent review and no in-app repair is implemented. Do not retry,
+  delete credentials blindly, or use another entry point to bypass the block.
   Credential and configuration files are not a single atomic transaction.
-- Removal requires a separate proposal and confirmation. Removal proposals also
-  expire after five minutes. The result reports local and remote outcomes
+- Removal requires a separate proposal and confirmation, including for a
+  credential-only entry. A credential-only proposal becomes `Stale` if the
+  credential is no longer detected or a model appears before confirmation.
+  A new removal proposal replaces the previous removal proposal. Removal
+  proposals also expire after five minutes. The result reports local and remote outcomes
   separately. ChatGPT revocation may make network requests; OpenRouter local
   removal does not revoke the remote key and directs the user to its key
   management. Cancellation cannot retract an operation already sent.
+- Treat progress as a notification, not a rollback guarantee. `Preparing` and
+  `WaitingForUser` are reported cancellable; `Committing` is reported
+  non-cancellable, but cancellation can still be observed at subsequent boundaries.
+  A post-send or post-write cancellation can require recovery. `Busy` does not
+  consume a proposal and may be returned before cancellation or validation.
+- Refresh `Snapshot()` after an operation. `PriorConfigurationState` is a
+  coarse result, not a before/after record; even successful non-offline activation
+  can report `Unknown`. The API status enum is broader than this adapter's
+  classifications, so provider and storage errors can be reported as `Failed`.
+  Global recovery suppresses active and saved entries; that absence does not
+  mean credentials were removed. `ConnectionRecoveryRequired` is not an
+  implemented per-provider repair workflow.
 
 These mechanisms are tested offline with injected providers and local fixtures,
-not live provider compatibility or visual behavior. Settings stores are not
-locked across processes; do not run concurrent settings writers.
+not live provider compatibility or visual behavior. Supported hosts hold a
+cooperative exclusive lease; older binaries and uncoordinated writers do not.
 
 ## Broader design notes
 
@@ -81,9 +132,9 @@ locked across processes; do not run concurrent settings writers.
   network disclosure: ChatGPT catalog access may refresh credentials and make
   account requests; OpenRouter model availability and prices can change. Discovery
   is not model usage approval, cannot guarantee prices or availability, and may
-  require separate authorization for network activity. Until implemented, do not
-  promise a catalog; exact validated model entry is a possible fallback, subject
-  to the existing paid-use warning and activation disclosure.
+  require separate authorization for network activity. Catalog results may be
+  incomplete or unavailable; exact validated model entry is an alternative, subject
+  to the existing cost warning and activation disclosure.
 - Setup progress and outcome should distinguish busy, user cancellation, provider
   rejection, network failure, invalid response and local storage failure, without
   echoing sensitive provider errors. Cancellation should stop listening and

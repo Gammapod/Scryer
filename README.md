@@ -1,5 +1,11 @@
 # Scryer prototype
 
+> **Provider coordination:** Interactive CLI and normal desktop sessions
+> use an exclusive cooperative session lease. Standalone provider
+> commands use an operation lease; explicit desktop `--offline` remains available.
+> See the
+> [CLI guide](docs/cli.md) and [desktop host guide](docs/desktop-host.md).
+
 An exploratory console shell for searching a Markdown vault and composing
 experimental responses. Scryer compiles the vault into a temporary SQLite
 package at startup.

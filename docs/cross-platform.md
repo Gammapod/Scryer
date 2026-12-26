@@ -6,6 +6,12 @@ when_to_update: "When implementation, platform verification, dependencies, or su
 
 # Cross-platform support matrix
 
+**Provider coordination:** Interactive CLI, standalone provider login/logout,
+`--chatgpt-models`, and the live ChatGPT decision experiment use an exclusive
+cooperative provider lease. Offline checks do not establish live provider behavior.
+Normal desktop startup uses a session lease and the desktop selection store.
+Explicit desktop offline and local CLI development paths remain available.
+
 The intended desktop targets are Windows, macOS and Linux, with the CLI also
 supported. Avalonia provides cross-platform UI infrastructure, but that does not
 establish Scryer support. This matrix tracks repository capabilities and evidence,
@@ -22,12 +28,12 @@ status and a verification caveat. Absence of evidence is not evidence of failure
 | --- | --- | --- | --- |
 | CLI and core workflows | Implemented; offline checks exist, release/platform coverage unverified | Implemented shared code; platform operation unverified | Implemented shared code; platform operation unverified |
 | Avalonia view with synthetic session | Experimental; desktop checks require a usable session and do not prove visual fidelity | Shared view; platform execution unverified | Shared view; platform execution unverified |
-| Real desktop session host | `src/Scryer.Desktop` foundation: experimental, saved ChatGPT only; live compatibility unverified | Not implemented as a supported host | Not implemented as a supported host |
-| Desktop provider/model setup and consent UI | Standard startup uses saved ChatGPT and two approvals; opt-in `--offline --settings` offers an amber panel for exact-model setup, saved switching and confirmed removal. No discovery or saved-model changes; frontend lifecycle and visuals unproven | Not implemented | Not implemented |
-| Desktop live OpenRouter | Opt-in settings host has an OpenRouter path; live compatibility unverified | Not implemented by supported host | Not implemented by supported host |
-| Desktop offline and in-session provider switching | Explicit `--offline` startup; switching available only in opt-in settings host, with separate approval; synthetic checks only | Shared offline path; host and platform execution unverified | Shared offline path; host and platform execution unverified |
-| Saved-provider settings host adapter | Opt-in `--offline --settings` service and panel show active/saved/offline state and support setup, saved switching, offline and confirmed removal; discovery unavailable; real credential behavior unverified | Windows credential adapter unsupported | Windows credential adapter unsupported |
-| Desktop OAuth setup, cancellation and local removal | Opt-in service and panel implemented; synthetic service checks only; frontend lifecycle, visuals and live OAuth unproven | Not implemented | Not implemented |
+| Real desktop session host | Experimental normal startup restores approved exact ChatGPT or OpenRouter selection, or starts offline with settings; synthetic checks only | Not implemented as a supported host | Not implemented as a supported host |
+| Desktop provider/model setup and consent UI | Normal startup retains two approvals and enables settings; one-time legacy ChatGPT import has separate confirmation. `--settings` is retired. UI interaction and live behavior remain under verification | Not implemented | Not implemented |
+| Desktop live OpenRouter | Exact saved selection can be approved at normal startup; live compatibility unverified | Not implemented by supported host | Not implemented by supported host |
+| Desktop offline and in-session provider switching | Explicit `--offline` is local-only without settings; normal offline startup has settings, with separate approval for switching; synthetic checks only | Shared offline path; host and platform execution unverified | Shared offline path; host and platform execution unverified |
+| Saved-provider settings host adapter | Normal service supports saved selection, credential-only connection, separately approved model changes and authorized discovery. ChatGPT refresh can retain a recovery marker; cooperative lease and directory power-loss durability have limits. | Windows credential adapter unsupported | Windows credential adapter unsupported |
+| Desktop OAuth setup, cancellation and local removal | Service and panel implemented; synthetic service checks only; frontend lifecycle, visuals and live OAuth unproven | Not implemented | Not implemented |
 | OpenRouter remote key deletion | Not implemented; documented API requires a separate management key; use OpenRouter key management | Same | Same |
 | CLI ChatGPT authentication/model selection | Implemented; live refresh, reauthorization and sign-out unverified | Not implemented credential storage | Not implemented credential storage |
 | CLI guided OpenRouter credential management | Implemented; live operation unverified | Experimental Keychain flow; not verified on a real Mac | Not implemented |

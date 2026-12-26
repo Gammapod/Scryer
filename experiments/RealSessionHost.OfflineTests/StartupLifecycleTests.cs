@@ -9,6 +9,9 @@ internal static class StartupLifecycleTests
     public static async Task RunAsync()
     {
         await OfflineDoesNotReadSelectionAsync();
+        await SavedOfflineRechecksAsync();
+        await ProductionBackendRejectsMissingSnapshotAsync();
+        await FullSnapshotRechecksAsync();
         await MismatchedSelectionStopsAsync();
         await DeclinedCompileStopsAsync();
         await DeclinedStartDisposesPackageAsync();
@@ -23,13 +26,40 @@ internal static class StartupLifecycleTests
         await ConcurrentDisposeWithoutTransferAsync();
     }
 
+    private static async Task FullSnapshotRechecksAsync()
+    {
+        var original = new DurableProviderConfiguration("chatgpt", "fake-model", "inactive");
+        foreach (var beforeCompile in new[] { true, false })
+        {
+            var backend = new Backend { Configuration = original };
+            var request = Request with { EnableSavedSettings = true, Snapshot = new(original) };
+            await using var lifecycle = new StartupLifecycle(request, backend);
+            await lifecycle.PrepareAsync();
+            if (!beforeCompile) await lifecycle.CompileAsync(true);
+            backend.Configuration = original with { OpenRouterModel = "changed" };
+            await ExpectFailureAsync(() => beforeCompile ? lifecycle.CompileAsync(true) : lifecycle.StartAsync(true), "inactive model changed");
+            Check(backend.Starts == 0 && backend.Compiles == (beforeCompile ? 0 : 1) &&
+                backend.Package.Disposals == (beforeCompile ? 0 : 1), "full snapshot mismatch stops and cleans up");
+        }
+        foreach (var initial in new DurableProviderConfiguration?[] { null, DurableProviderConfiguration.Offline })
+        {
+            var backend = new Backend { Configuration = initial };
+            var request = new LaunchRequest(new("offline", ""), "synthetic") { EnableSavedSettings = true, Snapshot = new(initial) };
+            await using var lifecycle = new StartupLifecycle(request, backend);
+            await lifecycle.PrepareAsync();
+            backend.Configuration = initial is null ? DurableProviderConfiguration.Offline : null;
+            await ExpectFailureAsync(() => lifecycle.CompileAsync(true), "offline presence changed");
+            Check(backend.Compiles == 0, "absent and explicit offline differ");
+        }
+    }
+
     private static async Task OfflineDoesNotReadSelectionAsync()
     {
         var bundled = OfflineLaunch.Resolve(false, ".");
         Check(bundled.Bundled && bundled.Selection == new RequestedSelection("offline", ""),
             "explicit offline bundled request");
-        Check(OfflineLaunch.TryResolve(["--offline", "--settings"], ".", out var configured) &&
-            configured is { EnableSavedSettings: true, Bundled: true } &&
+        Check(!OfflineLaunch.TryResolve(["--offline", "--settings"], ".", out _) &&
+            !OfflineLaunch.TryResolve(["--settings"], ".", out _) &&
             !OfflineLaunch.TryResolve(["--offline", "--settings", "--settings"], ".", out _) &&
             !OfflineLaunch.TryResolve(["--offline", "--unknown"], ".", out _),
             "explicit offline settings parsing");
@@ -41,6 +71,27 @@ internal static class StartupLifecycleTests
         Check(backend.Reads == 0 && backend.Compiles == 1 && backend.Starts == 1,
             "offline must bypass saved selection without bypassing approvals");
         Console.WriteLine("PASS LIFECYCLE offline starts without saved selection after approvals");
+    }
+
+    private static async Task SavedOfflineRechecksAsync()
+    {
+        var offline = new RequestedSelection("offline", "");
+        var backend = new Backend { Saved = offline };
+        await using var lifecycle = new StartupLifecycle(new LaunchRequest(offline, "synthetic") { EnableSavedSettings = true }, backend);
+        await lifecycle.PrepareAsync();
+        await lifecycle.CompileAsync(true);
+        backend.Saved = Selection;
+        await ExpectFailureAsync(() => lifecycle.StartAsync(true), "saved offline changed before start");
+        Check(backend.Reads == 3 && backend.Starts == 0 && backend.Package.Disposals == 1,
+            "saved offline must be rechecked and fail closed");
+    }
+
+    private static async Task ProductionBackendRejectsMissingSnapshotAsync()
+    {
+        var request = new LaunchRequest(new("offline", ""), "synthetic") { EnableSavedSettings = true };
+        await ExpectFailureAsync(() => new DesktopStartupBackend().StartAsync(request, new Package()),
+            "production settings startup without complete snapshot");
+        Console.WriteLine("PASS LIFECYCLE production settings startup requires complete snapshot");
     }
 
     private static void Check(bool condition, string message)
@@ -281,6 +332,7 @@ internal static class StartupLifecycleTests
     private sealed class Backend : IStartupBackend
     {
         public RequestedSelection Saved { get; set; } = Selection;
+        public DurableProviderConfiguration? Configuration { get; set; }
         public bool BlockCompile { get; init; }
         public bool BlockStart { get; init; }
         public bool FailCompile { get; init; }
@@ -297,6 +349,7 @@ internal static class StartupLifecycleTests
         public TaskCompletionSource StartEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseStart { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<RequestedSelection> ReadSavedSelectionAsync() { Reads++; return Task.FromResult(Saved); }
+        public Task<DurableProviderConfiguration?> ReadSavedConfigurationAsync() { Reads++; return Task.FromResult(Configuration); }
         public async Task<IStartupPackage> CompileAsync(LaunchRequest request)
         {
             Compiles++;

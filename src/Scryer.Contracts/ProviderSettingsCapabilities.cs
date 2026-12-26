@@ -1,6 +1,6 @@
 namespace Scryer;
 
-// Proposed frontend seam only. No implementation or desktop integration is implied.
+// Experimental frontend seam; inspect capability flags and the host's actual support.
 // All IDs are opaque host-issued identifiers, not credentials or bearer secrets.
 public enum ProviderPlatformSupport { Supported, Unsupported, Unknown }
 public enum ModelDiscoverySupport { Available, Unavailable, Unknown }
@@ -27,7 +27,13 @@ public sealed record ProviderCapability(
     bool SupportsExactModelEntry,
     bool SupportsSavedSwitch,
     bool SupportsNewAccount,
-    bool SupportsRemoval);
+    bool SupportsRemoval)
+{
+    public bool SupportsSavedModelChange { get; init; }
+    public bool HasLocalCredential { get; init; }
+    public bool ConnectionRecoveryRequired { get; init; }
+    public bool SupportsConnection { get; init; }
+}
 public sealed record ProviderCapabilitiesSnapshot(
     IReadOnlyList<ProviderCapability> Providers,
     ProviderConfiguration? Active)
@@ -43,11 +49,17 @@ public sealed record ModelDiscoveryDisclosure(
     bool MayRefreshCredentials,
     bool MayMakeAccountRequests,
     bool AvailabilityAndPricesMayChange,
-    bool RequiresNetworkAuthorization);
+    bool RequiresNetworkAuthorization)
+{
+    public bool ResultsMayBeIncomplete { get; init; }
+}
 public sealed record DiscoveredModel(string Id, string? DisplayName);
 public sealed record ModelDiscoveryResult(
     ProviderOperationStatus Status,
-    IReadOnlyList<DiscoveredModel> Models);
+    IReadOnlyList<DiscoveredModel> Models)
+{
+    public bool ResultsMayBeIncomplete { get; init; }
+}
 
 public sealed record ActivationDisclosure(
     ProviderConfiguration Configuration,
@@ -86,7 +98,7 @@ public sealed record RemovalResult(
     PriorConfigurationState PriorConfiguration);
 
 /// <summary>
-/// An unimplemented contract for a host that owns all settings and inquiry access.
+/// A contract for a host that owns all settings and inquiry access.
 /// The host must reject changes while an inquiry is active. Results contain no
 /// credentials or unsanitized provider errors.
 /// </summary>
@@ -100,9 +112,20 @@ public interface IProviderSettingsCapabilities
     Task<ModelDiscoveryResult> DiscoverModelsAsync(
         string provider, bool networkAuthorized, CancellationToken cancellationToken);
 
+    // Explicitly opens account authorization and saves only a create-only credential.
+    // Does not select a model or authorize inference.
+    Task<ActivationResult> ConnectAccountAsync(
+        string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken) =>
+        Task.FromResult(new ActivationResult(ProviderOperationStatus.Unsupported, PriorConfigurationState.Unchanged));
+
     // Uses exactly the saved provider and model, without starting OAuth.
     Task<PreparationResult> PrepareSavedSwitchAsync(
         string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken);
+
+    // Stages an exact model for an existing saved account; approval is separate.
+    Task<PreparationResult> PrepareSavedModelChangeAsync(
+        ProviderConfiguration configuration, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken) =>
+        Task.FromResult(new PreparationResult(ProviderOperationStatus.Unsupported, null, PriorConfigurationState.Unchanged));
 
     // Explicit new account setup may open a browser; must not overwrite a saved account.
     // Exact model entry remains subject to validation and the activation disclosure.

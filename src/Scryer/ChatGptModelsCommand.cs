@@ -2,7 +2,14 @@ namespace Scryer;
 
 public static class ChatGptModelsCommand
 {
-    public static async Task<int> RunAsync(TextWriter output, TextWriter error)
+    public static Task<int> RunAsync(TextWriter output, TextWriter error)
+    {
+        error.WriteLine("ChatGPT model listing requires an explicitly held provider lease.");
+        return Task.FromResult(1);
+    }
+
+    public static async Task<int> RunAsync(TextWriter output, TextWriter error,
+        ProviderConfigurationStore configurationStore, ProviderConfigurationStore.ProviderLease lease)
     {
         if (!OperatingSystem.IsWindows())
         {
@@ -11,11 +18,9 @@ public static class ChatGptModelsCommand
         }
         try
         {
-            var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException();
-            var store = new ChatGptWindowsCredentialStore(Path.Combine(root, "Scryer"));
+            var store = new ChatGptWindowsCredentialStore(configurationStore.DirectoryPath);
             using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-            var credentials = await ChatGptTokenRefresh.EnsureFreshAsync(store, client, DateTimeOffset.UtcNow, CancellationToken.None);
+            var credentials = await ChatGptTokenRefresh.EnsureFreshAsync(store, configurationStore, lease, client, DateTimeOffset.UtcNow, CancellationToken.None);
             var models = await new ChatGptModelCatalog(client).ListAsync(credentials.AccessToken, CancellationToken.None);
             foreach (var model in models)
                 output.WriteLine($"{Clean(model.Slug)} — {Clean(model.DisplayName)}");

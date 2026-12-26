@@ -7,6 +7,8 @@ namespace RealSessionHost;
 internal interface IStartupBackend
 {
     Task<RequestedSelection> ReadSavedSelectionAsync();
+    Task<DurableProviderConfiguration?> ReadSavedConfigurationAsync() =>
+        throw new NotSupportedException("Full configuration verification is unavailable.");
     Task<IStartupPackage> CompileAsync(LaunchRequest request);
     Task<IHostedSession> StartAsync(LaunchRequest request, IStartupPackage package);
 }
@@ -36,9 +38,12 @@ internal sealed class StartupLifecycle(LaunchRequest request, IStartupBackend ba
 
     private async Task VerifyAsync()
     {
-        if (request.Selection == new RequestedSelection("offline", "")) return;
-        if (request.Selection.Provider != "chatgpt" ||
-            await backend.ReadSavedSelectionAsync().ConfigureAwait(false) != request.Selection)
+        if (!request.EnableSavedSettings && request.Selection == new RequestedSelection("offline", "")) return;
+        if (!SavedLaunch.IsValidSelection(request.Selection) ||
+            (request.Snapshot is not null
+                ? await backend.ReadSavedConfigurationAsync().ConfigureAwait(false) != request.Snapshot.Configuration ||
+                  LegacyDesktopImport.Selection(request.Snapshot.Configuration ?? DurableProviderConfiguration.Offline) != request.Selection
+                : await backend.ReadSavedSelectionAsync().ConfigureAwait(false) != request.Selection))
             throw new InvalidOperationException("Saved selection changed or is unsupported; no fallback.");
     }
 
@@ -158,6 +163,9 @@ internal sealed class DesktopStartupBackend : IStartupBackend
     public Task<RequestedSelection> ReadSavedSelectionAsync() =>
         new DesktopBackend(TextReader.Null, TextWriter.Null).ReadSavedSelectionAsync();
 
+    public Task<DurableProviderConfiguration?> ReadSavedConfigurationAsync() =>
+        Task.FromResult(DesktopBackend.ReadSavedConfiguration());
+
     public async Task<IStartupPackage> CompileAsync(LaunchRequest request) => await Task.Run<IStartupPackage>(() =>
     {
         var temp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", "opencode");
@@ -197,12 +205,15 @@ internal sealed class DesktopStartupBackend : IStartupBackend
     }).ConfigureAwait(false);
 
     public Task<IHostedSession> StartAsync(LaunchRequest request, IStartupPackage package) =>
-        Task.Run<IHostedSession>(() => new BackendSession(request.Selection.Provider == "offline"
-            ? request.EnableSavedSettings
-                ? DesktopInquiryHost.StartOfflineWithSavedSettings(package.Path, approved: true,
-                    SavedSettingsDirectory())
-                : DesktopInquiryHost.StartOffline(package.Path, approved: true)
-            : DesktopInquiryHost.Start(new DesktopInquiryStartRequest(package.Path, request.Selection.Model), approved: true)));
+        Task.Run<IHostedSession>(() => new BackendSession(request.EnableSavedSettings
+            && request.Snapshot is not null
+            ? DesktopInquiryHost.StartWithApprovedConfiguration(package.Path, request.Snapshot.Configuration,
+                approved: true, SavedSettingsDirectory())
+            : request.EnableSavedSettings
+                ? throw new InvalidOperationException("A complete approved configuration snapshot is required.")
+            : request.Selection == new RequestedSelection("offline", "")
+                ? DesktopInquiryHost.StartOffline(package.Path, approved: true)
+                : throw new InvalidOperationException("A saved provider requires coordinated settings.")));
 
     private static string SavedSettingsDirectory()
     {

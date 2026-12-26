@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Themes.Fluent;
 using Scryer.Desktop.View;
 using Scryer;
+using System.Runtime.InteropServices;
 
 namespace RealSessionHost;
 
@@ -14,13 +15,23 @@ internal static class Program
     {
         LaunchRequest? request;
         string? startupError = null;
+        if (args.Contains("--settings", StringComparer.Ordinal))
+        {
+            Console.Error.WriteLine("--settings is retired. Launch Scryer.Desktop normally to use provider settings, or use --offline for a local-only session.");
+            return 2;
+        }
+        if (args.Contains("--provider", StringComparer.Ordinal))
+        {
+            Console.Error.WriteLine("--provider is no longer supported. Select the provider and exact model in desktop settings, then launch normally.");
+            return 2;
+        }
         if (args.Length > 0 && args[0] == "--offline")
         {
             try
             {
                 if (!OfflineLaunch.TryResolve(args, Environment.CurrentDirectory, out request))
                 {
-                    Console.Error.WriteLine("Usage: Scryer.Desktop --offline [--settings] [--dev-compile]");
+                    Console.Error.WriteLine("Usage: Scryer.Desktop [--offline [--dev-compile] | --dev-compile | --vault <source-path>]");
                     return 2;
                 }
             }
@@ -31,10 +42,13 @@ internal static class Program
         {
             try
             {
-                var read = new DesktopStartupBackend().ReadSavedSelectionAsync;
+                var snapshot = LegacyDesktopImport.ResolveSnapshot(SavedSettingsDirectory(), ConfirmLegacyImport);
+                var selected = LegacyDesktopImport.Selection(snapshot.Configuration ?? DurableProviderConfiguration.Offline);
+                Func<Task<RequestedSelection>> read = () => Task.FromResult(selected);
                 request = args.Length == 0 ? SavedLaunch.ResolveBundled(read) : args[0] == "--dev-compile"
                     ? SavedLaunch.ResolveDevelopment(Environment.CurrentDirectory, read)
                     : SavedLaunch.Resolve(args[1], read);
+                request = request with { Snapshot = snapshot };
             }
             catch (DevelopmentSourceException ex)
             {
@@ -47,9 +61,9 @@ internal static class Program
                 startupError = SavedLaunch.Guidance;
             }
         }
-        else if (!LaunchRequest.TryParse(args, out request) || request.Selection.Provider != "chatgpt")
+        else
         {
-            Console.Error.WriteLine("Usage: Scryer.Desktop [--offline [--settings] [--dev-compile] | --dev-compile | --vault <source-path> | --provider chatgpt --model <exact-model> --vault <source-path>]");
+            Console.Error.WriteLine("Usage: Scryer.Desktop [--offline [--dev-compile] | --dev-compile | --vault <source-path>]");
             return 2;
         }
         HostApp.Request = request;
@@ -61,6 +75,30 @@ internal static class Program
         }
         finally { HostApp.Request = null; HostApp.StartupError = null; }
     }
+
+    private static string SavedSettingsDirectory()
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException("Local settings storage is unavailable.");
+        return Path.Combine(root, "Scryer");
+    }
+
+    private static bool ConfirmLegacyImport(string model)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Legacy import confirmation requires Windows.");
+        var answer = MessageBoxW(IntPtr.Zero,
+            $"Import the one-time legacy CLI ChatGPT model selection \"{model}\" into desktop provider settings?\n\n" +
+            "Yes imports selection metadata only; it does not authorize online use, which requires separate approvals.\n\n" +
+            "No records an offline desktop choice, without changing the CLI selection.",
+            "Scryer — import legacy selection", 0x00000124);
+        return InterpretLegacyImportAnswer(answer);
+    }
+
+    internal static bool InterpretLegacyImportAnswer(int answer) =>
+        answer switch { 6 => true, 7 => false, _ => throw new InvalidOperationException("Import confirmation was not answered.") };
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
     internal static int Run(string[] args, TextReader input, TextWriter output, IHostBackend backend)
     {
@@ -128,6 +166,50 @@ internal static class Program
     }
 }
 
+// The prompt runs outside the lease. Import performs its own exact-model recheck
+// under a newly acquired lease; a changed configuration is never silently approved.
+internal static class LegacyDesktopImport
+{
+    internal static RequestedSelection Resolve(string directory, Func<string, bool> approve)
+        => Selection(ResolveSnapshot(directory, approve).Configuration ?? DurableProviderConfiguration.Offline);
+
+    internal static ConfigurationSnapshot ResolveSnapshot(string directory, Func<string, bool> approve)
+    {
+        var store = new ProviderConfigurationStore(directory);
+        string? legacy;
+        using (store.AcquireLease())
+        {
+            if (store.RecoveryRequired) throw new InvalidOperationException("Provider settings require recovery.");
+            var current = store.LoadIfPresent();
+            if (current is not null) return new(current);
+            legacy = store.ReadLegacyChatGptModel();
+        }
+        if (legacy is null) return new(null);
+        if (!approve(legacy))
+        {
+            using var declinedLease = store.AcquireLease();
+            if (!store.DeclineLegacyChatGptImport(declinedLease, legacy))
+                throw new InvalidOperationException("Legacy or desktop selection changed during approval.");
+            return new(DurableProviderConfiguration.Offline);
+        }
+        using (var lease = store.AcquireLease())
+        {
+            var imported = store.ImportLegacyChatGpt(lease, legacy);
+            if (imported != new DurableProviderConfiguration("chatgpt", legacy, null))
+                throw new InvalidOperationException("Legacy selection changed during approval.");
+            return new(imported);
+        }
+    }
+
+    internal static RequestedSelection Selection(DurableProviderConfiguration saved) =>
+        new(saved.SelectedProvider, saved.SelectedProvider switch
+        {
+            "chatgpt" => saved.ChatGptModel ?? "",
+            "openrouter" => saved.OpenRouterModel ?? "",
+            _ => ""
+        });
+}
+
 internal sealed class DevelopmentSourceException(string message) : Exception(message);
 
 internal static class OfflineLaunch
@@ -136,10 +218,9 @@ internal static class OfflineLaunch
     {
         request = null;
         if (args.Length == 0 || args[0] != "--offline" ||
-            args.Skip(1).Any(x => x is not ("--settings" or "--dev-compile")) ||
+            args.Skip(1).Any(x => x != "--dev-compile") ||
             args.Distinct(StringComparer.Ordinal).Count() != args.Length) return false;
-        request = Resolve(args.Contains("--dev-compile", StringComparer.Ordinal), workingDirectory) with
-        { EnableSavedSettings = args.Contains("--settings", StringComparer.Ordinal) };
+        request = Resolve(args.Contains("--dev-compile", StringComparer.Ordinal), workingDirectory);
         return true;
     }
 
@@ -167,9 +248,9 @@ internal static class DevelopmentSource
 
 internal static class SavedLaunch
 {
-    internal const string Guidance = "Saved provider/model is missing, invalid, unsupported, or could not be read. " +
-        "No fallback was attempted. Run the Scryer CLI, use connect to select ChatGPT and its exact model, " +
-        "then close and relaunch the desktop. Provider/model settings are currently CLI-only.";
+    internal const string Guidance = "Desktop provider settings could not be read, may be in use, or require recovery. " +
+        "No fallback was attempted. Close other Scryer instances and use --offline for a local-only session. " +
+        "If a recovery marker exists, independently verify the affected credentials and configuration; do not delete the marker or retry provider use to bypass recovery.";
 
     internal static LaunchRequest ResolveDevelopment(string workingDirectory, Func<Task<RequestedSelection>> read) =>
         Resolve(DevelopmentSource.Resolve(workingDirectory), read) with { DevelopmentCompile = true };
@@ -180,11 +261,15 @@ internal static class SavedLaunch
     internal static LaunchRequest Resolve(string vault, Func<Task<RequestedSelection>> read)
     {
         var selection = read().GetAwaiter().GetResult();
-        if (selection.Provider != "chatgpt" || !RequestedSelection.Valid(selection.Model) ||
-            selection.Model.Length > 256 || selection.Model.Any(char.IsWhiteSpace))
+        if (!IsValidSelection(selection))
             throw new InvalidOperationException("Unsupported or invalid saved selection.");
-        return new(selection, Path.GetFullPath(vault));
+        return new(selection, Path.GetFullPath(vault)) { EnableSavedSettings = true };
     }
+
+    internal static bool IsValidSelection(RequestedSelection selection) =>
+        selection == new RequestedSelection("offline", "") ||
+        (selection.Provider is "chatgpt" or "openrouter" && RequestedSelection.Valid(selection.Model) &&
+         selection.Model.Length <= 256 && !selection.Model.Any(char.IsWhiteSpace));
 }
 
 internal sealed record RequestedSelection(string Provider, string Model)
@@ -193,8 +278,11 @@ internal sealed record RequestedSelection(string Provider, string Model)
         !string.IsNullOrWhiteSpace(value) && value == value.Trim() && !value.Any(char.IsControl);
 }
 
+internal sealed record ConfigurationSnapshot(DurableProviderConfiguration? Configuration);
+
 internal sealed record LaunchRequest(RequestedSelection Selection, string SourceVaultPath)
 {
+    internal ConfigurationSnapshot? Snapshot { get; init; }
     internal bool EnableSavedSettings { get; init; }
     internal bool DevelopmentCompile { get; init; }
     internal bool Bundled { get; init; }
@@ -231,12 +319,25 @@ internal interface IHostedSession : IAsyncDisposable
 
 internal sealed class DesktopBackend(TextReader input, TextWriter output) : IHostBackend
 {
+    internal static DurableProviderConfiguration? ReadSavedConfiguration()
+    {
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException("Settings unavailable.");
+        var store = new ProviderConfigurationStore(Path.Combine(root, "Scryer"));
+        using var lease = store.AcquireLease();
+        if (store.RecoveryRequired) throw new InvalidOperationException("Provider settings require recovery.");
+        return store.LoadIfPresent();
+    }
+
     public Task<RequestedSelection> ReadSavedSelectionAsync()
     {
         var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(root)) throw new InvalidOperationException("Settings unavailable.");
-        var saved = new ProviderSelectionStore(Path.Combine(root, "Scryer")).Load();
-        return Task.FromResult(new RequestedSelection(saved.Provider ?? "", saved.ChatGptModel ?? ""));
+        var store = new ProviderConfigurationStore(Path.Combine(root, "Scryer"));
+        using var lease = store.AcquireLease();
+        if (store.RecoveryRequired) throw new InvalidOperationException("Provider settings require recovery.");
+        var saved = store.Load();
+        return Task.FromResult(LegacyDesktopImport.Selection(saved));
     }
 
     public Task<IHostedSession> OpenVerifiedAsync(LaunchRequest request)

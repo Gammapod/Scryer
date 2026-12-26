@@ -16,6 +16,8 @@
     <ProjectReference Include="../Scryer.Contracts/Scryer.Contracts.csproj" />
     <InternalsVisibleTo Include="TwoCallChecks" />
     <InternalsVisibleTo Include="DesktopHostChecks" />
+    <InternalsVisibleTo Include="SavedProviderBackendChecks" />
+    <InternalsVisibleTo Include="DurableProviderConfigurationChecks" />
     <InternalsVisibleTo Include="PackageCleanupChecks" />
   </ItemGroup>
   <ItemGroup>

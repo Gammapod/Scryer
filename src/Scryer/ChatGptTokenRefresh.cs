@@ -6,9 +6,24 @@ namespace Scryer;
 // forwarded to a redirect target. Do not retry a successful rotating exchange.
 public static class ChatGptTokenRefresh
 {
+    public static Task<ChatGptSavedCredentials> EnsureFreshAsync(ChatGptWindowsCredentialStore store,
+        HttpClient client, DateTimeOffset now, CancellationToken cancellationToken)
+        => throw new ScryException("ChatGPT refresh requires an explicitly held provider lease.");
+
     public static async Task<ChatGptSavedCredentials> EnsureFreshAsync(ChatGptWindowsCredentialStore store,
+        ProviderConfigurationStore configurationStore, ProviderConfigurationStore.ProviderLease lease,
         HttpClient client, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(configurationStore);
+        ArgumentNullException.ThrowIfNull(lease);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var directory = Path.TrimEndingDirectorySeparator(configurationStore.DirectoryPath);
+        if (!string.Equals(directory, Path.TrimEndingDirectorySeparator(store.DirectoryPath), comparison) ||
+            !lease.Owns(Path.Combine(configurationStore.DirectoryPath, ".provider-settings.lock")))
+            throw new ScryException("A matching live provider lease is required.");
+        if (configurationStore.RecoveryRequired)
+            throw new ScryException("Provider recovery is required before ChatGPT credentials can be used.");
         FileStream heldLock;
         try { heldLock = store.AcquireRefreshLock(); }
         catch (IOException) { throw new ScryException("ChatGPT credentials are in use by another Scryer process."); }
@@ -25,6 +40,8 @@ public static class ChatGptTokenRefresh
                 return previous;
             if (refreshAt > now)
                 throw new ScryException("ChatGPT credentials cannot be refreshed yet; try again later.");
+            cancellationToken.ThrowIfCancellationRequested();
+            var marker = configurationStore.BeginProtectedWrite(lease);
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(30));
             using var request = new HttpRequestMessage(HttpMethod.Post, "https://auth.openai.com/api/accounts/oauth/token");
@@ -62,11 +79,14 @@ public static class ChatGptTokenRefresh
                     ExpiresIn = expires, SavedAt = DateTimeOffset.UtcNow, Scopes = scope,
                     EarliestRefreshAt = ReadEarliest(root)
                 };
+                if (!lease.Owns(Path.Combine(configurationStore.DirectoryPath, ".provider-settings.lock")))
+                    throw new ScryException("The provider lease was released during ChatGPT refresh; recovery is required.");
                 try { store.ReplaceAfterRefresh(replacement); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
                 {
                     throw new ScryException("ChatGPT refreshed credentials could not be saved; reauthorization may be required.");
                 }
+                marker.Complete();
                 return replacement;
             }
             catch (ScryException) { throw; }

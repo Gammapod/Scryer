@@ -2,7 +2,8 @@ namespace Scryer;
 
 // Selected explicitly by the application; it never falls back to OpenRouter.
 public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, HttpClient client, string model,
-    Action<string>? provisional = null, Func<bool>? provisionalEnabled = null, Func<bool>? requestLowReasoning = null) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
+    Action<string>? provisional = null, Func<bool>? provisionalEnabled = null, Func<bool>? requestLowReasoning = null,
+    ProviderConfigurationStore? configurationStore = null, ProviderConfigurationStore.ProviderLease? lease = null) : IEntryComposer, ISpeculationComposer, IApocryphaComposer, IOracleComposer, IEdgeWalkComposer, IStartSelector, ISingleScryComposer, ITwoCallSelector
 {
     public IReadOnlyList<string> SelectTwoCall(TwoCallRequest request)
     {
@@ -51,7 +52,9 @@ public sealed class ChatGptSavedComposer(ChatGptWindowsCredentialStore store, Ht
     {
         try
         {
-            var credentials = ChatGptTokenRefresh.EnsureFreshAsync(store, client, DateTimeOffset.UtcNow, CancellationToken.None)
+            if (configurationStore is null || lease is null)
+                throw new ScryException("ChatGPT requires an explicitly held provider lease.");
+            var credentials = ChatGptTokenRefresh.EnsureFreshAsync(store, configurationStore, lease, client, DateTimeOffset.UtcNow, CancellationToken.None)
                 .GetAwaiter().GetResult();
             var models = new ChatGptModelCatalog(client).ListAsync(credentials.AccessToken, CancellationToken.None)
                 .GetAwaiter().GetResult();

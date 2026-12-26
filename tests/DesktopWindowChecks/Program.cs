@@ -26,10 +26,11 @@ public sealed class TestApp : Application
     {
         var desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var backend = new Backend { Mismatch = Program.Scenario == "mismatch" };
-        var offline = Program.Scenario is "offline-settings" or "offline-plain";
-        var request = new LaunchRequest(offline ? new("offline", "") : new("chatgpt", "synthetic-model"), "synthetic-source")
-        { EnableSavedSettings = Program.Scenario == "offline-settings" };
+        var backend = new Backend { Mismatch = Program.Scenario is "mismatch" or "offline-settings-error" or "openrouter-error" };
+        var offline = Program.Scenario is "offline-settings" or "offline-plain" or "offline-settings-error";
+        var provider = Program.Scenario == "openrouter-error" ? "openrouter" : "chatgpt";
+        var request = new LaunchRequest(offline ? new("offline", "") : new(provider, "synthetic-model"), "synthetic-source")
+        { EnableSavedSettings = Program.Scenario is "offline-settings" or "offline-settings-error" or "openrouter-error" };
         Window? sessionWindow = null;
         var failed = false;
         var shutdowns = 0;
@@ -51,6 +52,10 @@ public sealed class TestApp : Application
                 {
                     await Wait(() => message.Text!.Contains("could not complete"));
                     Check(!approve.IsEnabled && backend.Compiles == 0 && backend.Starts == 0, "mismatch fails closed");
+                    if (Program.Scenario is "offline-settings-error" or "openrouter-error")
+                        Check(message.Text!.Contains("--offline") && message.Text.Contains("recovery") &&
+                            !message.Text.Contains("--settings") && !message.Text.Contains("Scryer CLI"),
+                            "provider-neutral failure guidance");
                     Click(decline);
                 }
                 else
@@ -62,8 +67,11 @@ public sealed class TestApp : Application
                         message.Text.Contains("no provider is connected") && message.Text.Contains("model-dependent actions are unavailable"),
                         "offline disclosure shows request");
                     if (request.EnableSavedSettings)
-                        Check(message.Text.Contains("new account setup") && message.Text.Contains("saved switching") &&
-                            message.Text.Contains("confirmed removal") && message.Text.Contains("model discovery is unavailable") &&
+                        Check(message.Text.Contains("credential-only connection") && message.Text.Contains("saved switching") &&
+                            message.Text.Contains("exact-model selection and change") && message.Text.Contains("confirmed removal") &&
+                            message.Text.Contains("OpenRouter and ChatGPT model discovery require separate network authorization") &&
+                            message.Text.Contains("cancellation or failure during refresh may require recovery") &&
+                            message.Text.Contains("Connection alone does not activate a model") &&
                             message.Text.Contains("separate approval") && message.Text.Contains("removal requires confirmation"),
                             "settings disclosure describes capabilities and approvals");
                     else

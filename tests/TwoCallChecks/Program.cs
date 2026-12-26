@@ -13,7 +13,10 @@ using ScourStore;
         if (OperatingSystem.IsWindows())
             store.SaveNew("synthetic-client", "synthetic-subject",
                 new UnvalidatedChatGptTokens("synthetic-access", "synthetic-id", "synthetic-refresh", 3600, []));
-        var saved = new ChatGptSavedComposer(store, new HttpClient(handler), "mock");
+        var configuration = new ProviderConfigurationStore(directory);
+        using var lease = configuration.AcquireLease();
+        var saved = new ChatGptSavedComposer(store, new HttpClient(handler), "mock",
+            configurationStore: configuration, lease: lease);
         string? error = null;
         try { saved.Oracle(packet, oversized); }
         catch (ScryException e) { error = e.Message; }

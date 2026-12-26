@@ -48,6 +48,35 @@ if (!calls.SequenceEqual(new[] { "chat-reasoning:model-a:True", "chat-reasoning:
     throw new Exception("ChatGPT reasoning menu dispatch failed.");
 Console.WriteLine("PASS: SETTINGS ChatGPT reasoning choices");
 
+var recoveryDir = Path.Combine(Path.GetTempPath(), "scryer-selection-recovery-" + Guid.NewGuid().ToString("N"));
+try
+{
+    Directory.CreateDirectory(recoveryDir);
+    var selectionStore = new ProviderSelectionStore(recoveryDir);
+    selectionStore.Save(new("chatgpt", "model-a"));
+    var marker = Path.Combine(recoveryDir, ProviderConfigurationStore.FileName + ".recovery");
+    File.WriteAllText(marker, "synthetic");
+    foreach (Action operation in new Action[] { () => selectionStore.Load(), () => selectionStore.Save(new(null, null)) })
+    {
+        var blocked = false;
+        try { operation(); }
+        catch (ProviderRecoveryRequiredException) { blocked = true; }
+        if (!blocked) throw new Exception("Recovery marker did not block legacy selection.");
+    }
+    File.Delete(marker);
+    if (selectionStore.Load() != new ProviderSelection("chatgpt", "model-a"))
+        throw new Exception("Blocked selection write changed the saved selection.");
+    Directory.CreateDirectory(marker);
+    try
+    {
+        try { selectionStore.Load(); throw new Exception("Unreadable recovery marker was ignored."); }
+        catch (ProviderRecoveryRequiredException) { }
+    }
+    finally { Directory.Delete(marker); }
+    Console.WriteLine("PASS: SETTINGS recovery marker blocks legacy selection");
+}
+finally { Directory.Delete(recoveryDir, recursive: true); }
+
 var dir = Path.Combine(Path.GetTempPath(), "scryer-settings-" + Guid.NewGuid().ToString("N"));
 try
 {

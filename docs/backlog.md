@@ -12,27 +12,107 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `5bfc208` — further frontend work - can now compile vault, connect to provider, etc.
+**Latest commit:** `5a814c4` — Provider connection menu.
 
 ## Now
 
-**Provider settings integration:** The explicit Windows `--offline --settings`
-desktop mode exposes a typed service for staged OAuth setup, saved switching,
-offline and confirmed removal; model discovery and saved-model changes are
-unavailable. An optional amber panel presents active/saved/offline status and
-these operations with exact-model setup. It is available only through the opt-in
-host; frontend lifecycle and visuals and live OAuth remain unproven. There is no
-migration from the CLI's separate selection file.
+**Desktop launch follow-ups:** Independently review actual dependency advisories
+before distribution; the current offline durable-store test reports NU1903 for
+YamlDotNet 18.1.0 (GHSA-r5w3-c3gf-w53h). This warning is not an exploitability
+assessment. Provide a recovery experience that independently verifies
+ambiguous writes without automatically clearing markers. Document direct
+OpenRouter remote-revocation limitations and consider a key-settings link; local
+credential removal is not remote revocation. Maintain and review any future
+budget-default policy for freshness, price and availability rather than inferring
+cost from model names. Add UI interaction tests beyond synthetic host checks.
+Cooperative leases do not constrain older binaries, direct APIs or hostile
+processes, and are not an OS sandbox.
+
+**Unified launch review:** Normal desktop launch now enables settings and starts
+with the approved exact saved provider/model or offline. An absent desktop store
+offers an explicitly confirmed one-time import of the legacy ChatGPT selection;
+decline records offline, both under lease and recovery marker. `--settings` and
+legacy `--provider` are rejected with guidance; `--offline` stays local-only.
+Two source/package approvals remain. Synthetic offline checks do not establish
+native dialog interaction, live compatibility, grounding or published packaging.
+The composition host's startup failure guidance now directs both providers and
+saved-offline sessions to local-only `--offline` and independent recovery; it
+does not diagnose the specific cause or replace a dedicated recovery workflow.
+Normal startup rechecks the full desktop configuration, including inactive
+models and absent versus offline, through approval and under the session lease.
+Older public selection-only host APIs remain callable and do not provide this
+full-snapshot guarantee; review their compatibility and eventual retirement.
+
+**Provider coordination:** The shipped CLI enables interactive sessions
+and `--chatgpt-models` with an exclusive provider lease. Standalone login/logout
+also holds the lease and a recovery marker; the live ChatGPT decision experiment
+holds the lease through refresh, catalog and decision calls. Unconfirmed credential
+operations, including some cancellations, retain the marker and require independent
+recovery. Explicit local development commands and `--version` remain available.
+Normal desktop settings startup and plain `--offline` are available. No fallback is attempted.
+This is temporary and significant:
+the single-directory lease is implemented for the injected settings backend and
+synthetic and standard saved-ChatGPT desktop session lifetime, but is not wired
+through all production provider sessions or cached credentials. An explicit lease-bearing ChatGPT refresh API
+places a marker before rotation and retains it on ambiguous failure; production
+is wired to standard saved-ChatGPT and desktop settings composers and standalone
+model listing. Desktop settings borrows the host-owned session lease.
+Cooperative two-process exclusion is checked on Windows, not forced-crash recovery.
+The refresh lease must be held throughout the full provider session. Direct lower-level APIs and older binaries
+can bypass cooperative coordination; it is not a security sandbox.
+The broad `tests/Scryer.Tests` suite now passes 526 checks using a test-only CLI
+executable built from production startup source. Its subprocesses use fresh
+synthetic settings roots, disable system credential stores and deny provider
+HTTP. This is not a test of the production executable's actual user-directory
+resolution, live provider behavior or an OS network sandbox.
+
+**Provider settings integration:** Normal Windows desktop startup
+(also `--dev-compile` or `--vault <path>`) exposes a typed service for staged OAuth setup, saved switching,
+separately approved saved-model changes, offline and confirmed removal; typed
+OpenRouter and ChatGPT discovery are experimental and separately authorized.
+The typed service now supports credential-only
+connection and connected-without-model status. The typed backend now uses a
+write-ahead marker to block ambiguous credential/configuration writes across
+restart. Legacy selection reads and writes check a pre-existing marker, but that
+check is not a lease and older binaries and direct APIs share credentials.
+Cross-entry-point enforcement and independent verification remain blockers;
+other entry points must not be used to bypass the block. Marker file contents
+are flushed; directory-entry power-loss durability is not guaranteed. An
+optional amber panel presents active/saved/offline status, credential-only
+connection, exact saved-model selection and change, confirmed credential-only
+removal and separately authorized provider discovery. Frontend lifecycle and
+visuals and live OAuth remain under verification. The CLI's separate selection
+can be imported only through the explicitly confirmed one-time offer described above.
 Synthetic offline checks cover proposal expiry, cancellation and ambiguous commit
 recovery, not live provider compatibility. Credential and configuration stores are
-not atomic together. Confirmed credentials with indeterminate model writes can
-be reconciled offline and require fresh approval; indeterminate credential writes
-require independent recovery and block settings changes in that host. After
+not atomic together. Indeterminate writes require independent recovery; no
+in-app marker-clear workflow exists. After
 confirmed ChatGPT revocation the service attempts to delete only a cleared file
 under the refresh lock; cleanup failure can block new login. ChatGPT staging can
 create a local host-identity file. OpenRouter local removal
 cannot be described as remote revocation; documented deletion requires a separate
 management key, which this work does not request. No live calls were made.
+OpenRouter discovery requires separate network authorization and a saved key,
+and returns at most a bounded first page without selecting a model. The user
+reports manually finding ChatGPT and OpenRouter models and switching between them
+in the current UI without typing model names. This was not independently reproduced
+and does not establish comprehensive live compatibility, grounding or pricing. The
+ChatGPT discovery adapter now uses the session lease and cancellable refresh,
+then a bounded sanitized catalog request. Cancellation or failure during a
+rotating refresh can retain a recovery marker and disconnect; recovery takes
+precedence over cancellation and requires independent review. The disclosure
+identifies the credentials, network address and refresh risk. Windows synthetic
+credential and mocked HTTP checks cover the host/backend path; broader live
+compatibility, provider behavior and frontend handling remain unverified. The user has
+updated the frontend to prioritize recovery and is verifying it separately.
+There is no automatic marker clearing or retry.
+A budget-friendly automatic
+default needs a maintained, reviewed provider-specific policy with freshness,
+price and availability handling; no prices, free status or fallback are assumed.
+The evidence-backed conservative default is no automatic selection: keep an
+existing exact saved choice or ask the user to choose, with separate activation
+approval. Sorting or suggesting discovered IDs can aid selection but cannot
+establish cost, availability or suitability.
 
 The startup disclosure now describes these settings capabilities rather than
 claiming setup and removal are unavailable. Synthetic startup-window scenarios

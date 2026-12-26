@@ -78,7 +78,7 @@ internal sealed class StartupWindow : Window
                 "The package is not an access-control boundary.\n\n" +
                 (request.Selection.Provider == "offline"
                     ? "Offline session: no provider is connected; model-dependent actions are unavailable." +
-                      (request.EnableSavedSettings ? " The experimental provider settings service is enabled: new account setup, saved switching, offline and confirmed removal are supported; model discovery is unavailable. Setup or switching requires separate approval, and removal requires confirmation." : "")
+                      (request.EnableSavedSettings ? " The experimental provider settings service is enabled: credential-only connection, saved switching, exact-model selection and change, offline and confirmed removal are supported. OpenRouter and ChatGPT model discovery require separate network authorization. ChatGPT discovery may refresh credentials; cancellation or failure during refresh may require recovery. Connection alone does not activate a model; switching or model selection requires separate approval, and removal requires confirmation." : "")
                     : DesktopInquiryHost.StartupDisclosure +
                       "\n\nThe saved selection will be checked again; there is no provider or model fallback.");
             approvalStage = 1;
@@ -158,13 +158,17 @@ internal sealed class StartupWindow : Window
         if (closing) return;
         approvalStage = 0;
         approve.IsEnabled = false;
-        message.Text = (request.Bundled ? "Startup could not complete. The bundled package may be missing, corrupt or unsupported; use a correctly built application. " :
-            "Startup could not complete. Check the source path. ") + (request.Selection.Provider == "offline"
-            ? (request.EnableSavedSettings
-                ? "The saved-settings service requires Windows and a readable provider-configuration.json. Start without --settings to remain offline. Close this window to release any resources."
-                : "No provider was selected. Close this window to release any resources.")
-            : "Check the saved ChatGPT provider and exact model. " +
-            "If settings are missing or changed, use connect in the Scryer CLI to select ChatGPT and its exact model, " +
-            "then close and relaunch. No fallback was attempted. Close this window to release any resources.");
+        message.Text = StartupFailureMessage(request);
     }
+
+    internal static string StartupFailureMessage(LaunchRequest request) =>
+        (request.Bundled
+            ? "Startup could not complete. The bundled package may be missing, corrupt or unsupported; use a correctly built application. "
+            : "Startup could not complete. Check the source path. ") +
+        (request.EnableSavedSettings || request.Selection.Provider != "offline"
+            ? "Desktop provider settings may be unavailable, changed, in use by another instance, or require recovery. " +
+              "Close other Scryer instances; use --offline for a local-only session without settings. " +
+              "If a recovery marker exists, independently verify the affected credentials and configuration; do not delete the marker or bypass recovery. " +
+              "No provider or model fallback was attempted. Close this window to release resources."
+            : "No provider was selected. Close this window to release resources.");
 }

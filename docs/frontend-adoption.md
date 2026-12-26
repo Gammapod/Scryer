@@ -40,9 +40,11 @@ is work or a decision, not permission to redesign it. The
   launch working directory `Contents`; no-argument desktop startup uses an
   embedded precompiled package without compilation or fallback. Both retain
   approvals. Packaged-build verification and recovery remain open; bundling is
-  not secrecy. The opt-in Windows settings host now has a limited amber provider
-  panel; model discovery and changing a saved model remain unavailable. Frontend
-  lifecycle, visuals and live OAuth remain unproven.
+  not secrecy. The opt-in Windows settings host has an amber provider panel with
+  credential-only connection and removal, separately approved exact-model changes,
+  and separately authorized OpenRouter and ChatGPT discovery. ChatGPT refresh
+  can leave a recovery marker on cancellation or failure.
+  Frontend lifecycle, visuals and live OAuth remain under verification.
 - [ ] Preserve explicit disclosure and approval before compilation and before
   starting a provider-backed session, including recipient, data, potential
   multiple automatic calls and cost. Decline must not start the corresponding work.

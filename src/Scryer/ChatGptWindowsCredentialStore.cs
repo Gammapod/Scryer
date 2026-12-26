@@ -20,6 +20,7 @@ public sealed class ChatGptSavedCredentials
 // ID token before calling SaveNew. Existing files are never replaced.
 public sealed class ChatGptWindowsCredentialStore(string directory)
 {
+    internal string DirectoryPath => Path.GetFullPath(directory);
     private string CredentialPath => Path.Combine(directory, "chatgpt-credentials.bin");
     public bool HasCredentials => File.Exists(CredentialPath);
 

@@ -34,3 +34,24 @@ if (ProviderMenuPresentation.ActiveName(offline) != "Offline" ||
     ProviderMenuPresentation.ActiveName(other) != "other")
     throw new Exception("Provider label must reflect the host's active selection, including unknown providers.");
 Console.WriteLine("CONTRACT provider label reflects active selection passed");
+
+var capability = new ProviderCapability("chatgpt", ProviderPlatformSupport.Supported, false, null,
+    ModelDiscoverySupport.Unavailable, true, false, false, true)
+{
+    HasLocalCredential = true, SupportsConnection = true, SupportsSavedModelChange = true
+};
+if (ProviderMenuPresentation.AccountState(capability, false) != "Credentials saved; no model selected" ||
+    !ProviderMenuPresentation.CanRemove(capability, false) ||
+    !ProviderMenuPresentation.CanChooseModel(capability, false) ||
+    ProviderMenuPresentation.CanConnect(capability, false))
+    throw new Exception("Credential-only accounts must permit model selection and removal, not another connection.");
+if (ProviderMenuPresentation.CanRemove(capability, true) ||
+    ProviderMenuPresentation.CanChooseModel(capability, true) ||
+    ProviderMenuPresentation.CanConnect(capability with { HasLocalCredential = false }, true))
+    throw new Exception("Recovery must block credential and model changes.");
+if (ProviderMenuPresentation.AccountState(capability, true) != "Recovery required; account status unavailable")
+    throw new Exception("Recovery must not imply that suppressed credentials were removed.");
+var recoverableSaved = capability with { SavedConfiguration = new("chatgpt", "example"), SupportsSavedSwitch = true, ConnectionRecoveryRequired = true };
+if (ProviderMenuPresentation.CanSwitch(recoverableSaved, false))
+    throw new Exception("A provider requiring recovery must not offer switching.");
+Console.WriteLine("CONTRACT credential-only and recovery presentation passed");

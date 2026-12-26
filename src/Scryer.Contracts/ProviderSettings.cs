@@ -7,6 +7,9 @@ public sealed record ProviderSettingsSnapshot(ProviderConfiguration? Active,
     IReadOnlyList<ProviderConfiguration> Saved)
 {
     public bool RecoveryRequired { get; init; }
+    // Local credential presence only; does not validate credentials remotely.
+    public IReadOnlyList<string> ConnectedProviders { get; init; } = [];
+    public IReadOnlyList<string> ConnectionRecoveryProviders { get; init; } = [];
 }
 public sealed record ProviderSetupProposal(Guid Id, ProviderConfiguration Configuration, string Disclosure)
 {

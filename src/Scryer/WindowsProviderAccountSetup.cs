@@ -38,8 +38,29 @@ public sealed class WindowsProviderAccountSetup
         if ((configuration.Provider == "chatgpt" ? current.ChatGptModel : current.OpenRouterModel) is not null)
             throw new InvalidOperationException("A configuration already exists for this provider.");
 
+        var commit = await StageCredentialAsync(configuration.Provider, cancellationToken).ConfigureAwait(false);
+        return new(configuration, store, commit);
+    }
+
+    /// <summary>
+    /// Stages only a new credential. Committing it does not select a model, change
+    /// the durable configuration, or authorize inference. The caller must serialize
+    /// this operation with all credential access and handle indeterminate writes.
+    /// </summary>
+    public async Task<PendingProviderConnection> PrepareConnectionAsync(string provider,
+        CancellationToken cancellationToken)
+    {
+        if (provider is not ("chatgpt" or "openrouter"))
+            throw new ArgumentException("Unsupported provider.", nameof(provider));
+        var commit = await StageCredentialAsync(provider, cancellationToken).ConfigureAwait(false);
+        return new(provider, commit);
+    }
+
+    private async Task<StagedCredentialCommit> StageCredentialAsync(string provider, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         StagedCredentialCommit commit;
-        if (configuration.Provider == "openrouter")
+        if (provider == "openrouter")
         {
             var keyStore = new OpenRouterWindowsKeyStore(directory);
             if (keyStore.HasKey) throw new ProviderExistingCredentialException();
@@ -74,7 +95,7 @@ public sealed class WindowsProviderAccountSetup
             commit.Dispose();
             cancellationToken.ThrowIfCancellationRequested();
         }
-        return new(configuration, store, commit);
+        return commit;
     }
 
     private static Task LaunchAsync(Uri uri, CancellationToken token)
@@ -83,6 +104,32 @@ public sealed class WindowsProviderAccountSetup
         Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         return Task.CompletedTask;
     }
+}
+
+/// <summary>
+/// A single-use create-only account connection; it never writes model settings.
+/// An indeterminate result requires independent credential recovery, not retry.
+/// </summary>
+public interface IPendingProviderConnection : IDisposable
+{
+    string Provider { get; }
+    CredentialCommitOutcome Commit(CancellationToken cancellationToken = default);
+}
+
+public sealed class PendingProviderConnection : IPendingProviderConnection
+{
+    private readonly StagedCredentialCommit credential;
+
+    internal PendingProviderConnection(string provider, StagedCredentialCommit credential)
+    {
+        Provider = provider;
+        this.credential = credential;
+    }
+
+    public string Provider { get; }
+    public CredentialCommitOutcome Commit(CancellationToken cancellationToken = default) =>
+        credential.Commit(cancellationToken);
+    public void Dispose() => credential.Dispose();
 }
 
 public interface IPendingProviderSetup : IDisposable

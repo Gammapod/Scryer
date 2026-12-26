@@ -6,6 +6,13 @@ when_to_update: "When CLI options, commands, output or user-facing limitations c
 
 # CLI guide
 
+> **Provider coordination:** Interactive sessions and `--chatgpt-models` use an
+> exclusive cooperative lease, as do standalone provider login/logout commands
+> and the live ChatGPT decision experiment. A second
+> provider-capable session reports busy rather than falling back. Unconfirmed
+> credential operations, including some cancellations, can require independent
+> recovery. Local development commands and `--version` remain available.
+
 This guide describes the current prototype, not planned features. For provider
 accounts, credentials and platform requirements, see
 [provider setup](provider-setup.md). For operational and implementation details,

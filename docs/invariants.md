@@ -21,7 +21,128 @@ model evaluation. A check is evidence only for the behavior it actually tests.
 
 ## Commands and session
 
+### PROVIDER-COORDINATION — Provider-capable entry points
+CLI interactive sessions hold the exclusive lease through their lifetime and guard
+each selected provider action against recovery. `--chatgpt-models` holds it through
+refresh and model listing. Standalone provider login/logout holds the lease and
+an owned marker; the live ChatGPT decision experiment holds the lease through
+refresh, catalog and decision calls. Explicit local development
+commands and `--version` remain available. Normal desktop startup uses the
+desktop configuration with approvals and a session-lifetime lease;
+`--offline` remains local without settings.
+Synthetic injected backends remain available for offline tests. This is not an
+OS network sandbox; lower-level public APIs and older binaries are not protected
+by these entry-point checks.
+
+**Tests:** `experiments/RealSessionHost.OfflineTests` checks `desktop settings
+and plain offline resolve without startup`, `CLI unknown command blocked;
+synthetic offline command remains`, `QUARANTINE CLI version remains
+local`.
+These checks use synthetic arguments and local processes, not providers.
+The broader `tests/Scryer.Tests` passes 526 checks with a test-only executable
+compiled from production CLI startup source. Its CLI subprocess checks use fresh
+synthetic settings roots, disable system credentials and deny provider HTTP.
+This is not a test of production user-directory resolution, live provider behavior,
+or an OS network sandbox.
+
+### PROVIDER-LEASE — Cooperative write ownership experiment
+The settings-directory lease uses an exclusive persistent lock file. The injected
+settings backend acquires it around protected operations and validates marker
+ownership before completing a write. It does not protect an entire active provider
+session or all direct APIs. Standard saved-ChatGPT desktop and settings hosts now
+hold the lease through session drain; interactive CLI owns it through session exit.
+Cooperation by all binaries is required. No automatic recovery-marker clearing
+or credential deletion is introduced. Directory-entry power-loss durability,
+forced-crash release, hostile file replacement and snapshot freshness are not
+established.
+
+**Tests:** `tests/SavedProviderBackendChecks` checks `LEASE excludes another
+process`, `LEASE available after release`, `LEASE stale proposal cannot
+overwrite`; the cross-process checks
+ran on Windows. `tests/TypedProviderSetupChecks` checks `RECOVERY changed marker
+is not cleared`. No pre-implementation red phase was recorded for the lease tests.
+`tests/DesktopHostChecks` checks `DESKTOP settings session excludes competing
+lease`, `DESKTOP settings lease released after disposal`, `DESKTOP conflicting
+session fails before startup`, `DESKTOP failed startup releases session lease`,
+`DESKTOP session lease held throughout drain`, and `DESKTOP session lease
+released after drain` using synthetic host dependencies.
+The same suite checks `DESKTOP saved startup excludes second process`, `DESKTOP
+saved startup releases lease after session`, `DESKTOP leased startup rejects
+changed selection`, `DESKTOP recovery marker blocks saved startup`, `DESKTOP
+session drain excludes second process`, and `DESKTOP session drain releases
+lease to second process`.
+It also checks `DESKTOP Windows settings factory starts offline with synthetic
+empty directory`, `DESKTOP Windows settings host excludes second process`,
+`DESKTOP Windows settings host releases lease after shutdown`, `DESKTOP Windows
+settings host rejects recovery marker`, and `DESKTOP settings shutdown holds
+lease while staging drains`.
+After an accepted inquiry action finishes, the coordinator checks for an
+unresolved marker under its operation gate; it latches recovery, disconnects
+and discards a pending proposal. It does not interpret transient markers while
+an action is in progress. `tests/DesktopHostChecks` checks `DESKTOP temporary
+in-flight marker does not latch and settings stay excluded`, `DESKTOP completed
+temporary marker preserves active session`, `DESKTOP failed action latches
+recovery and disconnects without clearing marker`, `DESKTOP recovery remains
+latched after external marker disappearance`, and `DESKTOP handled provider
+failure latches recovery even when action reports success`. The snapshot is
+corrected after completion, but there is no separate frontend notification.
+`tests/SavedProviderBackendChecks` additionally checks `CLI STANDALONE retains
+lease across async work`, `CLI STANDALONE returns operation result`, `CLI
+STANDALONE releases lease after completion`, `CLI MODELS empty synthetic
+credential store fails without refresh marker`, and `CLI STANDALONE marker
+rejects operation before callback`. These do not exercise a real model catalog.
+The same suite checks `CLI GUARD permits healthy provider action`, `CLI GUARD
+failed first provider action leaves recovery marker`, `CLI GUARD blocks same-turn
+follow-on 0` through `8`, `CLI GUARD aborts automatic same-turn follow-on after
+ambiguous refresh`, and `CLI GUARD disposed lease blocks provider before
+invocation`. `CLI SESSION synthetic session-success`, `CLI SESSION synthetic
+session-login-fail`, `CLI SESSION synthetic session-logout-fail`, `CLI SESSION
+synthetic session-refresh-fail`, and `CLI SESSION releases lease after unhandled
+failure` exercise shared shell/menu/manager routing with injected authentication
+and composers, not production argument parsing, real credentials or provider calls.
+The same suite checks `CLI STANDALONE --openrouter-login success`, `unconfirmed`
+and `exception`, and the corresponding checks for `--chatgpt-login` and
+`--chatgpt-logout`, using injected operations. Unconfirmed outcomes including
+some cancellations retain the marker and require independent recovery.
+The same suite checks `CLI DECISION success`, `CLI DECISION refresh-marker`,
+`CLI DECISION catalog-marker`, `CLI DECISION experiment-marker`, `CLI DECISION
+missing-model`, `CLI DECISION released`, and `CLI DECISION real refresh with
+mocked HTTP`. These use synthetic credentials and injected catalog and decision
+behavior; they do not establish live provider compatibility.
+
+### PROVIDER-REFRESH-LEASE — Explicit refresh primitive
+The explicit lease-bearing ChatGPT refresh primitive requires a live matching
+lease and places an owned marker before a potentially rotating request. It
+completes the marker only after local replacement; an ambiguous failure retains
+it. The legacy overload fails closed. The standard saved-ChatGPT desktop
+composer receives its host-owned lease and standalone model listing uses its
+operation lease; the desktop settings factory and interactive CLI supply their
+host-owned leases. Other direct callers are not established.
+Provider lease precedes the refresh lock. Flushing the marker contents does not
+establish directory-entry power-loss durability.
+
+**Test:** `dotnet run --project tests/ChatGptRefreshLeaseChecks` reports
+`Refresh lease checks passed.` with synthetic credential stores and mocked HTTP,
+including success, ambiguous failure and lease/marker rejection. It does not test
+real Windows credential storage or provider compatibility. Its new checks were
+observed failing to compile before the lease-bearing overload existed.
+
 ### SETTINGS-SEAM — Provider-settings coordination
+An internal startup restore primitive rechecks the complete saved
+configuration and recovery marker under a session lease before installing the
+exact approved provider/model, without rewriting it. Host approval and startup
+integration are not supplied by this primitive. `tests/SavedProviderBackendChecks`
+checks `RESTORE mismatch does not activate`, `RESTORE changed saved selection
+does not activate`, `RESTORE recovery marker does not activate`, and `RESTORE
+exact approved saved selection activates without write`. `tests/DesktopHostChecks`
+also checks `DESKTOP approved coordinated startup restores exact provider with
+settings`, `DESKTOP approved coordinated startup retains host lease`, `DESKTOP
+approved coordinated startup rejects changed model without fallback`, `DESKTOP
+approved coordinated startup rejects offline selection`, `DESKTOP approved
+coordinated startup rejects recovery`, `DESKTOP approved offline startup exposes
+settings under lease`, and `DESKTOP approved offline startup rejects changed
+selection`. These use synthetic packages and adapters, not live providers.
+
 `ProviderSettingsCoordinator` wraps an inquiry session and an injected settings
 backend. It rejects simultaneous inquiry/settings operations while the other
 operation is running. Setup returns a credential-free proposal and requires a
@@ -38,22 +159,29 @@ default. Decline works during an inquiry; once commit starts it returns busy.
 Removal proposals also expire after five minutes. ExpiresAt is informational;
 monotonic host checks enforce deadlines.
 
-The `--offline --settings` desktop mode exposes this service through the optional
+Normal desktop startup exposes this service through the optional
 `IProviderSettingsSession` session interface after the two startup approvals.
-Other startup modes do not expose it. The startup disclosure identifies setup,
-saved switching, offline, confirmed removal, unavailable discovery and separate
-activation approval and removal confirmation.
-The opt-in Windows host
-factory now constructs a saved-provider backend; it starts offline, can prepare and
+`--settings` is retired; `--offline` does not expose it. The startup disclosure identifies credential-only connection,
+saved switching, exact-model selection and change, offline, confirmed removal,
+separately authorized OpenRouter and ChatGPT discovery, refresh recovery risk and
+separate activation approval and removal confirmation.
+The Windows host
+factory constructs a saved-provider backend; it can start offline or restore an
+approved exact selection, and can prepare and
 approve an already saved exact model, stage new OAuth setup and confirm credential
-removal; model discovery remains unsupported. Its settings file is separate from
-the CLI's legacy selection and no migration exists. The optional amber view panel
-offers active/saved/offline status, exact-model new setup, saved switching,
-offline and confirmed removal, but not discovery or saved-model changes. Frontend
+removal; both providers' discovery is available as described below. Its settings file is separate from
+the CLI's legacy selection. If absent, an explicit one-time offer imports an
+exact legacy ChatGPT selection; acceptance imports under a lease and recovery
+marker, and decline records offline under the same protections. Neither changes
+the CLI selection. The optional amber view panel
+offers active/saved/offline status, credential-only connection, saved switching,
+exact-model selection and change, separately authorized discovery, offline and confirmed
+removal including credential-only accounts. Saved-model change requires approval;
+an ambiguous persistence failure goes offline and blocks writes for recovery. Frontend
 lifecycle and visual behavior and live OAuth are not proven. On an ambiguous activation write failure
 it disconnects in memory; a failed offline write also leaves it offline in memory.
-On restart, settings still require fresh approval. Multiple processes must be
-serialized externally. This opt-in path is not a complete product feature.
+On restart, online selection still requires fresh approval. Cooperative processes
+serialize through the session lease; older or uncoordinated callers can bypass it.
 The desktop now also offers explicit
 offline startup, independent of this seam. OpenRouter documents key deletion as requiring a separate
 management key; direct users to its key-management interface rather than claiming
@@ -73,7 +201,50 @@ authentication, network, or provider compatibility checks.
 `IProviderSettingsCapabilities` additionally describes distinct new-account and
 saved-switch operations, capability/discovery disclosures, approval and decline,
 offline and confirmation-based removal with local and remote outcomes. Model
-discovery is not implemented.
+discovery is separately authorized.
+OpenRouter's Windows adapter offers a cancellable authenticated catalog request,
+bounded to 1 MiB and 100 entries, with a 20-second deadline. It requests only the
+first page and marks results potentially incomplete; malformed, duplicate or
+unsafe entries are rejected. It does not select or activate a model or establish
+price or availability. Authorization, host gate, session lease and recovery
+checks apply; shutdown requests cancellation and drains, which can still wait on
+noncooperative dependencies. ChatGPT discovery separately authorizes access and
+may refresh rotating credentials under the session lease and write-ahead marker.
+If refresh is ambiguous, including cancellation, the marker remains; recovery
+takes precedence over cancellation and the backend disconnects without retry or
+marker clearing. Its catalog request is bounded to 1 MiB and 1,000 entries,
+filters non-list models, rejects unsafe or duplicate visible IDs and names, and
+reports potentially incomplete results. Discovery never selects a model. The
+disclosure identifies access and refresh credentials, network address and refresh
+recovery risk. The user reports manually finding ChatGPT and OpenRouter models and
+switching between them in the current UI without typing model names. This was not
+independently reproduced and does not establish comprehensive live compatibility,
+grounding or pricing; other frontend behavior remains subject to verification.
+Redirect disabling depends on the host
+HTTP client; lower-level callers must supply a redirect-disabled client.
+`tests/ModelDiscoveryChecks` checks `DISCOVERY bounded request and sanitized
+result`, `DISCOVERY unsafe identifier rejected`, `DISCOVERY response bound`,
+`DISCOVERY rejection sanitized`, `DISCOVERY timeout is not cancellation`,
+`DISCOVERY user cancellation`, `DISCOVERY cancels in-flight HTTP`,
+`DISCOVERY separate incomplete disclosure`,
+`DISCOVERY no authorization no call`, `DISCOVERY ChatGPT unavailable`,
+`DISCOVERY host gate`, `DISCOVERY shutdown drains`, `DISCOVERY recovery beats
+shutdown cancellation`, `DISCOVERY late success discarded after cancellation`,
+`DISCOVERY marker blocks network and goes offline`, `DISCOVERY post-action
+marker suppresses results`, `DISCOVERY marker takes precedence over cancel`,
+`DISCOVERY marker takes precedence over io`, and `DISCOVERY ChatGPT disclosure
+includes credential and network`. Windows checks in the same project include
+`DISCOVERY ChatGPT denial makes no request`, `DISCOVERY ChatGPT pre-cancellation
+makes no request`, `DISCOVERY ChatGPT refresh and catalog succeed without
+selection`, `DISCOVERY ChatGPT discovery excludes inquiry and settings`,
+`DISCOVERY ChatGPT canceled rotation retains marker and takes precedence`,
+`DISCOVERY ChatGPT catalog cancellation after committed rotation stays healthy`,
+and `DISCOVERY ChatGPT shutdown rotation retains recovery`. These use synthetic
+Windows credential files and mocked HTTP. `tests/ChatGptDiscoveryCatalogChecks`
+checks `request`, `visible models and order`, `invalid input rejected`, `rejection
+sanitized`, `redirect not followed by adapter`, `failure sanitized`, `in-flight
+cancellation`, and `timeout is not cancellation`. These are offline checks, not live catalog
+compatibility, complete pagination or proof of confidentiality.
 `dotnet run --project tests/ProviderCapabilitiesChecks` checks the shape only.
 `dotnet run --project tests/DurableProviderConfigurationChecks` checks `PASS:
 durable provider configuration` for synthetic offline/default, strict schema,
@@ -91,14 +262,19 @@ configuration`, `CAPABILITIES approval cannot be replayed`, `CAPABILITIES offlin
 leaves no active provider`, `CAPABILITIES decline preserves offline`,
 `CAPABILITIES canceled preparation reports canceled`, and `CAPABILITIES active
 turn blocks switching`.
+The same project checks `MODEL capability advertises saved change`, `MODEL
+preparation discloses exact model without mutation`, `MODEL decline preserves
+configuration`, `MODEL invalid identifier rejected`, `MODEL approval persists
+and activates exact model`, `MODEL approval cannot replay`, `MODEL offline
+invalidates pending change`, `MODEL inquiry excludes preparation`, and on Windows
+`MODEL ambiguous write fails closed and blocks stale writes` and `MODEL recovery
+blocks further changes`. These use synthetic composers and stores.
 `tests/DesktopHostChecks` exercises `DESKTOP coordinated session exposes same
 typed settings service`, `DESKTOP coordinated host stages saved
 selection offline`, `DESKTOP coordinated host activates only on approval`,
 `DESKTOP coordinated host returns offline`, and `DESKTOP coordinated host
-disposes client without network` using an injected synthetic backend. `DESKTOP
-Windows settings host starts offline with isolated empty settings` exercises the
-Windows factory with an isolated empty temporary directory; it does not access
-real credentials or perform provider calls.
+disposes client without network` using an injected synthetic backend. The
+Windows factory checks above use an isolated synthetic settings directory.
 `dotnet run --project tests/TypedProviderRemovalChecks` checks `Typed provider
 removal checks passed.` with injected removal, staged-proposal expiry, inquiry
 exclusion and cancellation. `dotnet run --project tests/TypedProviderSetupChecks`
@@ -106,8 +282,7 @@ checks `SETUP capabilities advertise available setup`, `SETUP prepare is staged
 with expiry`, `SETUP decline disposes without commit`, `SETUP approval commits
 then activates`, `SETUP existing account cannot be overwritten`, `SETUP ambiguous
 commit disconnects and reports recovery`, `SETUP unresolved recovery blocks stale
-writes`, `SETUP confirmed credential reconciles model offline`, `SETUP reconciled
-model needs fresh approval`, and `SETUP shutdown cancels waiting preparation`.
+writes`, and `SETUP shutdown cancels waiting preparation`.
 These use synthetic delegates and do not establish live OAuth or provider behavior.
 
 ### SETTINGS-OAUTH-STAGING — Credential staging and recovery
@@ -152,30 +327,85 @@ exchange, invalid state, cancellation, timeout, disposal and listener reuse. The
 are offline tests, not live provider compatibility or a security audit.
 `dotnet run --project tests/StagedCredentialCommit.OfflineTests` exercises
 `Staged credential offline checks passed.` using synthetic delegates and, on
-Windows, create-only stores; it does not establish multi-store recovery.
+Windows, create-only stores; it does not establish multi-store recovery. The typed
+service offers credential-only connection and a connected-without-model snapshot;
+connection does not activate a composer, and first-model selection requires a
+separate proposal and approval. A write-ahead marker blocks typed backend changes
+after an indeterminate credential or configuration write, including after backend
+restart. Legacy selection reads and writes reject a marker already present, but
+this check is not a cross-process lease: older binaries and uncoordinated APIs
+share credentials and can bypass or outlive it. Cross-entry-point enforcement is
+a blocker. File contents are flushed but
+directory-entry power-loss durability is not guaranteed; multiple processes
+require external serialization. No independent verification or marker-clear
+workflow exists. Do not use another entry point to bypass the block. The same
+staging checks exercise synthetic success, cancellation and indeterminate commit.
+`tests/TypedProviderSetupChecks` checks `CONNECTION credential only preserves active
+and permits first model`, `CONNECTION existing account cannot be replaced`,
+`CONNECTION first model requires approval`, `CONNECTION first model activation
+commits exact model`, `CONNECTION ambiguous commit blocks retry`, `CONNECTION
+pre-cancellation does not commit`, `CONNECTION staging excludes inquiry and
+settings`, `CONNECTION late canceled staging disposes without commit`, and
+`CONNECTION credential without model can be removed with confirmation`.
+The same project checks `RECOVERY marker survives backend restart`, `RECOVERY
+capabilities disabled`, `RECOVERY marker creation failure prevents credential
+mutation`, and `RECOVERY unreadable marker fails closed on restart`.
+`tests/SavedProviderBackendChecks` checks `SAVED failure survives restart` on
+Windows. These checks do not simulate every crash point or establish power-loss
+durability.
+`tests/ProviderSettingsChecks` checks `SETTINGS recovery marker blocks legacy
+selection` with a synthetic pre-existing marker; it does not prove race safety or
+guard other entry points.
 `dotnet run --project tests/SetupConfigurationCommit.OfflineTests` and `dotnet run
 --project tests/ProviderCredentialRemoval.OfflineTests` respectively report
 `Setup configuration offline checks passed.` and `Provider credential removal
 offline checks passed.` They use injected synthetic operations and do not
 exercise desktop integration, real revocation or live providers.
 
-### HOST-LIVE — Explicit saved-ChatGPT desktop startup
+### HOST-LIVE — Approved saved-provider desktop startup
+This path is enabled with the session lease described under PROVIDER-LEASE.
 For live startup, the `src/Scryer.Desktop` host foundation accepts a source vault path or the
-embedded package mode and snapshots the supported saved provider and exact model slug, or accepts the legacy explicit
-provider and model arguments. Missing, invalid, unreadable or unsupported settings
-fail closed with CLI configuration guidance. It reads the saved selection without treating it as
+embedded package mode and snapshots the complete desktop provider configuration,
+including both saved models and absent versus explicitly offline.
+Invalid, unreadable or unsupported settings fail closed; an absent selection
+starts offline after the optional legacy import offer. `--provider` is rejected
+with replacement guidance. It reads the saved selection without treating it as
 consent, rejects a mismatch, displays the source, selection, disclosure and cost
 warning in a startup window, and requires button approval before compiling or
 extracting. It displays the resulting
 temporary package and disclosure and requires a second button approval before
-starting. The backend checks the saved ChatGPT selection again against the
-approved model; no provider/model fallback is used. Startup makes no provider
+starting. The backend checks the full configuration again under its lease; production
+settings startup rejects a missing snapshot. No provider/model fallback is used. Startup makes no provider
 request; later actions may refresh credentials, request the model catalog and
 make multiple automatic provider calls. The host uses saved low-reasoning settings
-when available and disables provisional streaming. Its window close disables
+when available and disables ChatGPT provisional streaming. Its window close disables
 the window and waits for drain before disposing the provider client and temporary
-package; drain does not cancel a blocked operation. This is not a general
-provider settings interface or an access-control guarantee.
+package; drain does not cancel a blocked operation. Startup failure guidance is
+provider-neutral and describes local-only offline use and independent recovery;
+it does not diagnose the cause. This is not an access-control guarantee.
+The public saved-ChatGPT host entry point also routes through the authoritative
+desktop store; its production user-directory resolution has no direct synthetic
+test. Older public selection-only host APIs do not receive an approval-time
+full snapshot and therefore do not provide normal startup's full-configuration
+recheck; callers requiring it must use `StartWithApprovedConfiguration`.
+
+**New launch checks:** `experiments/RealSessionHost.OfflineTests` runs
+`LegacyImportTests.Run`: synthetic approval, decline, dialog dismissal, no repeat
+prompt, matching and differing intervening configurations, changed legacy selection,
+recovery and competing leases, and `StartupLifecycleTests.SavedOfflineRechecksAsync`
+checks that a changed offline selection stops before start. `tests/DurableProviderConfigurationChecks`
+checks candidate reads, exact-model import, invalid legacy input, explicit offline
+precedence, marker rejection, and simulated failures immediately before protected
+import and decline writes with marker persistence after restart. These do not exercise
+the native confirmation dialog, partial filesystem writes, production user directories
+or live providers. `DESKTOP inactive model change rejected under lease`,
+`DESKTOP absent snapshot differs from explicit offline` and `LIFECYCLE production
+settings startup requires complete snapshot` check the final host boundary; lifecycle
+snapshot checks also cover inactive-model changes before compilation and start.
+`StartupFailureTests.Run` checks provider-neutral online, settings-enabled
+offline and plain offline guidance without creating a window or testing rendering.
+`WINDOW offline-settings-error` and `WINDOW openrouter-error` raise synthetic events
+in the actual startup window and inspect its text property, not pixels or native input.
 
 The explicit `--dev-compile` mode instead resolves `Contents` directly under
 the launch working directory to an absolute path, displays that source before
@@ -238,7 +468,8 @@ The session still loads a local package; offline is not an OS network sandbox.
 **Tests:** `DESKTOP offline startup requires package approval` and `DESKTOP
 offline host accepts local record search without provider configuration` in
 `tests/DesktopHostChecks`; `LIFECYCLE offline starts without saved selection after
-approvals` in `experiments/RealSessionHost.OfflineTests`. These use synthetic local
+approvals` in `experiments/RealSessionHost.OfflineTests`, including rejection of
+the retired settings flag. These use synthetic local
 packages or fake lifecycle backends, not native UI interaction or a live provider.
 
 ### HOST-STARTUP — Asynchronous startup foundation
@@ -275,7 +506,10 @@ synthetic backend, injected session window and shutdown callback. Run each with
 `WINDOW mismatch`, `WINDOW decline`, `WINDOW decline-package`, `WINDOW close-compile`,
 `WINDOW close-start`, `WINDOW handoff`, `WINDOW handoff-failure`, `WINDOW
 offline-settings`, and `WINDOW offline-plain`. The offline scenarios check their
-respective disclosure text and both startup approvals with a synthetic backend.
+respective disclosure text and both startup approvals with a synthetic backend;
+`WINDOW offline-settings` checks the named settings capabilities, separate
+provider network authorization, ChatGPT refresh recovery risk and activation
+and removal approval wording.
 They raise button click events and
 call `Close` on the UI thread, checking disclosure properties, approval ordering,
 gated cleanup and ownership handoff. They require a usable desktop session.

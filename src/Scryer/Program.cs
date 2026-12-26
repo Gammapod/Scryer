@@ -1,5 +1,16 @@
 using Scryer;
 
+#if SCRYER_OFFLINE_CLI_TEST
+args = CliOfflineTestRuntime.Initialize(args);
+static string LocalDataRoot() => CliOfflineTestRuntime.Root;
+static HttpClient ProviderClient(bool allowRedirect) => CliOfflineTestRuntime.CreateClient();
+const bool systemCredentialsEnabled = false;
+#else
+static string LocalDataRoot() => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+static HttpClient ProviderClient(bool allowRedirect) => new(new HttpClientHandler { AllowAutoRedirect = allowRedirect });
+const bool systemCredentialsEnabled = true;
+#endif
+
 static string ApplicationVersion() =>
     typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
         .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
@@ -16,69 +27,174 @@ if (args.Length > 0 && args[0] == "--version")
     return;
 }
 
-if (args.Length > 0 && args[0] == "--openrouter-login")
-{
-    if (args.Length != 1)
-    {
-        Console.Error.WriteLine("Usage: --openrouter-login");
-        Environment.ExitCode = 1;
-    }
-    else
-    {
-        var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(root))
-        {
-            Console.Error.WriteLine("Could not locate the local application-data directory.");
-            Environment.ExitCode = 1;
-        }
-        else
-        {
-            IOpenRouterKeyStore? store = OperatingSystem.IsWindows()
-                ? new OpenRouterWindowsKeyStore(Path.Combine(root, "Scryer"))
-                : OperatingSystem.IsMacOS() ? new OpenRouterMacKeyStore() : null;
-            if (store is null)
-            {
-                Console.Error.WriteLine("Guided OpenRouter sign-in currently supports Windows and macOS only.");
-                Environment.ExitCode = 1;
-            }
-            else Environment.ExitCode = await OpenRouterLogin.ConnectAsync(store, Console.Out, Console.Error) ? 0 : 1;
-        }
-    }
-    return;
-}
-
-if (args.Length > 0 && args[0] == "--chatgpt-logout")
-{
-    if (args.Length != 1)
-    {
-        Console.Error.WriteLine("Usage: --chatgpt-logout");
-        Environment.ExitCode = 1;
-    }
-    else Environment.ExitCode = await ChatGptLogoutCommand.RunAsync(Console.Out, Console.Error);
-    return;
-}
-
+// Model listing is a standalone operation: the lease is retained across refresh
+// and catalog access.
 if (args.Length > 0 && args[0] == "--chatgpt-models")
 {
     if (args.Length != 1)
     {
         Console.Error.WriteLine("Usage: --chatgpt-models");
         Environment.ExitCode = 1;
+        return;
     }
-    else Environment.ExitCode = await ChatGptModelsCommand.RunAsync(Console.Out, Console.Error);
+#if SCRYER_OFFLINE_CLI_TEST
+    Console.Error.WriteLine("Model listing is disabled in the offline CLI test host.");
+    Environment.ExitCode = 1;
+    return;
+#endif
+    if (!OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("ChatGPT credentials currently support Windows only.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    try
+    {
+        var root = LocalDataRoot();
+        if (string.IsNullOrWhiteSpace(root)) throw new IOException("Local application-data directory unavailable.");
+        Environment.ExitCode = await CliProviderLease.RunStandaloneAsync(Path.Combine(root, "Scryer"),
+            (store, lease) => ChatGptModelsCommand.RunAsync(Console.Out, Console.Error, store, lease));
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine("Provider coordination unavailable or recovery required; no fallback was attempted.");
+        Environment.ExitCode = 1;
+    }
     return;
 }
 
-if (args.Length > 0 && args[0] == "--chatgpt-login")
+if (args.Length > 0 && CliStandaloneCredentials.IsCommand(args[0]))
 {
     if (args.Length != 1)
     {
-        Console.Error.WriteLine("Usage: --chatgpt-login");
+        Console.Error.WriteLine($"Usage: {args[0]}");
         Environment.ExitCode = 1;
+        return;
     }
-    else Environment.ExitCode = await ChatGptLoginCommand.RunAsync(Console.Out, Console.Error);
+#if SCRYER_OFFLINE_CLI_TEST
+    Console.Error.WriteLine("Credential operations are disabled in the offline CLI test host.");
+    Environment.ExitCode = 1;
+    return;
+#endif
+    if (args[0] == "--openrouter-login"
+        ? !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()
+        : !OperatingSystem.IsWindows())
+    {
+        Console.Error.WriteLine("This credential command is unavailable on this platform.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    var root = LocalDataRoot();
+    if (string.IsNullOrWhiteSpace(root))
+    {
+        Console.Error.WriteLine("Could not locate the local application-data directory.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    var directory = Path.Combine(root, "Scryer");
+    var operations = new CliStandaloneCredentialOperations(
+        async () =>
+        {
+            IOpenRouterKeyStore store = OperatingSystem.IsWindows()
+                ? new OpenRouterWindowsKeyStore(directory) : new OpenRouterMacKeyStore();
+            return await OpenRouterLogin.ConnectAsync(store, Console.Out, Console.Error);
+        },
+        async () => await ChatGptLoginCommand.RunAsync(Console.Out, Console.Error) == 0,
+        async () => await ChatGptLogoutCommand.RunAsync(Console.Out, Console.Error) == 0);
+    Environment.ExitCode = await CliStandaloneCredentials.RunAsync(args, directory, operations, Console.Error);
     return;
 }
+
+if (args.Length > 0 && args[0] == "--experiment-chatgpt-decision")
+{
+#if SCRYER_OFFLINE_CLI_TEST
+    Console.Error.WriteLine("The live ChatGPT decision experiment is disabled in the offline CLI test host.");
+    Environment.ExitCode = 1;
+    return;
+#else
+    if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
+    {
+        Console.Error.WriteLine("Usage: --experiment-chatgpt-decision <package-path> <query>");
+        Environment.ExitCode = 1;
+        return;
+    }
+    var root = LocalDataRoot();
+    if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(root))
+    {
+        Console.Error.WriteLine("ChatGPT saved login is unavailable on this platform.");
+        Environment.ExitCode = 1;
+        return;
+    }
+    var directory = Path.Combine(root, "Scryer");
+    using var client = ProviderClient(false);
+    var credentialsStore = new ChatGptWindowsCredentialStore(directory);
+    Environment.ExitCode = await ChatGptDecisionExperiment.RunAsync(directory,
+        (configuration, lease) =>
+        {
+            if (!credentialsStore.HasCredentials) throw new ScryException("No saved ChatGPT login found.");
+            return ChatGptTokenRefresh.EnsureFreshAsync(credentialsStore, configuration, lease,
+                client, DateTimeOffset.UtcNow, CancellationToken.None);
+        },
+        async credentials => (await new ChatGptModelCatalog(client).ListAsync(credentials.AccessToken, CancellationToken.None))
+            .Any(model => model.Slug == LiveDecision.Model),
+        (configuration, lease, credentials) =>
+        {
+            var health = new CliProtectedWrites(configuration, lease);
+            Console.WriteLine($"LIVE EXPERIMENT: {LiveDecision.Model}; package content is sent to ChatGPT; no fallback or generated answer.");
+            var live = OfflineDecision.RunPackage(args[1], string.Join(" ", args[2..]), request =>
+            {
+                health.EnsureHealthy();
+                try { return LiveDecision.DecideAsync(client, credentials.AccessToken, request).GetAwaiter().GetResult(); }
+                finally { health.EnsureHealthy(); }
+            }, p => p.Replace('\\', '/').Contains("/Vega/", StringComparison.OrdinalIgnoreCase) ||
+                p.Replace('\\', '/').EndsWith("/Vega.md", StringComparison.OrdinalIgnoreCase));
+            foreach (var line in live.Trace) Console.WriteLine(line);
+            return Task.CompletedTask;
+        }, Console.Error);
+    return;
+#endif
+}
+
+// Interactive sessions can connect later, even when initially offline.
+var providerCapable = args.Length == 0 || args[0] is not (
+    "--export-mermaid" or "--experiment-oracle-packet" or "--preview-snippets" or
+    "--experiment-decision" or "--experiment-package-navigation" or "--experiment-navigation" or
+    "--inspect-relationships" or "--compile-vault" or "--trace-research" or
+    "--compare-discoverability" or "--compare-search" or "--inspect-inquiry" or
+    "--inspect-links" or "--inspect-sqlite");
+// Only the interactive argument family is enabled. Other provider-capable
+// standalone and development entry points remain quarantined before settings access.
+var interactiveEntry = args.Length == 0 || args[0] is
+    "--knowledge" or "--vault" or "--session-log" or "--dev-research-trace" or
+    "--dev-selection-timing" or "--ollama-decision" or "--chatgpt-model" or
+    "--openrouter-model" or "--allow-paid";
+if (providerCapable && !interactiveEntry)
+{
+    Console.Error.WriteLine("Unsupported CLI command. No provider or fallback was used.");
+    Environment.ExitCode = 1;
+    return;
+}
+ProviderConfigurationStore.ProviderLease? acquiredProviderLease = null;
+if (providerCapable)
+{
+    try
+    {
+        var root = LocalDataRoot();
+        if (string.IsNullOrWhiteSpace(root)) throw new IOException("Local application-data directory unavailable.");
+        acquiredProviderLease = CliProviderLease.Acquire(Path.Combine(root, "Scryer"));
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine("Provider coordination unavailable or recovery required; no fallback was attempted.");
+        Environment.ExitCode = 1;
+        return;
+    }
+}
+using var providerLease = acquiredProviderLease;
+var providerConfiguration = providerCapable
+    ? new ProviderConfigurationStore(Path.Combine(LocalDataRoot(), "Scryer"))
+    : null;
+var protectedWrites = providerCapable ? new CliProtectedWrites(providerConfiguration!, providerLease!) : null;
 
 if (DevelopmentCommands.TryRun(args, Console.Out, Console.Error, out var developmentExitCode))
 {
@@ -187,11 +303,13 @@ try
     var records = catalog?.CreateSession();
     if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
     if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
-    using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-    using var decisionClient = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
-    using var chatGptClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-    var key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
-    var localRoot = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+    using var client = ProviderClient(true);
+    client.Timeout = TimeSpan.FromSeconds(30);
+    using var decisionClient = ProviderClient(true);
+    decisionClient.Timeout = TimeSpan.FromMinutes(3);
+    using var chatGptClient = ProviderClient(false);
+    var key = systemCredentialsEnabled ? Environment.GetEnvironmentVariable("OPENROUTER_API_KEY") : null;
+    var localRoot = LocalDataRoot();
     var chatSettings = ChatGptModelSettings.Load(!string.IsNullOrWhiteSpace(localRoot)
         ? Path.Combine(localRoot, "Scryer") : null);
     if (!chatSettings.Available)
@@ -200,16 +318,17 @@ try
         ? new ProviderSelectionStore(Path.Combine(localRoot, "Scryer")) : null;
     ProviderSelection selection;
     try { selection = selectionStore?.Load() ?? new("openrouter", null); }
-    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException)
+    catch (Exception e) when (e is not ProviderRecoveryRequiredException &&
+        (e is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException))
     {
         Console.Error.WriteLine("Could not read provider selection; no provider was selected.");
         selection = new(null, null);
     }
     if (chatGptModel is not null) selection = new("chatgpt", chatGptModel);
     else if (openRouterModel is not null) selection = selection with { Provider = "openrouter" };
-    IOpenRouterKeyStore? openRouterStore = OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(localRoot)
+    IOpenRouterKeyStore? openRouterStore = systemCredentialsEnabled && OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(localRoot)
         ? new OpenRouterWindowsKeyStore(Path.Combine(localRoot, "Scryer"))
-        : OperatingSystem.IsMacOS() ? new OpenRouterMacKeyStore() : null;
+        : systemCredentialsEnabled && OperatingSystem.IsMacOS() ? new OpenRouterMacKeyStore() : null;
     if (string.IsNullOrWhiteSpace(key) && openRouterStore is not null)
     {
         try
@@ -219,9 +338,11 @@ try
             {
                 output.Write("No OpenRouter connection found. Connect in your browser? [y/N] ");
                 output.Flush();
-                if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase) &&
-                    await OpenRouterLogin.ConnectAsync(openRouterStore, output, Console.Error))
+                if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
+                {
+                    await protectedWrites!.RunAsync(() => OpenRouterLogin.ConnectAsync(openRouterStore, output, Console.Error));
                     key = openRouterStore.Load();
+                }
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or
@@ -247,14 +368,14 @@ try
     var initialRouterModel = openRouterModel ?? "openrouter/free";
     var routerComposer = new OpenRouterComposer(key, client, diagnostics, initialRouterModel,
         () => reasoningSettings.IsLow(initialRouterModel));
-    var selectedComposer = new SelectedComposer();
+    var selectedComposer = new SelectedComposer(protectedWrites!.EnsureHealthy);
     var provisionalDisplay = new ProvisionalDisplay(output, model => chatSettings.Get(model).Streaming);
-    ChatGptWindowsCredentialStore? chatStore = OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(localRoot)
+    ChatGptWindowsCredentialStore? chatStore = systemCredentialsEnabled && OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(localRoot)
         ? new ChatGptWindowsCredentialStore(Path.Combine(localRoot, "Scryer")) : null;
     if (selection.Provider == "openrouter") selectedComposer.Current = routerComposer;
     if (openRouterModel is not null)
         output.WriteLine($"OpenRouter composition: {openRouterModel}" +
-            (allowPaid ? " (paid calls explicitly enabled; verify pricing and account limits)." : " (free model selected)."));
+            (allowPaid ? " (paid calls explicitly enabled; verify pricing and account limits)." : " (model selected; verify current pricing and account limits)."));
     if (selection.Provider == "chatgpt" && selection.ChatGptModel is not null)
     {
         if (chatStore is not null)
@@ -264,7 +385,7 @@ try
             selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, initialChatModel,
                 chunk => provisionalDisplay.Write(initialChatModel, chunk),
                 () => provisionalDisplay.IsEnabled(initialChatModel),
-                () => chatSettings.Get(initialChatModel).LowReasoning);
+                () => chatSettings.Get(initialChatModel).LowReasoning, providerConfiguration, providerLease);
         }
         else output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (currently unavailable on this platform).");
     }
@@ -285,13 +406,13 @@ try
     output.WriteLine();
     output.WriteLine("Awaiting query");
     output.WriteLine(InterfaceContext.Greeting);
-    ProviderManager? providerManager = null;
+    CliProviderSession? providerSession = null;
     IEntryComposer CreateRouter(string model) =>
         new OpenRouterComposer((selectedComposer.Current as OpenRouterComposer)?.ApiKey, client, diagnostics, model,
             () => reasoningSettings.IsLow(model));
     ProviderPrepared? PrepareProvider(string provider, string model, bool forceModel)
     {
-        var environmentKey = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
+        var environmentKey = systemCredentialsEnabled ? Environment.GetEnvironmentVariable("OPENROUTER_API_KEY") : null;
         if (provider == "openrouter")
         {
             if (openRouterStore is null)
@@ -299,9 +420,8 @@ try
             var nextKey = environmentKey;
             if (string.IsNullOrWhiteSpace(nextKey))
             {
-                if (!openRouterStore.HasKey &&
-                    !OpenRouterLogin.ConnectAsync(openRouterStore, output, Console.Error).GetAwaiter().GetResult())
-                    return null;
+                if (!openRouterStore.HasKey)
+                    providerSession!.RunCredentialOperation(() => OpenRouterLogin.ConnectAsync(openRouterStore, output, Console.Error));
                 nextKey = openRouterStore.Load();
             }
             // A new composer avoids mutating the active composer if persistence fails.
@@ -310,11 +430,10 @@ try
         }
         if (chatStore is null) throw new ScryException("ChatGPT connection management is unavailable.");
         if (!chatStore.HasCredentials || string.IsNullOrWhiteSpace(chatStore.Load().RefreshToken))
-            if (ChatGptLoginCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult() != 0)
-                return null;
-        var credentials = ChatGptTokenRefresh.EnsureFreshAsync(chatStore, chatGptClient, DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
+            providerSession!.RunCredentialOperation(async () => await ChatGptLoginCommand.RunAsync(output, Console.Error) == 0);
+        var credentials = ChatGptTokenRefresh.EnsureFreshAsync(chatStore, providerConfiguration!, providerLease!, chatGptClient, DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
         var models = new ChatGptModelCatalog(chatGptClient).ListAsync(credentials.AccessToken, CancellationToken.None).GetAwaiter().GetResult();
-        var chosen = providerManager!.Selection.ChatGptModel;
+        var chosen = providerSession!.Manager.Selection.ChatGptModel;
         if (forceModel || chosen is null || !models.Any(m => m.Slug == chosen))
         {
             if (models.Count == 0) return null;
@@ -328,14 +447,16 @@ try
         }
         return new ProviderPrepared(new ChatGptSavedComposer(chatStore, chatGptClient, chosen,
             chunk => provisionalDisplay.Write(chosen, chunk),
-            () => provisionalDisplay.IsEnabled(chosen), () => chatSettings.Get(chosen).LowReasoning), chosen);
+            () => provisionalDisplay.IsEnabled(chosen), () => chatSettings.Get(chosen).LowReasoning,
+            providerConfiguration, providerLease), chosen);
     }
     string RemoveCredentials(string provider)
     {
         if (provider == "openrouter")
         {
             if (openRouterStore is null) throw new ScryException("OpenRouter credential storage is unavailable.");
-            var removed = openRouterStore.Delete();
+            var removed = false;
+            protectedWrites!.Run(() => removed = openRouterStore.Delete());
             key = Environment.GetEnvironmentVariable("OPENROUTER_API_KEY");
             return (removed ? "Saved OpenRouter key removed from this device." : "No saved OpenRouter key found.") +
                 " This does not revoke the key; revoke it at https://openrouter.ai/keys." +
@@ -343,45 +464,16 @@ try
         }
         if (chatStore is null) throw new ScryException("ChatGPT credential storage is unavailable.");
         if (!chatStore.HasCredentials) return "No saved ChatGPT login found.";
-        var result = ChatGptLogoutCommand.RunAsync(output, Console.Error).GetAwaiter().GetResult();
-        return result == 0 ? "ChatGPT signed out; account registration retained." :
-            "ChatGPT revocation was not confirmed; credentials were retained for retry.";
+        providerSession!.RunCredentialOperation(async () => await ChatGptLogoutCommand.RunAsync(output, Console.Error) == 0);
+        return "ChatGPT signed out; account registration retained.";
     }
-    providerManager = new ProviderManager(selection, selectedComposer, openRouterModel ?? "openrouter/free",
-        next => (selectionStore ?? throw new InvalidOperationException()).Save(next),
-        PrepareProvider, RemoveCredentials, CreateRouter, reasoningSettings);
+    providerSession = new CliProviderSession(protectedWrites!, selectionStore ?? throw new InvalidOperationException(),
+        selection, selectedComposer, openRouterModel ?? "openrouter/free", PrepareProvider, RemoveCredentials,
+        CreateRouter, reasoningSettings, chatSettings, provisionalDisplay, Console.In, output,
+        openRouterStore is not null, chatStore is not null);
     string ManageProvider(string action, string provider, bool forget)
     {
-        if (action == "menu")
-            return ProviderMenu.Run(Console.In, output, providerManager.Selection.Provider,
-                providerManager.Selection.ChatGptModel, providerManager.RouterModel, ManageProvider,
-                providerManager.Reasoning.Available && providerManager.Reasoning.IsLow(providerManager.RouterModel),
-                providerManager.Selection.ChatGptModel is { } chatModel && provisionalDisplay.IsEnabled(chatModel),
-                providerManager.Selection.ChatGptModel is { } chatReasonModel && chatSettings.Get(chatReasonModel).LowReasoning,
-                providerManager.Reasoning.Available);
-        if (action is "chat-stream" or "chat-reasoning")
-        {
-            if (providerManager.Selection.ChatGptModel != provider)
-                return "Choose a ChatGPT model first.";
-            try
-            {
-                var current = chatSettings.Get(provider);
-                chatSettings.Save(provider, action == "chat-stream" ? current with { Streaming = forget }
-                    : current with { LowReasoning = forget });
-                return action == "chat-stream"
-                    ? $"ChatGPT answer provisional streaming {(forget ? "on" : "off")} for this model."
-                    : $"ChatGPT reasoning request set to {(forget ? "low" : "provider default")} for this model; provider support is not verified.";
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-            { return "Could not save ChatGPT model settings; previous settings remain in effect."; }
-        }
-        if (selectionStore is null && action is not ("router-model" or "router-reasoning"))
-            return "Could not locate the local application-data directory.";
-        if (provider == "openrouter" && openRouterStore is null)
-            return "Guided OpenRouter connection management currently supports Windows and macOS only.";
-        if (provider == "chatgpt" && chatStore is null)
-            return "Guided ChatGPT connection management currently supports Windows only.";
-        var result = providerManager.Manage(action, provider, forget);
+        var result = providerSession.Manage(action, provider, forget);
         if (action == "connect" && provider == "openrouter" && result == "openrouter connected." &&
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")))
             return "OpenRouter connected using OPENROUTER_API_KEY; it takes precedence over the saved key.";
@@ -393,10 +485,10 @@ try
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);
-    new InteractiveSession(Console.In, output, shell, recordInput).Run();
+    new InteractiveSession(Console.In, output, shell, recordInput, protectedWrites!.EnsureHealthy).Run();
 }
 
-catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ScryException)
+catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ScryException or CliProviderRecoveryException)
 {
     Console.Error.WriteLine($"Could not start Scryer: {e.Message}");
     Environment.ExitCode = 1;

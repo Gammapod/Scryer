@@ -7,10 +7,11 @@ try
     var store = new ProviderConfigurationStore(dir);
     store.Save(new("offline", "chat", "router"));
     var selected = new SelectedComposer();
+    using var sessionLease = store.AcquireLease();
     var calls = new List<string>();
     var removal = new WindowsProviderCredentialRemoval(_ => { calls.Add("revoke"); throw new IOException(); },
-        () => { Check(selected.Current is null && store.Load().SelectedProvider == "offline", "offline before delete"); calls.Add("delete"); return true; });
-    var backend = new SavedProviderSettingsBackend(store, selected, _ => new SelectedComposer(), removal);
+        () => { Check(selected.Current is null && store.Load().SelectedProvider == "offline" && store.RecoveryRequired, "offline and marker before delete"); calls.Add("delete"); return true; });
+    var backend = new SavedProviderSettingsBackend(store, selected, _ => new SelectedComposer(), removal, sessionLease: sessionLease);
     var session = new FakeSession();
     await using var host = new ProviderSettingsCoordinator(session, backend);
     var typed = new SavedProviderCapabilities(host, true);
@@ -36,17 +37,18 @@ try
         store.Load().OpenRouterModel is null, "router outcome and saved model");
     Check((await typed.ConfirmRemovalAsync(p.Proposal.Id, null, default)).Status == ProviderOperationStatus.Stale, "no replay");
     p = await typed.PrepareRemovalAsync("chatgpt", default);
-    r = await typed.ConfirmRemovalAsync(p.Proposal!.Id, null, default);
-    Check(r.Status == ProviderOperationStatus.Failed && r.Local == LocalRemovalOutcome.Unknown &&
-        r.Remote == RemoteRevocationOutcome.Unknown && store.Load().ChatGptModel == "chat", "ambiguous failure retains model");
-    p = await typed.PrepareRemovalAsync("chatgpt", default);
     using var canceled = new CancellationTokenSource();
     canceled.Cancel();
     r = await typed.ConfirmRemovalAsync(p.Proposal!.Id, null, canceled.Token);
-    Check(r.Status == ProviderOperationStatus.Canceled && calls.Count == 2, "cancellation before commit");
+    Check(r.Status == ProviderOperationStatus.Canceled && calls.Count == 1, "cancellation before commit");
     p = await typed.PrepareRemovalAsync("chatgpt", default);
     Check(await typed.DeclineRemovalAsync(p.Proposal!.Id) == ProviderOperationStatus.Canceled &&
         (await typed.ConfirmRemovalAsync(p.Proposal.Id, null, default)).Status == ProviderOperationStatus.Stale, "decline");
+    p = await typed.PrepareRemovalAsync("chatgpt", default);
+    r = await typed.ConfirmRemovalAsync(p.Proposal!.Id, null, default);
+    Check(r.Status == ProviderOperationStatus.RecoveryRequired && r.Local == LocalRemovalOutcome.Unknown &&
+        r.Remote == RemoteRevocationOutcome.Unknown && store.Load().ChatGptModel == "chat" &&
+        store.RecoveryRequired && typed.Snapshot().RecoveryRequired, "ambiguous removal blocks and retains model");
     var stagingBackend = new StagingBackend();
     var inquiry = new FakeSession();
     await using var stagedHost = new ProviderSettingsCoordinator(inquiry, stagingBackend, TimeSpan.FromMilliseconds(200));

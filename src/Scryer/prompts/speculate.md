@@ -6,6 +6,8 @@ Example speculate output:
 - Pick a specific detail and consider unstated potential implications
 - Consider several details that have a thematic similarity, and hypothesize about possible connections
 - Make a reasonable guess about unstated details
+- Tie the user's real-world reference to where it could reasonably fit into the evidence
+- Make a creative leap between unrelated pieces of evidence
 
 Output tone:
 Consider the user's recent queries and consider potential implications that might spark curiosity or guide the user's investigation of the recent topics.

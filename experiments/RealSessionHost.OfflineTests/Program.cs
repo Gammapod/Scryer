@@ -8,6 +8,64 @@ void Check(bool condition)
     if (!condition) throw new Exception("Offline host test failed.");
 }
 
+Check(OfflineLaunch.TryResolve(["--offline"], ".", out var plainOffline) &&
+    plainOffline!.Selection.Provider == "offline" && !plainOffline.EnableSavedSettings);
+Check(!OfflineLaunch.TryResolve(["--settings"], ".", out _) &&
+    !OfflineLaunch.TryResolve(["--offline", "--settings"], ".", out _));
+Console.WriteLine("PASS desktop settings and plain offline resolve without startup");
+
+foreach (var blocked in new[]
+{
+    new[] { "--not-a-command" }
+})
+{
+    var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+    {
+        RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false
+    };
+    start.ArgumentList.Add(typeof(Scryer.Shell).Assembly.Location);
+    start.Environment["OPENROUTER_API_KEY"] = "synthetic-never-use";
+    start.Environment["HTTP_PROXY"] = "http://127.0.0.1:1";
+    start.Environment["HTTPS_PROXY"] = "http://127.0.0.1:1";
+    foreach (var arg in blocked) start.ArgumentList.Add(arg);
+    using var process = System.Diagnostics.Process.Start(start)!;
+    var stdout = process.StandardOutput.ReadToEnd();
+    var stderr = process.StandardError.ReadToEnd();
+    process.WaitForExit();
+    Check(process.ExitCode != 0 && stderr.Contains("Unsupported CLI command") &&
+        stderr.Contains("No provider or fallback") && !stdout.Contains("Scryer v"));
+}
+{
+    var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+    {
+        RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false
+    };
+    start.ArgumentList.Add(typeof(Scryer.Shell).Assembly.Location);
+    start.ArgumentList.Add("--experiment-oracle-packet");
+    using var process = System.Diagnostics.Process.Start(start)!;
+    var stdout = process.StandardOutput.ReadToEnd();
+    var stderr = process.StandardError.ReadToEnd();
+    process.WaitForExit();
+    Check(process.ExitCode == 0 && stdout.Contains("OFFLINE SYNTHETIC") && stderr.Length == 0);
+}
+Console.WriteLine("PASS CLI unknown command blocked; synthetic offline command remains");
+
+{
+    var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+    {
+        RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false
+    };
+    start.ArgumentList.Add(typeof(Scryer.Shell).Assembly.Location);
+    start.ArgumentList.Add("--version");
+    using var process = System.Diagnostics.Process.Start(start)!;
+    var stdout = process.StandardOutput.ReadToEnd();
+    var stderr = process.StandardError.ReadToEnd();
+    process.WaitForExit();
+    Check(process.ExitCode == 0 && stdout.StartsWith("Scryer ") &&
+        !stdout.Contains("Awaiting query") && stderr.Length == 0);
+}
+Console.WriteLine("PASS QUARANTINE CLI version remains local");
+
 var bundledRequest = SavedLaunch.ResolveBundled(() => Task.FromResult(selection));
 Check(bundledRequest.Bundled && !bundledRequest.DevelopmentCompile &&
     bundledRequest.SourceVaultPath == "" && bundledRequest.Selection == selection);
@@ -115,7 +173,7 @@ try
         catch (InvalidOperationException) { }
         Check(changingBackend.Compiles == 0);
     }
-    Check(SavedLaunch.Guidance.Contains("connect") && SavedLaunch.Guidance.Contains("CLI"));
+    Check(SavedLaunch.Guidance.Contains("--offline") && SavedLaunch.Guidance.Contains("recovery marker"));
     Console.WriteLine("PASS BRIDGE exact saved snapshot rechecked before approval");
 }
 finally { Directory.Delete(directory, true); }
@@ -156,6 +214,8 @@ try
 }
 finally { Directory.Delete(workspace, true); }
 await StartupLifecycleTests.RunAsync();
+LegacyImportTests.Run();
+StartupFailureTests.Run();
 Console.WriteLine("Offline host checks passed.");
 
 sealed class FakeBackend(RequestedSelection saved) : IHostBackend

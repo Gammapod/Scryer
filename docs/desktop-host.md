@@ -1,11 +1,15 @@
-# Experimental saved-ChatGPT desktop host
+# Experimental desktop host
+
+> **Provider coordination:** Normal startup retains its approvals and holds an
+> exclusive cooperative session lease until drain.
+> Explicit `--offline` (optionally `--dev-compile`) remains local. Other binaries
+> and lower-level callers that do not cooperate with the lease are not constrained.
 
 `src/Scryer.Desktop` attaches `src/Scryer.Desktop.View` to the shared
 package-backed workflow. This is a promoted foundation, not a production release.
 The old `experiments/RealSessionHost` project builds the same host source for
-compatibility. The host currently
-supports saved ChatGPT credentials on Windows only, with the exact saved
-provider and model; it does not fall back to another provider or model.
+compatibility. The Windows settings host can start offline or restore an approved
+exact saved ChatGPT or OpenRouter selection; it never falls back to another provider or model.
 
 For a user-controlled trial, from the repository root in an interactive terminal:
 
@@ -19,19 +23,32 @@ provider selection and connects no provider; model-dependent actions are
 unavailable. It still requires the two package/source approvals and does not
 change saved provider settings. Plain offline startup does not expose in-window
 provider switching.
-For an experimental host integration use `--offline --settings`, optionally
-with `--dev-compile`. This enables a Windows saved-provider service on the
-session contract after the same approvals. It supports new provider setup, saved
-switching, offline and confirmed removal, but not model discovery; its file is
-distinct from CLI settings and there is no migration. The optional amber settings
-panel shows active and saved providers and offline status, allows exact-model
-new-account setup, switching to a saved configuration, going offline and confirmed
-removal. It cannot discover models or change the model of a saved configuration.
-Setup and switching require separate activation approval; removal requires
-confirmation. Frontend lifecycle and visual behavior and live OAuth are not proven.
+Normal startup enables the Windows saved-provider service, including when the
+desktop selection is offline. `--settings` and `--offline --settings` are retired:
+launch normally for settings, or use `--offline` for local-only operation.
+The desktop selection file is distinct from the CLI selection. If the desktop
+file is absent and a valid legacy CLI ChatGPT selection exists, a Windows dialog
+offers a one-time import of that exact model. Yes writes the desktop selection
+under a lease and recovery marker; it does not approve online use. No records
+an explicit desktop offline choice under the same protection, so it is not offered
+again. The CLI selection is not changed. An existing desktop choice, including
+offline, takes precedence. Corrupt or unreadable files and recovery markers fail
+closed rather than being treated as absent. A fresh installation with neither
+selection starts offline with settings available.
+The optional amber settings panel shows active, saved
+and offline status; it offers credential-only connection, exact first-model
+selection and saved-model changes, saved switching, offline, and confirmed removal
+including credential-only accounts. It also offers separately authorized OpenRouter
+and ChatGPT discovery. ChatGPT discovery may refresh rotating credentials;
+cancellation or failure during refresh can require independent recovery.
+Connecting alone does not activate a
+model. Model selection and switching require separate activation approval; removal
+requires confirmation. Discovery may return an incomplete list (OpenRouter requests
+only a first page) and does not establish prices or model availability. Frontend lifecycle and visual
+behavior and live OAuth are not proven.
 Live provider
-operation is unverified. An unavailable or corrupt settings store fails this
-opt-in startup; use `--offline` without `--settings` to start without it.
+operation is unverified. An unavailable or corrupt settings store fails normal
+startup; use `--offline` to start without it.
 `DesktopInquiryHost.Session` is now typed as `IInquirySession`; rebuild callers
 compiled against the former concrete property.
 
@@ -49,16 +66,12 @@ Alternatively choose a source explicitly:
 dotnet run --project src/Scryer.Desktop -- --vault <source-path>
 ```
 
-Replace the placeholder with the chosen source path. The launcher reads the saved
-ChatGPT selection and displays its exact model; it never chooses a substitute.
-If the selection is missing, invalid, unreadable or unsupported, startup shows
-guidance: run `dotnet run --project src/Scryer`, use `connect` to select ChatGPT
-and a model, then relaunch the desktop. This standard startup path uses the CLI
-selection; the separate opt-in settings host described above has its own store.
-The previous `--provider chatgpt --model <exact-saved-slug> --vault <source-path>`
-form remains available and requires exact equality with the saved selection. Saved settings
-may change, and checking the saved slug does not verify account access or model
-availability.
+Replace the placeholder with the chosen source path. Normal startup reads the
+desktop selection and displays the exact provider and model. It never chooses a
+substitute. The previous `--provider ... --model ... --vault ...` form is
+rejected; select the provider and exact model in desktop settings and relaunch
+normally. Saved settings may change, and checking a slug does not verify account
+access or model availability.
 
 The startup window shows the resolved source vault path, provider, exact slug and a
 disclosure, then offers approval or decline. Only approval compiles a temporary local
@@ -69,8 +82,11 @@ warning count; use the CLI's `--compile-vault` command to inspect warnings.
 The temporary package contains local setting data in plaintext and is not an
 access-control boundary. It uses the approved local OpenCode temporary directory
 when present, otherwise the system temporary directory.
-The checks are snapshots rather than a lock: settings can change after a check.
-The session retains the approved model and never falls back.
+The full desktop configuration, including inactive saved models and absence versus
+explicit offline, is rechecked before compilation and start, and again under the
+host's session lease. Older direct selection-only host APIs do not carry that full
+approval snapshot. Cooperation by other processes is required; older binaries and
+direct APIs can bypass this coordination. The session never falls back.
 
 With no arguments, desktop startup instead requires a precompiled package embedded
 in the application; it never falls back to compilation or a source directory.
@@ -88,13 +104,13 @@ Inspect and test the resulting output before distribution. The whole supplied
 package is included; protect the source and output appropriately. Published-build
 operation is not established by offline lifecycle checks.
 
-During use, ChatGPT may receive inquiries, selected excerpts or full article
+During use, the selected provider, OpenAI or OpenRouter, may receive inquiries, selected excerpts or full article
 bodies, graph information and conversation history. An inquiry can cause
 multiple and automatic downstream provider calls. Credential refresh and model
 catalog requests can also occur. Usage may be paid or count against the user's
 plan; accuracy, model availability and cost are not guaranteed. The desktop
-host uses the saved low-reasoning option when available, but disables
-provisional streaming regardless of the saved streaming option.
+host uses saved provider-specific low-reasoning options when available; ChatGPT
+provisional streaming is disabled.
 
 Closing disables the window and waits for an accepted operation to drain before
 disposing the provider client and removing the temporary package. There is no
@@ -107,7 +123,9 @@ package extraction and validation run off the UI thread; closing during that
 work or startup waits for it rather than cancelling. Validation reads package
 graphs and can take time and memory proportional to the package.
 An error leaves the window open with a generic diagnostic; close and relaunch to
-retry. Synthetic desktop checks exercise startup button events, UI-thread close
+retry. The diagnostic does not identify the cause; for settings-enabled startup it
+mentions local-only `--offline` and independent recovery without suggesting
+marker deletion. Synthetic desktop checks exercise startup button events, UI-thread close
 during gated work and handoff to an injected window. They do not verify native
 input, pixels, the production session view or actual application shutdown. The
 standalone CLI is unchanged.

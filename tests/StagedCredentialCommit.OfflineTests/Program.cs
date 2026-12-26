@@ -22,6 +22,36 @@ using (var attempt = StagedCredentialCommit.ForTesting(() => throw new Exception
     Used(attempt);
 }
 
+// Connecting an account is independent of the exact model and active selection.
+var directoryForConnection = Path.Combine(Path.GetTempPath(), "scryer-connection-" + Guid.NewGuid().ToString("N"));
+var configurationStore = new ProviderConfigurationStore(directoryForConnection);
+var configuration = new DurableProviderConfiguration("chatgpt", "existing-model", null);
+configurationStore.Save(configuration);
+var originalBytes = File.ReadAllBytes(Path.Combine(directoryForConnection, ProviderConfigurationStore.FileName));
+var connectionWrites = 0;
+try
+{
+using (var connection = new PendingProviderConnection("openrouter",
+    StagedCredentialCommit.ForTesting(() => connectionWrites++, null, TimeSpan.FromSeconds(5))))
+{
+    Check(connection.Provider == "openrouter");
+    Check(connection.Commit() == CredentialCommitOutcome.Committed);
+    Check(connectionWrites == 1 && configurationStore.Load() == configuration);
+    Check(originalBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(directoryForConnection, ProviderConfigurationStore.FileName))));
+}
+using (var connection = new PendingProviderConnection("openrouter",
+    StagedCredentialCommit.ForTesting(() => connectionWrites++, null, TimeSpan.FromSeconds(5))))
+{
+    Check(connection.Commit(new CancellationToken(true)) == CredentialCommitOutcome.Cancelled);
+    Check(connectionWrites == 1);
+}
+using (var connection = new PendingProviderConnection("openrouter",
+    StagedCredentialCommit.ForTesting(() => throw new Exception("private"), null, TimeSpan.FromSeconds(5))))
+    Check(connection.Commit() == CredentialCommitOutcome.Indeterminate);
+Check(configurationStore.Load() == configuration);
+}
+finally { if (Directory.Exists(directoryForConnection)) Directory.Delete(directoryForConnection, true); }
+
 using (var expired = new ManualResetEventSlim())
 using (var attempt = StagedCredentialCommit.ForTesting(() => count++, expired.Set, TimeSpan.FromMilliseconds(20)))
 {

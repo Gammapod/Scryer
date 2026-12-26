@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Scryer/Scryer.csproj" />
+    <ProjectReference Include="../Scryer.CliOfflineHost/Scryer.CliOfflineHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

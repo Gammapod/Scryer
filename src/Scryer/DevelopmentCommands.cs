@@ -86,35 +86,8 @@ public static class DevelopmentCommands
                 return true;
 
             case "--experiment-chatgpt-decision":
-                if (args.Length < 3 || string.IsNullOrWhiteSpace(string.Join(" ", args[2..])))
-                {
-                    error.WriteLine("Usage: --experiment-chatgpt-decision <package-path> <query>");
-                    exitCode = 1;
-                    return true;
-                }
-                try
-                {
-                    var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                    if (!OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(root))
-                        throw new ScryException("ChatGPT saved login is unavailable on this platform.");
-                    using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
-                    var store = new ChatGptWindowsCredentialStore(Path.Combine(root, "Scryer"));
-                    if (!store.HasCredentials) throw new ScryException("No saved ChatGPT login found.");
-                    var credentials = ChatGptTokenRefresh.EnsureFreshAsync(store, client, DateTimeOffset.UtcNow, CancellationToken.None).GetAwaiter().GetResult();
-                    var models = new ChatGptModelCatalog(client).ListAsync(credentials.AccessToken, CancellationToken.None).GetAwaiter().GetResult();
-                    if (!models.Any(m => m.Slug == LiveDecision.Model))
-                        throw new ScryException("The selected model is not available to this ChatGPT account.");
-                    output.WriteLine($"LIVE EXPERIMENT: {LiveDecision.Model}; package content is sent to ChatGPT; no fallback or generated answer.");
-                    var live = OfflineDecision.RunPackage(args[1], string.Join(" ", args[2..]), request =>
-                        LiveDecision.DecideAsync(client, credentials.AccessToken, request).GetAwaiter().GetResult(),
-                        p => p.Replace('\\', '/').Contains("/Vega/", StringComparison.OrdinalIgnoreCase) ||
-                            p.Replace('\\', '/').EndsWith("/Vega.md", StringComparison.OrdinalIgnoreCase));
-                    foreach (var line in live.Trace) output.WriteLine(line);
-                }
-                catch (ScryException e) { error.WriteLine(e.Message); exitCode = 1; }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or
-                    System.Security.Cryptography.CryptographicException or PlatformNotSupportedException or System.Text.Json.JsonException)
-                { error.WriteLine("ChatGPT credentials are unavailable. Check the saved login."); exitCode = 1; }
+                error.WriteLine("The ChatGPT decision experiment requires the lease-owning CLI entry point.");
+                exitCode = 1;
                 return true;
 
             case "--experiment-decision":
