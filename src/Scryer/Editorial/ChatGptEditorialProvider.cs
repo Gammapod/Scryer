@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 
 namespace Scryer.Editorial;
@@ -6,7 +7,7 @@ namespace Scryer.Editorial;
 // Responses API transport using an already-refreshed access token and exact model.
 // The host must refresh/validate under its existing provider lease and keep these
 // credentials/model immutable for the binding lifetime. No refresh or login here.
-public sealed class ChatGptEditorialProvider : IEditorialJsonProvider
+public sealed class ChatGptEditorialProvider : IEditorialJsonProvider, IEditorialSelectionIdentity
 {
     public const int MaxResponseBytes = 524_288;
     public const int MaxRequestBytes = 1_048_576;
@@ -15,6 +16,7 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider
     private readonly HttpClient client;
     private readonly string accessToken;
     private readonly string model;
+    public string SelectionIdentity => $"chatgpt:{model}";
 
     public ChatGptEditorialProvider(HttpClient client, string accessToken, string model)
     {
@@ -40,7 +42,11 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider
             message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (!response.IsSuccessStatusCode) throw new EditorialException(EditorialFailure.Provider);
+            if (!response.IsSuccessStatusCode)
+            {
+                var diagnostic = await EditorialProviderDiagnostics.HttpFailureAsync(response, "chatgpt", token).ConfigureAwait(false);
+                throw new EditorialException(EditorialFailure.Provider, diagnostic.Code, diagnostic.Reference);
+            }
             if (response.Content.Headers.ContentLength > MaxResponseBytes) throw Invalid();
             using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             var buffer = new byte[MaxResponseBytes + 1];
@@ -53,7 +59,27 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider
             }
             token.ThrowIfCancellationRequested();
             if (used > MaxResponseBytes) throw Invalid();
-            var content = ParseEnvelope(buffer.AsMemory(0, used));
+            using var buffered = new MemoryStream(buffer, 0, used, writable: false);
+            using var reader = new StreamReader(buffered, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            var requestId = EditorialProviderDiagnostics.RequestReference(response, "chatgpt");
+            var refused = false;
+            string content;
+            try
+            {
+                content = await ChatGptResponseStream.ReadAsync(reader, token, requestId,
+                    onRefusal: () => refused = true).ConfigureAwait(false);
+            }
+            catch (ChatGptStreamLimitException)
+            {
+                throw Invalid();
+            }
+            catch (ScryException)
+            {
+                throw new EditorialException(EditorialFailure.Provider, "chatgpt_stream_failure", requestId);
+            }
+            if (refused) throw new EditorialException(EditorialFailure.Safety);
+            if (string.IsNullOrWhiteSpace(content) || content.Length > EditorialJsonProtocol.MaxResponseJsonCharacters)
+                throw Invalid();
             token.ThrowIfCancellationRequested();
             return content;
         }
@@ -61,11 +87,19 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider
         {
             throw new OperationCanceledException(cancellationToken);
         }
+        catch (OperationCanceledException)
+        {
+            throw new EditorialException(EditorialFailure.Provider, "chatgpt_timeout");
+        }
+        catch (HttpRequestException)
+        {
+            throw new EditorialException(EditorialFailure.Provider, "chatgpt_transport");
+        }
         catch (EditorialException) { throw; }
         catch (JsonException) { throw Invalid(); }
         catch (Exception)
         {
-            throw new EditorialException(EditorialFailure.Provider);
+            throw new EditorialException(EditorialFailure.Provider, "chatgpt_transport");
         }
     }
 
@@ -87,39 +121,14 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider
             instructions = request.Instructions,
             input = new[] { new { role = "user", content = request.InputJson } },
             store = false,
-            stream = false,
+            stream = true,
             text = new
             {
                 format = new { type = "json_schema", name = "editorial_turn_response", strict = true, schema = schema.RootElement }
-            },
-            max_output_tokens = 3072
+            }
         });
         if (body.Length > MaxRequestBytes) throw new EditorialException(EditorialFailure.ContextBudget);
         return body;
-    }
-
-    private static string ParseEnvelope(ReadOnlyMemory<byte> bytes)
-    {
-        using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 16 });
-        var root = doc.RootElement;
-        Object(root);
-        if (Present(root, "error")) throw new EditorialException(EditorialFailure.Provider);
-        if (String(root, "status") != "completed") throw Invalid();
-        if (!root.TryGetProperty("output", out var output) || output.ValueKind != JsonValueKind.Array ||
-            output.GetArrayLength() != 1) throw Invalid();
-        var item = output[0];
-        Object(item);
-        if (String(item, "type") != "message" || String(item, "role") != "assistant") throw Invalid();
-        if (!item.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array ||
-            content.GetArrayLength() != 1) throw Invalid();
-        var part = content[0];
-        Object(part);
-        var type = String(part, "type");
-        if (type == "refusal") throw new EditorialException(EditorialFailure.Safety);
-        if (type != "output_text") throw Invalid();
-        var text = String(part, "text");
-        if (string.IsNullOrWhiteSpace(text) || text.Length > EditorialJsonProtocol.MaxResponseJsonCharacters) throw Invalid();
-        return text;
     }
 
     private static void Object(JsonElement value)
@@ -129,8 +138,6 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider
         foreach (var property in value.EnumerateObject())
             if (!names.Add(property.Name)) throw Invalid();
     }
-    private static bool Present(JsonElement value, string name) =>
-        value.TryGetProperty(name, out var property) && property.ValueKind != JsonValueKind.Null;
     private static string String(JsonElement value, string name)
     {
         if (!value.TryGetProperty(name, out var property) || property.ValueKind != JsonValueKind.String) throw Invalid();

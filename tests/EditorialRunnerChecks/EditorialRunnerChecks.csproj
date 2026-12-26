@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="../../src/Scryer/ArticleEditorialMetadata.cs" Link="Editorial/ArticleEditorialMetadata.cs" />
     <Compile Include="../../src/Scryer/Editorial/Editorial*.cs" Link="Editorial/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Scryer/Editorial/CliEditorialTurnCommand.cs" Link="Editorial/CliEditorialTurnCommand.cs" />
   </ItemGroup>
 </Project>

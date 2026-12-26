@@ -52,7 +52,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     ScourStore.RecordSession? records = null,
     Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null,
     ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null,
-    Action<HandoffUpdate>? handoffUpdate = null)
+    Action<HandoffUpdate>? handoffUpdate = null, Action<string>? editorialTurn = null)
 {
     private readonly HandoffPresentation handoff = new(output, handoffUpdate);
     private long turnId;
@@ -97,7 +97,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             if (char.IsWhiteSpace(input[i])) { split = i; break; }
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
-        if (name is "help" or "scry" or "scour" or "read" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle")
+        if (name is "help" or "scry" or "scour" or "read" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle" or "editorial_turn")
             return Run(new(name, args), 0);
 
         if (parser is null)
@@ -280,7 +280,19 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 break;
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], preview-oracle, connect, exit");
+                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], editorial_turn <question>, preview-oracle, connect, exit");
+                break;
+            case "editorial_turn":
+                if (argument.Length == 0 || argument.Length > 500 ||
+                    argument.Any(c => char.IsControl(c) && c is not '\t'))
+                {
+                    output.WriteLine("Usage: editorial_turn <question>");
+                    break;
+                }
+                if (editorialTurn is null)
+                    output.WriteLine("Editorial turns are unavailable in this host.");
+                else
+                    editorialTurn(argument);
                 break;
             case "oracle":
                 void OracleOutcome(string text, bool isError, bool alreadyDisplayed = false,

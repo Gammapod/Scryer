@@ -86,6 +86,7 @@ inferred inquiries remain data.
 | `speculate [question] [--start-label <label>]` | Generate a conjecture using recent session context. Without a question, a recent exchange is required. Quote a label containing spaces. |
 | `apocrypha [question] [--start-label <label>]` | Generate a hypothetical anecdote after a qualifying recent scry. Without a question, a recent exchange is required. Quote a label containing spaces. |
 | `oracle [query]` | Ask the selected provider for graph-based navigational suggestions. Without a query, it uses a recent query or a default. |
+| `editorial_turn <question>` | Start one packet-workflow turn in a separate in-memory editorial history. Scryer asks before sending the question and bounded selected package excerpts to the selected provider. A provider/model change also requires a second confirmation before prior packet chat context is transferred. |
 | `preview-oracle` | Display the current graph-only oracle projection without calling a provider. |
 | `connect` | Open the provider settings menu: select offline or a provider, choose a model, or remove credentials with confirmation. |
 | `exit` | End the session. |
@@ -95,7 +96,14 @@ invalid-option failures return control to the prompt; oracle does not fall back
 to another provider.
 
 `help`, `scour`, `read`, `scry --help`, `preview-oracle` and `exit` do not call
-a model. Provider setup actions may contact a provider; see
+a model. `editorial_turn` is the only CLI entry to the experimental packet
+workflow; it makes several bounded provider calls after confirmation, may
+incur provider usage, and does not retry or fall back. Its packet history is
+separate from ordinary CLI commands and is lost when the process exits. The
+workflow is offline-tested but live provider/schema compatibility is not
+established. Failed stages may show an allowlisted HTTP status/error category and
+a validated provider request ID for support correlation, never provider response
+text. Provider setup actions may also contact a provider; see
 [provider setup](provider-setup.md).
 
 ### Records and choices

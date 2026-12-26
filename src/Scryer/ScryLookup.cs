@@ -4,7 +4,6 @@ using System.Text.Json;
 
 namespace Scryer;
 
-public class ScryException(string message) : Exception(message);
 internal sealed class CreativeValidationException(string message) : ScryException(message);
 
 public interface IEntryComposer : IStartSelector, IEdgeWalkComposer { }

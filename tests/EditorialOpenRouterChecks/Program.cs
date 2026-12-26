@@ -71,16 +71,31 @@ await Test("OPENROUTER all generated stages use protocol validation", async () =
     await Reject(() => new EditorialGuardedGeneration(() => badProvider, () => { }).SelectAsync(request, default),
         EditorialFailure.InvalidProposal);
 });
-await Test("OPENROUTER HTTP errors do not read bodies or retry", async () =>
+await Test("OPENROUTER bounded HTTP error diagnostics omit response text and never retry", async () =>
 {
-    foreach (var code in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
+    foreach (var code in new[] { HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized, HttpStatusCode.TooManyRequests, HttpStatusCode.ServiceUnavailable })
     {
-        var stream = new ObservedStream(Encoding.UTF8.GetBytes("SECRET provider error"));
-        using var handler = new Handler((_, _) => Task.FromResult(new HttpResponseMessage(code) { Content = new StreamContent(stream) }));
+        var errorJson = code == HttpStatusCode.BadRequest
+            ? """{"error":{"message":"Invalid schema: 'uniqueItems' is not permitted.","type":"invalid_request_error","code":"invalid_json_schema"}}"""
+            : """{"error":{"message":"SECRET provider error","type":"server_error","code":"server_error"}}""";
+        using var handler = new Handler((_, _) => Task.FromResult(new HttpResponseMessage(code)
+            { Content = new StringContent(errorJson, Encoding.UTF8, "application/json") }));
         using var client = new HttpClient(handler);
-        await Reject(() => new OpenRouterEditorialProvider(client, "fixture-key", "fixture/exact-model").GenerateAsync(wire, default),
-            EditorialFailure.Provider);
-        Assert(handler.Calls == 1 && stream.ReadBytes == 0 && stream.Disposed);
+        try
+        {
+            await new OpenRouterEditorialProvider(client, "fixture-key", "fixture/exact-model").GenerateAsync(wire, default);
+            throw new Exception("Expected sanitized provider failure.");
+        }
+        catch (EditorialException e)
+        {
+            var expected = code == HttpStatusCode.BadRequest
+                    ? "openrouter_http_400_schema_uniqueitems"
+                    : $"openrouter_http_{(int)code}_server_error";
+            if (e.Failure != EditorialFailure.Provider || e.DiagnosticCode != expected ||
+                e.ToString().Contains("SECRET provider error"))
+                throw new Exception($"Unexpected safe diagnostic {e.Failure}/{e.DiagnosticCode}; expected {expected}.");
+        }
+        Assert(handler.Calls == 1);
     }
 });
 await Test("OPENROUTER rejects incomplete ambiguous and unsafe envelopes", async () =>

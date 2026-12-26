@@ -1840,6 +1840,21 @@ Check(!defaultShell.Execute("exit"), "default routing preserves explicit exit");
 var shell = new Shell(output, parser, lookup, speculationStub);
 shell.Execute("help");
 Check(parser.Calls == 0 && output.ToString().Contains("[HELP]"), "direct help bypasses parser");
+var editorialOutput = new StringWriter();
+var editorialParser = new RecordingParser();
+var editorialQueries = new List<string>();
+var editorialShell = new Shell(editorialOutput, editorialParser, new StubLookup(),
+    editorialTurn: editorialQueries.Add);
+editorialShell.Execute("editorial_turn explain the question");
+Check(editorialParser.Calls == 0 && editorialQueries.SequenceEqual(["explain the question"]),
+    "editorial_turn is explicit and bypasses semantic parsing");
+editorialShell.Execute("editorial_turn");
+Check(editorialQueries.Count == 1 && editorialOutput.ToString().Contains("Usage: editorial_turn"),
+    "editorial_turn rejects an empty question without invoking its handler");
+editorialOutput.GetStringBuilder().Clear();
+new Shell(editorialOutput, null, new StubLookup()).Execute("editorial_turn explain this");
+Check(editorialOutput.ToString().Contains("Editorial turns are unavailable"),
+    "editorial_turn fails closed when host capability is absent");
 output.GetStringBuilder().Clear();
 shell.Execute("hellp");
 Check(parser.Calls == 1 && output.ToString().Contains("· parse \"hellp\"") &&

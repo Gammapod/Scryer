@@ -50,15 +50,39 @@ public interface IEditorialGeneration
     Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken);
     Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken);
 }
+public interface IEditorialSelectionIdentity
+{
+    // Non-secret approved provider/model tuple, never a credential or endpoint.
+    string? SelectionIdentity { get; }
+}
 
 // Explicit injection only; there is no provider factory, automatic selection,
 // retry, fallback or credential access in the runner.
-public enum EditorialFailure { InvalidProposal, MissingSource, ContextBudget, Provider, Safety, Recovery, Adapter }
-public sealed class EditorialException(EditorialFailure failure) : Exception(failure.ToString())
+public enum EditorialFailure { InvalidProposal, MissingSource, ContextBudget, Provider, Safety, Recovery, Adapter, ContextTransferRequired }
+public sealed class EditorialException : Exception
 {
-    public EditorialFailure Failure { get; } = failure;
+    public EditorialException(EditorialFailure failure, string? diagnosticCode = null, string? diagnosticReference = null) : base(failure.ToString())
+    {
+        if (diagnosticCode is not null && (diagnosticCode.Length is < 1 or > 48 ||
+            diagnosticCode[0] is < 'a' or > 'z' ||
+            diagnosticCode.Any(c => c is not (>= 'a' and <= 'z') and not (>= '0' and <= '9') and not '_')))
+            throw new ArgumentException("Invalid safe diagnostic code.", nameof(diagnosticCode));
+        if (diagnosticReference is not null && (diagnosticReference.Length is < 5 or > 128 ||
+            !diagnosticReference.StartsWith("req_", StringComparison.Ordinal) ||
+            diagnosticReference.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '_' and not '-')))
+            throw new ArgumentException("Invalid safe diagnostic reference.", nameof(diagnosticReference));
+        Failure = failure;
+        DiagnosticCode = diagnosticCode;
+        DiagnosticReference = diagnosticReference;
+    }
+
+    public EditorialFailure Failure { get; }
+    // Application-authored allowlisted identifier only; never provider text.
+    public string? DiagnosticCode { get; }
+    // Validated provider request ID, useful for support without retaining response content.
+    public string? DiagnosticReference { get; }
 }
-public sealed record StageOutcome(EditorialStage Stage, StageStatus Status, string Reason);
+public sealed record StageOutcome(EditorialStage Stage, StageStatus Status, string Reason, string? DiagnosticReference = null);
 public sealed record ProjectedSource(string Handle, SourceKey Source, string Text, bool Truncated);
 public sealed record EditorialProjection(EditorialStage Stage, EditorialRequest Request,
     ImmutableArray<ProjectedSource> Sources, ImmutableArray<SourceKey> Omitted);
@@ -82,6 +106,9 @@ public sealed record EditorialPacket(int Turn, string Query, string Package, Edi
     public ImmutableArray<EditorialResponse> Responses { get; init; } = [];
     public ImmutableArray<EditorialProjection> Projections { get; init; } = [];
     public ImmutableArray<OracleSuggestion> Suggestions { get; init; } = [];
+    public string? ProviderSelection { get; init; }
+    public bool ContextTransferConfirmed { get; init; }
+    public ImmutableArray<string> ContextTransferFrom { get; init; } = [];
 }
 public sealed record ResearchContribution(int Turn, string Role);
 public sealed record NodeProvenance(SourceKey Source, ImmutableArray<ResearchContribution> Contributions);

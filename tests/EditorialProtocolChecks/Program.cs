@@ -38,6 +38,11 @@ Test("PROTOCOL schemas require exact fields and scoped handles", () =>
     foreach (var stage in new[] { EditorialStage.Augury, EditorialStage.Scry, EditorialStage.Apocrypha, EditorialStage.Speculate })
     {
         var wire = EditorialJsonProtocol.CreateRequest(stage, request, policy);
+        if (stage == EditorialStage.Augury) Check(wire.Instructions.Contains("at most 3 offered handles"));
+        Check(!wire.ResponseSchemaJson.Contains("\"maxItems\"", StringComparison.Ordinal) &&
+            !wire.ResponseSchemaJson.Contains("\"uniqueItems\"", StringComparison.Ordinal) &&
+            !wire.ResponseSchemaJson.Contains("\"minLength\"", StringComparison.Ordinal) &&
+            !wire.ResponseSchemaJson.Contains("\"maxLength\"", StringComparison.Ordinal));
         using var doc = JsonDocument.Parse(wire.ResponseSchemaJson);
         var schema = doc.RootElement;
         Check(!schema.GetProperty("additionalProperties").GetBoolean());
@@ -75,6 +80,34 @@ Test("PROTOCOL rejects ambiguous malformed or extra selection fields", () =>
         """{"handles":[],"is_followup":false,"hypothetical":false,}""",
         "[]", "null", "```json\n{}\n```", "{}{}", "{"
     }) Reject(() => EditorialJsonProtocol.ParseSelection(json, request, policy));
+});
+Test("PROTOCOL Augury failures expose only bounded structural diagnostic categories", () =>
+{
+    var cases = new (string Json, string Code)[]
+    {
+        ("{", "augury_invalid_json"),
+        ("[]", "augury_root_shape"),
+        ("""{"handles":[],"is_followup":false}""", "augury_fields"),
+        ("""{"handles":null,"is_followup":false,"hypothetical":false}""", "augury_handles_shape"),
+        ("""{"handles":[1],"is_followup":false,"hypothetical":false}""", "augury_handles_item_type"),
+        ("""{"handles":["e1","e1","e1","e1"],"is_followup":false,"hypothetical":false}""", "augury_handles_limit"),
+        ("""{"handles":[],"is_followup":"false","hypothetical":false}""", "augury_judgment_type"),
+        ("""{"handles":["not-offered"],"is_followup":false,"hypothetical":false}""", "augury_selection_scope")
+    };
+    var index = 0;
+    foreach (var (json, code) in cases)
+    {
+        index++;
+        try { EditorialJsonProtocol.ParseSelection(json, request, policy); }
+        catch (EditorialException error)
+        {
+            var safe = error.InnerException is null;
+            if (!(error.Failure == EditorialFailure.InvalidProposal && error.DiagnosticCode == code && safe))
+                throw new Exception($"Case {index}: expected {code}; got {error.DiagnosticCode ?? "none"}; inner={safe}.");
+            continue;
+        }
+        throw new Exception("Expected Augury proposal rejection.");
+    }
 });
 Test("PROTOCOL rejects invalid answers without retaining provider content", () =>
 {

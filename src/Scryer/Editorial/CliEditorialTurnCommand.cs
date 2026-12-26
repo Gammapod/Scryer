@@ -1,0 +1,91 @@
+namespace Scryer.Editorial;
+
+/// <summary>Explicit CLI opt-in for one packet turn; runner history is session-local.</summary>
+public sealed class CliEditorialTurnCommand(
+    Func<IEditorialSources> createSources,
+    Func<IEditorialJsonProvider?> selectedProvider,
+    Action ensureHealthy,
+    TextReader input,
+    TextWriter output)
+{
+    private EditorialRunner? runner;
+
+    public void Execute(string query)
+    {
+        IEditorialJsonProvider? provider;
+        try
+        {
+            ensureHealthy();
+            provider = selectedProvider();
+        }
+        catch (Exception)
+        {
+            output.WriteLine("Editorial turn unavailable: provider health or selection could not be verified.");
+            return;
+        }
+        if (provider is not IEditorialSelectionIdentity { SelectionIdentity: { Length: > 0 } identity } ||
+            !EditorialText.Safe(identity, 512) || identity.IndexOfAny(['\r', '\n', '\t']) >= 0)
+        {
+            output.WriteLine("Editorial turn unavailable: choose an available provider and exact model first.");
+            return;
+        }
+
+        output.WriteLine($"This turn sends the question, bounded selected package excerpts, and recent editorial chat to {identity}.");
+        if (!Confirm("Send this editorial turn? [y/N] ")) return;
+
+        var prior = runner is null || runner.Packets.IsEmpty
+            ? null : runner.Packets[^1].ProviderSelection ?? "unbound";
+        var transfer = prior is not null && prior != identity;
+        if (transfer)
+        {
+            output.WriteLine($"Recent packet chat context will also be sent to {identity}; it was previously used with {prior}.");
+            if (!Confirm("Transfer that context? [y/N] ")) return;
+        }
+
+        EditorialPacket packet;
+        try
+        {
+            runner ??= new EditorialRunner(createSources(),
+                new EditorialGuardedGeneration(selectedProvider, ensureHealthy));
+            packet = runner.RunAsync(query, confirmContextTransfer: transfer).GetAwaiter().GetResult();
+        }
+        catch (EditorialException e)
+        {
+            output.WriteLine(e.Failure switch
+            {
+                EditorialFailure.Recovery => "Editorial turn stopped: provider recovery is required.",
+                EditorialFailure.ContextTransferRequired => "Editorial turn stopped: provider/model changed; confirm context transfer and retry.",
+                _ => "Editorial turn stopped safely; no unvalidated response was accepted."
+            });
+            return;
+        }
+        catch (OperationCanceledException)
+        {
+            output.WriteLine("Editorial turn cancelled; late provider output was discarded.");
+            return;
+        }
+        catch (Exception)
+        {
+            output.WriteLine("Editorial turn stopped safely; package or host state is unavailable.");
+            return;
+        }
+
+        output.WriteLine($"Editorial turn {packet.Turn}: {packet.Status}");
+        foreach (var stage in packet.Stages)
+        {
+            var reference = stage.DiagnosticReference is null ? "" : $"; request_id={stage.DiagnosticReference}";
+            output.WriteLine($"  {stage.Stage}: {stage.Status} ({stage.Reason}{reference})");
+        }
+        foreach (var response in packet.Responses)
+            output.WriteLine($"  [{response.Mode}] {response.Text}");
+    }
+
+    private bool Confirm(string prompt)
+    {
+        output.Write(prompt);
+        output.Flush();
+        var answer = input.ReadLine()?.Trim();
+        return string.Equals(answer, "y", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(answer, "yes", StringComparison.OrdinalIgnoreCase);
+    }
+}

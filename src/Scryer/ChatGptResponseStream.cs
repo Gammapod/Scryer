@@ -3,6 +3,8 @@ using System.Text.Json;
 
 namespace Scryer;
 
+internal sealed class ChatGptStreamLimitException(string message) : ScryException(message);
+
 // Reads the opt-in composer's bounded streaming responses.
 public static class ChatGptResponseStream
 {
@@ -14,7 +16,7 @@ public static class ChatGptResponseStream
     public static string Read(TextReader reader) => ReadAsync(reader, CancellationToken.None).GetAwaiter().GetResult();
 
     public static async Task<string> ReadAsync(TextReader reader, CancellationToken cancellationToken, string? requestId = null,
-        Action<string>? onDelta = null)
+        Action<string>? onDelta = null, Action? onRefusal = null)
     {
         var line = new StringBuilder();
         var data = new StringBuilder();
@@ -28,10 +30,10 @@ public static class ChatGptResponseStream
                 var count = await reader.ReadAsync(character.AsMemory(), cancellationToken);
                 if (count == 0) throw new ScryException("ChatGPT response ended before completion.");
                 var next = character[0];
-                if (++total > MaxStream) throw new ScryException("ChatGPT response exceeded the stream limit.");
+                if (++total > MaxStream) throw new ChatGptStreamLimitException("ChatGPT response exceeded the stream limit.");
                 if (next != '\n')
                 {
-                    if (line.Length >= MaxLine) throw new ScryException("ChatGPT response event exceeded the limit.");
+                    if (line.Length >= MaxLine) throw new ChatGptStreamLimitException("ChatGPT response event exceeded the limit.");
                     line.Append((char)next);
                     continue;
                 }
@@ -44,7 +46,11 @@ public static class ChatGptResponseStream
                     data.Clear();
                     var root = json.RootElement;
                     var type = root.GetProperty("type").GetString();
-                    if (type == "response.completed") return output.ToString();
+                    if (type == "response.completed")
+                    {
+                        if (ContainsRefusal(root)) onRefusal?.Invoke();
+                        return output.ToString();
+                    }
                     if (type == "response.failed" &&
                         root.TryGetProperty("response", out var response) && response.ValueKind == JsonValueKind.Object &&
                         response.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object &&
@@ -55,11 +61,16 @@ public static class ChatGptResponseStream
                     }
                     if (type is "response.failed" or "response.incomplete" or "error")
                         throw new ScryException("ChatGPT response did not complete successfully.");
+                    if (type == "response.refusal.delta")
+                    {
+                        onRefusal?.Invoke();
+                        continue;
+                    }
                     if (type == "response.output_text.delta")
                     {
                         var delta = root.GetProperty("delta").GetString() ?? throw new JsonException();
                         if (output.Length + delta.Length > MaxOutput)
-                            throw new ScryException("ChatGPT response exceeded the output limit.");
+                            throw new ChatGptStreamLimitException("ChatGPT response exceeded the output limit.");
                         output.Append(delta);
                         onDelta?.Invoke(delta);
                     }
@@ -69,7 +80,7 @@ public static class ChatGptResponseStream
                     var value = text[5..];
                     if (value.StartsWith(' ')) value = value[1..];
                     if (data.Length + value.Length + 1 > MaxEvent)
-                        throw new ScryException("ChatGPT response event exceeded the limit.");
+                        throw new ChatGptStreamLimitException("ChatGPT response event exceeded the limit.");
                     if (data.Length > 0) data.Append('\n');
                     data.Append(value);
                 }
@@ -80,5 +91,24 @@ public static class ChatGptResponseStream
         {
             throw new ScryException("ChatGPT response was invalid or interrupted.");
         }
+    }
+
+    private static bool ContainsRefusal(JsonElement root)
+    {
+        if (!root.TryGetProperty("response", out var response) || response.ValueKind != JsonValueKind.Object ||
+            !response.TryGetProperty("output", out var output) || output.ValueKind != JsonValueKind.Array)
+            return false;
+        foreach (var item in output.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object ||
+                !item.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array)
+                continue;
+            if (content.EnumerateArray().Any(part =>
+                part.ValueKind == JsonValueKind.Object &&
+                part.TryGetProperty("type", out var type) &&
+                type.ValueKind == JsonValueKind.String && type.GetString() == "refusal"))
+                return true;
+        }
+        return false;
     }
 }

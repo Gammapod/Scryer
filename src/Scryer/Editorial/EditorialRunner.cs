@@ -33,16 +33,37 @@ public sealed class EditorialRunner
     public bool RecoveryRequired => Volatile.Read(ref recovery) != 0;
     private EditorialPacket Current => packets[^1];
     private void Save(EditorialPacket packet) => Volatile.Write(ref packets, packets.SetItem(packets.Count - 1, packet));
-    private void Stage(EditorialStage stage, StageStatus status, string reason) =>
-        Save(Current with { Stages = Current.Stages.Select(s => s.Stage == stage ? new(stage, status, reason) : s).ToImmutableArray() });
+    private void Stage(EditorialStage stage, StageStatus status, string reason, string? diagnosticReference = null) =>
+        Save(Current with { Stages = Current.Stages.Select(s => s.Stage == stage
+            ? new StageOutcome(stage, status, reason, diagnosticReference) : s).ToImmutableArray() });
 
-    public async Task<EditorialPacket> RunAsync(string query, CancellationToken cancellationToken = default)
+    public async Task<EditorialPacket> RunAsync(string query, CancellationToken cancellationToken = default,
+        bool confirmContextTransfer = false)
     {
         if (!EditorialText.Safe(query, policy.MaxQuery)) throw new ArgumentException("Invalid editorial query.", nameof(query));
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) throw new InvalidOperationException("Editorial runner is busy.");
         try
         {
-            Volatile.Write(ref packets, packets.Add(new(packets.Count + 1, query, sources.PackageId, policy)));
+            var identity = (generation as IEditorialSelectionIdentity)?.SelectionIdentity;
+            if (identity is { Length: > 512 } || (identity is not null &&
+                (!EditorialText.Safe(identity, 512) || identity.IndexOfAny(['\r', '\n', '\t']) >= 0)))
+                throw new EditorialException(EditorialFailure.Provider);
+            var recent = Recent;
+            var previousIdentity = recent.IsEmpty ? null : recent[^1].ProviderSelection ?? "unbound";
+            var transferFrom = previousIdentity is not null && previousIdentity != (identity ?? "unbound")
+                ? recent.Select(p => p.ProviderSelection ?? "unbound").Distinct(StringComparer.Ordinal).ToImmutableArray()
+                : ImmutableArray<string>.Empty;
+            var hasPriorContext = recent.Any(p => p.Query.Length > 0);
+            if (hasPriorContext && transferFrom.Length > 0 && !confirmContextTransfer)
+                throw new EditorialException(EditorialFailure.ContextTransferRequired);
+            if (confirmContextTransfer && transferFrom.IsEmpty)
+                throw new EditorialException(EditorialFailure.InvalidProposal);
+            Volatile.Write(ref packets, packets.Add(new EditorialPacket(packets.Count + 1, query, sources.PackageId, policy)
+            {
+                ProviderSelection = identity,
+                ContextTransferConfirmed = !transferFrom.IsEmpty && confirmContextTransfer,
+                ContextTransferFrom = transferFrom
+            }));
             var halted = RecoveryRequired;
             var cancelled = cancellationToken.IsCancellationRequested;
             foreach (var stage in Enum.GetValues<EditorialStage>())
@@ -77,7 +98,11 @@ public sealed class EditorialRunner
                     var failure = error is EditorialException known ? known.Failure : EditorialFailure.Adapter;
                     if (failure == EditorialFailure.Recovery) Volatile.Write(ref recovery, 1);
                     halted = true;
-                    Stage(stage, StageStatus.Failed, failure switch
+                    var diagnosed = error as EditorialException;
+                    var reason = diagnosed is
+                        { Failure: EditorialFailure.Provider or EditorialFailure.InvalidProposal, DiagnosticCode: not null }
+                        ? diagnosed.DiagnosticCode
+                        : failure switch
                     {
                         EditorialFailure.InvalidProposal => "invalid_proposal",
                         EditorialFailure.MissingSource => "unresolved_source",
@@ -85,8 +110,10 @@ public sealed class EditorialRunner
                         EditorialFailure.Provider => "provider_failure",
                         EditorialFailure.Safety => "safety_failure",
                         EditorialFailure.Recovery => "recovery_required",
+                        EditorialFailure.ContextTransferRequired => "context_transfer_confirmation_required",
                         _ => "adapter_failure"
-                    });
+                    };
+                    Stage(stage, StageStatus.Failed, reason!, diagnosed?.DiagnosticReference);
                 }
             }
             var failed = Current.Stages.Any(s => s.Status == StageStatus.Failed || s.Reason == "recovery_required");
@@ -113,6 +140,8 @@ public sealed class EditorialRunner
     {
         token.ThrowIfCancellationRequested();
         if (RecoveryRequired) throw new EditorialException(EditorialFailure.Recovery);
+        var currentIdentity = (generation as IEditorialSelectionIdentity)?.SelectionIdentity;
+        if (currentIdentity != Current.ProviderSelection) throw new EditorialException(EditorialFailure.Provider);
     }
 
     private async Task AnswerAsync(EditorialStage stage, EditorialProjection projection, CancellationToken token)

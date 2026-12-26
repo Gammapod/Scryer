@@ -7,9 +7,9 @@ public interface IEditorialJsonProvider
     Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken);
 }
 
-// Offline-testable boundary only; no production host or transport is wired here.
-// The host owns adapter lifetime, approval, lease and the whole-turn settings gate.
-public sealed class EditorialGuardedGeneration : IEditorialGeneration
+// Shared deterministic request/response boundary. The host owns adapter lifetime,
+// explicit selection/approval, lease and health checks across the complete turn.
+public sealed class EditorialGuardedGeneration : IEditorialGeneration, IEditorialSelectionIdentity
 {
     private readonly Func<IEditorialJsonProvider?> selectedProvider;
     private readonly Action ensureHealthy;
@@ -26,6 +26,8 @@ public sealed class EditorialGuardedGeneration : IEditorialGeneration
     }
 
     public bool RecoveryRequired => Volatile.Read(ref recovery) != 0;
+    public string? SelectionIdentity => ReadSelection() is IEditorialSelectionIdentity identity
+        ? identity.SelectionIdentity : null;
 
     public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
         InvokeAsync(EditorialStage.Augury, request,
@@ -56,7 +58,8 @@ public sealed class EditorialGuardedGeneration : IEditorialGeneration
         catch (EditorialException error)
         {
             if (error.Failure == EditorialFailure.Recovery) Interlocked.Exchange(ref recovery, 1);
-            throw new EditorialException(Enum.IsDefined(error.Failure) ? error.Failure : EditorialFailure.Provider);
+            throw new EditorialException(Enum.IsDefined(error.Failure) ? error.Failure : EditorialFailure.Provider,
+                error.DiagnosticCode, error.DiagnosticReference);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -65,7 +68,7 @@ public sealed class EditorialGuardedGeneration : IEditorialGeneration
         catch (Exception)
         {
             // Never retain raw provider exceptions or response text in failures.
-            throw new EditorialException(EditorialFailure.Provider);
+            throw new EditorialException(EditorialFailure.Provider, "provider_exception");
         }
         finally
         {

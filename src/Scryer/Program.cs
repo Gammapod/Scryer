@@ -1,4 +1,5 @@
 using Scryer;
+using Scryer.Editorial;
 
 #if SCRYER_OFFLINE_CLI_TEST
 args = CliOfflineTestRuntime.Initialize(args);
@@ -274,6 +275,8 @@ StreamWriter? log = null;
 SessionLogWriter? sessionOutput = null;
 var terminal = Console.Out;
 KnowledgePackageLease? package = null;
+SqliteEditorialSources? editorialSources = null;
+HttpClient? editorialClient = null;
 try
 {
     if (logEnabled)
@@ -471,9 +474,51 @@ try
         selection, selectedComposer, openRouterModel ?? "openrouter/free", PrepareProvider, RemoveCredentials,
         CreateRouter, reasoningSettings, chatSettings, provisionalDisplay, Console.In, output,
         openRouterStore is not null, chatStore is not null);
+    editorialClient = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = Timeout.InfiniteTimeSpan
+    };
+    IEditorialJsonProvider? editorialProvider = null;
+    string? editorialIdentity = null;
+    IEditorialJsonProvider? SelectEditorialProvider()
+    {
+        var active = providerSession.Manager.Selection;
+        if (active.Provider == "openrouter")
+        {
+            var model = providerSession.Manager.RouterModel;
+            var activeRouter = selectedComposer.Current as OpenRouterComposer;
+            var routerKey = activeRouter?.ApiKey;
+            if (string.IsNullOrWhiteSpace(routerKey) ||
+                (!ProviderManager.IsFreeRouterModel(model) && !allowPaid)) return null;
+            var identity = $"openrouter:{model}";
+            if (editorialIdentity != identity)
+            {
+                editorialProvider = new OpenRouterEditorialProvider(editorialClient, routerKey, model);
+                editorialIdentity = identity;
+            }
+            return editorialProvider;
+        }
+        if (active.Provider == "chatgpt" && active.ChatGptModel is { } selectedModel &&
+            chatStore is not null && providerConfiguration is not null && providerLease is not null)
+        {
+            var identity = $"chatgpt:{selectedModel}";
+            if (editorialIdentity != identity)
+            {
+                editorialProvider = new CliChatGptEditorialProvider(chatStore, providerConfiguration,
+                    providerLease, chatGptClient, selectedModel);
+                editorialIdentity = identity;
+            }
+            return editorialProvider;
+        }
+        return null;
+    }
+    var editorialCommand = new CliEditorialTurnCommand(
+        () => editorialSources ??= new SqliteEditorialSources(package.Path),
+        SelectEditorialProvider, protectedWrites!.EnsureHealthy, Console.In, output);
     string ManageProvider(string action, string provider, bool forget)
     {
         var result = providerSession.Manage(action, provider, forget);
+        editorialIdentity = null;
         if (action == "connect" && provider == "openrouter" && result == "openrouter connected." &&
             !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENROUTER_API_KEY")))
             return "OpenRouter connected using OPENROUTER_API_KEY; it takes precedence over the saved key.";
@@ -481,7 +526,8 @@ try
     }
     var shell = PackageWorkflow.CreateShell(package.Path, output, intentParser, selectedComposer, records,
         ManageProvider, researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
-        timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null, provisionalDisplay);
+        timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null, provisionalDisplay,
+        editorialTurn: editorialCommand.Execute);
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);
@@ -496,6 +542,8 @@ catch (Exception e) when (e is IOException or UnauthorizedAccessException or Mic
 
 finally
 {
+    editorialClient?.Dispose();
+    editorialSources?.Dispose();
     log?.Dispose();
     if (package is not null)
     {

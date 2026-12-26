@@ -981,7 +981,10 @@ Supported generation stages have request-specific schemas. Parsers reject wrong
 types, invalid/duplicate handles and unsafe/oversized/complete-copy responses,
 with sanitized failure codes. Input text/count limits follow policy; raw response
 JSON is capped at 65,536 UTF-16 units/depth 8 and serialized input at 131,072 units.
-Instructions/schema lie outside the input budget. No provider transport, model
+The wire schema uses only portable structural/enum keywords; item counts,
+uniqueness and text-length limits remain enforced by application validation, not
+optional provider-specific schema keywords. Instructions/schema lie outside the
+input budget. No provider transport, model
 selection, credentials, command routing or automatic logging is introduced.
 See [protocol reference](editorial-protocol.md) for the exact format and limits.
 
@@ -1054,7 +1057,8 @@ serialized narrow input and response schema. Caller owns client/provider lifetim
 
 Request/input JSON bounds are checked before sending; the response is read with
 headers-first streaming, content-length precheck and a 524,288-byte read cap.
-Non-success bodies are not read. The envelope must contain one assistant message,
+Non-success bodies are read only up to 16,384 bytes for allowlisted error
+classification; provider text is never surfaced. The envelope must contain one assistant message,
 one stop-completed choice and string structured content. Refusal/content filter is
 Safety; truncation, tool calls, malformed/duplicate members, invalid content and
 oversize are InvalidProposal; transport/status errors are Provider. No exception
@@ -1065,7 +1069,7 @@ only its token. Protocol/guard perform the final structured payload validation.
 passes seven named checks:
 `OPENROUTER exact model schema endpoint and no fallback`;
 `OPENROUTER all generated stages use protocol validation`;
-`OPENROUTER HTTP errors do not read bodies or retry`;
+`OPENROUTER bounded HTTP error diagnostics omit response text and never retry`;
 `OPENROUTER rejects incomplete ambiguous and unsafe envelopes`;
 `OPENROUTER bounds declared and streamed response bodies`;
 `OPENROUTER cancellation and transport errors stay sanitized`;
@@ -1113,37 +1117,139 @@ handling. Guard (10), protocol (8), runner (22), OpenRouter mocked HTTP (7) chec
 and app build also pass. Package/full legacy suites were not rerun. No live
 compatibility, credential access or user-approval claim is established.
 
-### EDITORIAL-CHATGPT — Responses API adapter, mocked HTTP only
+### EDITORIAL-CHATGPT — Responses API adapter, bounded streaming
 `ChatGptEditorialProvider` takes a caller-owned `HttpClient`, an already-refreshed
 access token and an explicit model ID. It never refreshes, selects, discovers or
 stores credentials. It posts to the Responses API with `store=false`, streaming
-off and strict JSON schema. It returns only completed assistant output text through
-the provider-neutral guard/protocol parser; refusals are Safety and transport or
-HTTP errors are sanitized. Request/response and deadline bounds match the
-OpenRouter adapter. It performs no explicit retry or fallback.
+on and strict JSON schema. It buffers the byte-bounded SSE response internally
+and returns structured output only after a completion event; it never emits
+provisional deltas. Refusal events map to Safety; incomplete/malformed stream
+failures and HTTP errors are sanitized. Request/response and deadline bounds
+remain enforced. It performs no explicit retry or fallback.
 
 **Tests:** `dotnet run --no-restore --project tests/EditorialChatGptChecks`
-passes seven checks:
-`CHATGPT exact Responses API model and nonstored nonstreaming request`;
+passes ten checks:
+`CHATGPT exact Responses API model uses buffered streaming and no storage`;
 `CHATGPT stages parse through shared protocol`;
-`CHATGPT rejects malformed duplicate refusal tool and incomplete envelopes`;
-`CHATGPT HTTP errors do not read bodies or retry`;
+`CHATGPT rejects malformed, refusal, tool and incomplete stream events`;
+`CHATGPT bounded HTTP error diagnostics omit response text and never retry`;
+`CHATGPT unknown HTTP error envelopes classify safely and preserve a validated request reference`;
+`CHATGPT unrecognized and non-JSON errors are categorized without exposing arbitrary fields`;
+`CHATGPT unexpected error-envelope shapes receive fixed structural categories`;
 `CHATGPT response bytes and structured content are bounded`;
 `CHATGPT cancellation timeout and transport failures are sanitized`;
 `CHATGPT invalid config and invalid request never send`.
 All use fake credentials and an in-memory `HttpMessageHandler`; no OAuth, token
-refresh, account catalog or live OpenAI call occurs. The 7 OpenRouter, 4 binding,
-10 guard, 8 protocol and 22 runner checks and application build are also verified
-in this incremental sequence.
+refresh, account catalog or live OpenAI call occurs. Current focused verification
+reports 7 OpenRouter, 4 binding, 10 guard, 9 protocol and 25 runner checks and a
+successful application build.
 
-This adapter is not a ChatGPT binding or host integration. Existing
-`ChatGptSavedComposer` refreshes credentials and checks the account model catalog
-under its lease for each composer operation. An editorial turn makes several
-operations; the host must design token refresh/expiry handling, exact approved
-snapshot checks and lease ownership across that full sequence. Do not cache an
-access token without proving it remains valid for all stages. Existing CLI and
-Desktop paths remain unchanged. Live API schema/model compatibility and plan
-entitlement are unverified.
+The mocked checks make no live calls. One user-authorized direct adapter smoke
+test used a synthetic query/evidence pair with `gpt-5.6-luna`; the full
+experimental Augury schema returned a completed structured response after
+switching to SSE. This is one limited compatibility observation, not proof for
+other models, stages, prompts, account states or Desktop.
+
+This adapter is not by itself a ChatGPT binding. The CLI's
+`CliChatGptEditorialProvider` uses the existing refresh and account-catalog
+services before each protocol call while the session lease is held. Live API
+schema/model compatibility and plan entitlement remain unverified; Desktop is
+unchanged.
+
+### EDITORIAL-CLI-OPTIN — Explicit, separately consented CLI packet turns
+Only the literal `editorial_turn <question>` command enters the packet workflow;
+it bypasses semantic parsing and does not change ordinary command history. Each
+invocation first identifies the selected exact provider/model and asks for consent
+to send the question, bounded selected package excerpts and recent packet chat.
+No provider call occurs after denial. If the provider/model identity differs from
+the previous packet turn, a second confirmation is required before that chat
+context is sent to the new target. The command uses the CLI's existing lease and
+health checks, has no provider fallback/retry, and keeps packet history in memory
+separate from ordinary session history.
+
+**Tests:** `tests/Scryer.Tests` checks
+`editorial_turn is explicit and bypasses semantic parsing`,
+`editorial_turn rejects an empty question without invoking its handler`, and
+`editorial_turn fails closed when host capability is absent`.
+`tests/EditorialRunnerChecks` checks
+`CLI editorial command requires provider disclosure and confirmed context transfer`
+using a synthetic source and fake JSON provider: denial sends no request, ordinary
+consent allows a call, transfer denial sends no further call, and confirmed
+transfer permits the next call. These do not test the production CLI provider
+factory or live provider compatibility. The 25 runner checks and 529 legacy
+`Scryer.Tests` checks pass; app build succeeds.
+
+### EDITORIAL-SAFE-DIAGNOSTIC — Bounded failure categories without payload leakage
+Provider failures and Augury invalid proposals may surface only fixed
+application-authored diagnostic codes:
+HTTP status plus allowlisted error-envelope/schema categories, timeout/transport,
+ChatGPT credential/catalog category, or Augury structural categories for JSON,
+root/field shape, handle-array shape/type/limit, judgments and selection scope.
+For non-success HTTP responses, at most
+16,384 bytes are read to classify the envelope; arbitrary provider strings,
+response text, exception text, credentials and request content are never
+included. A separately validated `req_` request ID may be retained for support
+correlation. The runner preserves fixed provider and Augury-invalid-proposal
+categories in stage outcomes and carries validated references only for provider
+failures. No category contains response values or content.
+
+**Tests:** `CHATGPT bounded HTTP error diagnostics omit response text and never retry`
+and `OPENROUTER bounded HTTP error diagnostics omit response text and never retry`
+exercise synthetic response envelopes and assert bounded reads and safe output.
+`CHATGPT unknown HTTP error envelopes classify safely and preserve a validated
+request reference`, `CHATGPT unrecognized and non-JSON errors are categorized
+without exposing arbitrary fields`, and `CHATGPT unexpected error-envelope shapes
+receive fixed structural categories` cover parameter category, unknown codes,
+non-JSON/root/field/duplicate shapes and invalid-reference rejection.
+`tests/EditorialRunnerChecks` check
+`CLI editorial failures expose only safe provider codes and validated request references`
+verifies provider code/reference propagation and fixed Augury judgment-category
+output without raw proposal text. `PROTOCOL Augury failures expose only bounded
+structural diagnostic categories` checks parser categories over synthetic payloads.
+These are synthetic checks, not evidence of live compatibility.
+Earlier user-authorized live attempts used only synthetic input and the selected
+`gpt-5.6-luna` model. The nonstreaming request returned
+`chatgpt_http_400_error_missing_field`: the bounded body was a JSON object with
+no top-level `error` field. No validated request ID was present. This identifies
+an unexpected error-envelope shape, not the provider's exact rejection reason.
+A controlled same-model synthetic A/B accepted the existing selector request;
+the experimental input/instructions also succeeded with the old streaming
+envelope and minimal selector schema. Holding those inputs/schema/format fixed,
+changing only `stream` from true to false reproduced HTTP 400; omitting `stream`
+also reproduced HTTP 400. Low-reasoning was confirmed false for the comparisons.
+After the adapter switched to buffered SSE with no provisional output, direct
+synthetic Augury calls with the full experimental schema succeeded, including a
+recent diagnostic call that accepted an empty selection and nullable judgments.
+The reported user's invalid proposal was not reproduced by synthetic input. A
+later user-provided session log showed three completed turns with Augury and Scry
+succeeding; it does not identify the earlier invalid-proposal cause or prove the
+prompt cap fixed it. Streaming compatibility and proposal diagnostics remain
+limited observations, not a general provider contract.
+
+### EDITORIAL-CONTEXT-TRANSFER — Explicit consent across provider/model changes
+Editorial packets record the non-secret provider/model identity used for each
+turn. Before a new turn, the runner compares the current identity with the last
+packet's identity. If the target changed, including switching from an unbound
+adapter, the runner rejects the turn before creating a packet or invoking a
+provider unless the host supplies explicit `confirmContextTransfer=true`.
+Confirmation is recorded in the packet with the prior identities represented in
+the current recent window. A stable target needs no repeated confirmation after
+the transition. An unnecessary confirmation is rejected. No credential or
+endpoint is part of the identity.
+
+This core contract does not display or collect consent. CLI must present
+the provider/model change and that prior packet chat context will be sent to the
+new target, then pass the confirmation. Desktop has no such flow. A selected
+provider that cannot report a stable identity is not a proof of same-provider
+continuity.
+
+**Test:** `tests/EditorialRunnerChecks` check
+`provider/model changes require explicit packet-context transfer confirmation`
+passes. It verifies rejection before provider calls/packet creation, confirmation
+recording, chat history transfer, second provider transition and unnecessary
+confirmation rejection. The prior 22 runner checks also pass (25 total). This is
+synthetic policy testing, not evidence of a rendered consent dialog or live
+provider behavior.
 
 ### EDITORIAL-METADATA — Article permission without legacy gating
 The compiler validates top-level article `apocrypha_allowed` with strict boolean

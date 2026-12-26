@@ -48,6 +48,9 @@ var checks = new (string Name, Func<Task> Run)[]
     ("concurrent and reentrant runs are refused", Checks.Busy),
     ("oracle uses distinct degree exact fractions ties and top five", Checks.Oracle),
     ("invalid source graph and search results fail closed", Checks.Sources),
+    ("provider/model changes require explicit packet-context transfer confirmation", Checks.ContextTransfer),
+    ("CLI editorial command requires provider disclosure and confirmed context transfer", Checks.CliConsent),
+    ("CLI editorial failures expose only safe provider codes and validated request references", Checks.CliDiagnostic),
     ("invalid queries and policies do not start turns", Checks.Inputs)
 };
 var failures = 0;
@@ -146,7 +149,7 @@ static class Checks
                 new SelectionProposal(["e1"], (Judgment)value, Judgment.Unknown),
                 new SelectionProposal(["e1"], Judgment.Unknown, (Judgment)value)
             })
-                await BadSelection(selection);
+                await BadSelection(selection, "augury_selection_shape");
             await BadAnswer(new("Synthetic answer.", ["e1"], (Judgment)value));
             await BadAnswer(new("Synthetic answer.", ["e1"], Judgment.Unknown, (Judgment)value));
         }
@@ -154,16 +157,16 @@ static class Checks
 
     internal static async Task Selections()
     {
-        foreach (var selection in new SelectionProposal?[]
+        foreach (var (selection, reason) in new (SelectionProposal?, string)[]
         {
-            null, new(default, Judgment.Unknown, Judgment.Unknown),
-            new(["e1", "e1"], Judgment.Unknown, Judgment.Unknown),
-            new(["e2"], Judgment.Unknown, Judgment.Unknown),
-            new(["E1"], Judgment.Unknown, Judgment.Unknown),
-            new([""], Judgment.Unknown, Judgment.Unknown),
-            new([null!], Judgment.Unknown, Judgment.Unknown)
+            (null, "augury_selection_shape"), (new(default, Judgment.Unknown, Judgment.Unknown), "augury_selection_shape"),
+            (new(["e1", "e1"], Judgment.Unknown, Judgment.Unknown), "augury_selection_scope"),
+            (new(["e2"], Judgment.Unknown, Judgment.Unknown), "augury_selection_scope"),
+            (new(["E1"], Judgment.Unknown, Judgment.Unknown), "augury_selection_scope"),
+            (new([""], Judgment.Unknown, Judgment.Unknown), "augury_selection_scope"),
+            (new([null!], Judgment.Unknown, Judgment.Unknown), "augury_selection_scope")
         })
-            await BadSelection(selection);
+            await BadSelection(selection, reason);
         var source = Fixtures.Basic();
         source.Find = (_, _) => [Fixtures.Key("A", 1), Fixtures.Key("B", 1)];
         var generator = new Generator
@@ -171,7 +174,7 @@ static class Checks
             Select = (_, _) => Task.FromResult(new SelectionProposal(["e1", "e2"], Judgment.Unknown, Judgment.Unknown))
         };
         var packet = await new EditorialRunner(source, generator, new() { MaxSelected = 1 }).RunAsync("bounded");
-        Equal("invalid_proposal", Outcome(packet, EditorialStage.Augury).Reason);
+        Equal("augury_selection_scope", Outcome(packet, EditorialStage.Augury).Reason);
         True(packet.Selected.IsEmpty);
     }
 
@@ -691,12 +694,107 @@ static class Checks
         True(runner.Packets.IsEmpty);
     }
 
-    private static async Task BadSelection(SelectionProposal? selection)
+    internal static async Task ContextTransfer()
+    {
+        var generation = new SwitchableGeneration("openrouter:fixture-a");
+        var runner = new EditorialRunner(Fixtures.Basic(), generation);
+        var first = await runner.RunAsync("first provider question");
+        Equal("openrouter:fixture-a", first.ProviderSelection);
+        generation.SelectionIdentity = "chatgpt:fixture-b";
+        var callsBeforeRefusal = generation.Calls;
+        try { await runner.RunAsync("second provider question"); throw new InvalidOperationException("Expected transfer confirmation."); }
+        catch (EditorialException e) { Equal(EditorialFailure.ContextTransferRequired, e.Failure); }
+        Equal(1, runner.Packets.Length); // refusal is before packet or provider work
+        Equal(callsBeforeRefusal, generation.Calls);
+
+        var second = await runner.RunAsync("second provider question", confirmContextTransfer: true);
+        Equal("chatgpt:fixture-b", second.ProviderSelection);
+        True(second.ContextTransferConfirmed);
+        Sequence(["openrouter:fixture-a"], second.ContextTransferFrom);
+        True(generation.HistoryRequests.Last().Any(h => h.Query == "first provider question"));
+
+        generation.SelectionIdentity = "chatgpt:fixture-c";
+        try { await runner.RunAsync("third provider question"); throw new InvalidOperationException("Expected transfer confirmation."); }
+        catch (EditorialException e) { Equal(EditorialFailure.ContextTransferRequired, e.Failure); }
+        var third = await runner.RunAsync("third provider question", confirmContextTransfer: true);
+        Sequence(["openrouter:fixture-a", "chatgpt:fixture-b"], third.ContextTransferFrom);
+
+        generation.SelectionIdentity = "chatgpt:fixture-c";
+        try { await runner.RunAsync("unnecessary confirmation", confirmContextTransfer: true); throw new InvalidOperationException("Expected invalid confirmation."); }
+        catch (EditorialException e) { Equal(EditorialFailure.InvalidProposal, e.Failure); }
+
+        var changesMidCall = new SwitchableGeneration("openrouter:fixture-a");
+        var changingRunner = new EditorialRunner(Fixtures.Basic(), changesMidCall);
+        changesMidCall.BeforeSelection = () => changesMidCall.SelectionIdentity = "chatgpt:changed-mid-turn";
+        var interrupted = await changingRunner.RunAsync("provider changed while working");
+        Equal(TurnStatus.Failed, interrupted.Status);
+        Equal("provider_failure", Outcome(interrupted, EditorialStage.Augury).Reason);
+        True(interrupted.Selected.IsEmpty && interrupted.Responses.IsEmpty);
+    }
+
+    internal static Task CliConsent()
+    {
+        var selected = new WireProvider("openrouter:fixture-a");
+        var calls = 0;
+        var sourceCreates = 0;
+        selected.Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"is_followup":false,"hypothetical":null}"""); };
+        var commandOutput = new StringWriter();
+        var command = new CliEditorialTurnCommand(() => { sourceCreates++; return Fixtures.Basic(); }, () => selected, () => { },
+            new StringReader("n\ny\ny\nn\ny\ny\n"), commandOutput);
+        command.Execute("synthetic question");
+        Equal(0, calls);
+        Equal(0, sourceCreates);
+        command.Execute("synthetic question");
+        Equal(1, calls);
+        Equal(1, sourceCreates);
+        True(commandOutput.ToString().Contains("bounded selected package excerpts"));
+
+        selected = new WireProvider("chatgpt:fixture-b")
+        {
+            Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"is_followup":false,"hypothetical":null}"""); }
+        };
+        command.Execute("next synthetic question");
+        Equal(1, calls);
+        command.Execute("next synthetic question");
+        Equal(2, calls);
+        True(commandOutput.ToString().Contains("Recent packet chat context will also be sent"));
+        return Task.CompletedTask;
+    }
+
+    internal static Task CliDiagnostic()
+    {
+        var provider = new WireProvider("chatgpt:fixture-model")
+        {
+            Generate = (_, _) => Task.FromException<string>(
+                new EditorialException(EditorialFailure.Provider, "chatgpt_http_400_invalid_request",
+                    "req_fixture-123456"))
+        };
+        var output = new StringWriter();
+        var command = new CliEditorialTurnCommand(Fixtures.Basic, () => provider, () => { },
+            new StringReader("y\n"), output);
+        command.Execute("synthetic failure question");
+        True(output.ToString().Contains("Augury: Failed (chatgpt_http_400_invalid_request; request_id=req_fixture-123456)"));
+        True(!output.ToString().Contains("SECRET"));
+
+        var invalidProvider = new WireProvider("chatgpt:fixture-model")
+        {
+            Generate = (_, _) => Task.FromResult("""{"handles":[],"is_followup":"SECRET","hypothetical":null}""")
+        };
+        var invalidOutput = new StringWriter();
+        var invalidCommand = new CliEditorialTurnCommand(Fixtures.Basic, () => invalidProvider, () => { },
+            new StringReader("y\n"), invalidOutput);
+        invalidCommand.Execute("synthetic invalid proposal");
+        True(invalidOutput.ToString().Contains("Augury: Failed (augury_judgment_type)"));
+        True(!invalidOutput.ToString().Contains("SECRET"));
+        return Task.CompletedTask;
+    }
+
+    private static async Task BadSelection(SelectionProposal? selection, string reason)
     {
         var generator = new Generator { Select = (_, _) => Task.FromResult(selection!) };
         var packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("invalid selection");
         Equal(TurnStatus.Failed, packet.Status);
-        Equal("invalid_proposal", Outcome(packet, EditorialStage.Augury).Reason);
+        Equal(reason, Outcome(packet, EditorialStage.Augury).Reason);
         True(packet.Selected.IsEmpty && packet.Responses.IsEmpty);
         Equal(1, generator.Calls.Count);
     }
@@ -781,6 +879,35 @@ sealed class Generator : IEditorialGeneration
         Before?.Invoke(stage);
         return Compose(stage, request, cancellationToken);
     }
+}
+
+sealed class SwitchableGeneration(string identity) : IEditorialGeneration, IEditorialSelectionIdentity
+{
+    private readonly Generator inner = new();
+    public string SelectionIdentity { get; set; } = identity;
+    public int Calls => inner.Calls.Count;
+    public List<ImmutableArray<EditorialChat>> HistoryRequests { get; } = [];
+    public Action? BeforeSelection { get; set; }
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken)
+    {
+        HistoryRequests.Add(request.History);
+        BeforeSelection?.Invoke();
+        return inner.SelectAsync(request, cancellationToken);
+    }
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken)
+    {
+        HistoryRequests.Add(request.History);
+        return inner.ComposeAsync(stage, request, cancellationToken);
+    }
+}
+
+sealed class WireProvider(string identity) : IEditorialJsonProvider, IEditorialSelectionIdentity
+{
+    public string? SelectionIdentity { get; } = identity;
+    public Func<EditorialWireRequest, CancellationToken, Task<string>> Generate { get; set; } =
+        (_, _) => Task.FromResult("""{"handles":[],"is_followup":false,"hypothetical":null}""");
+    public Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken) =>
+        Generate(request, cancellationToken);
 }
 
 static class Fixtures

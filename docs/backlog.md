@@ -12,21 +12,67 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `ce1faa0` — Checkpoint editorial turn experiment and article apocrypha metadata.
+**Latest commit:** `1a834f1` — Add experimental editorial provider transports.
 
 ## Now
 
-**ChatGPT transport slice (uncommitted, mocked HTTP only):** Added a Responses API
-adapter taking an already-refreshed access token and exact model. It uses
-`store=false`, one nonstreaming response, strict structured output and bounded
-response parsing. Seven mocked-HTTP checks pass. This adapter does not refresh
-tokens, validate account model availability or acquire the ChatGPT provider lease;
-the host must perform those through the existing saved-provider path, retaining
-the lease and a valid credential across each editorial turn. CLI/Desktop wiring
-is still not done. Next: design an explicit ChatGPT editorial binding around
-`ChatGptTokenRefresh`/`ChatGptModelCatalog` and the approved durable snapshot,
-without running OAuth or network requests. Full issue is not resolved merely by
-adding this adapter.
+**CLI packet command slice (uncommitted):** Added explicit
+`editorial_turn <question>` dispatch and an opt-in host that confirms disclosure
+before each turn. It uses the current exact provider/model, ordinary CLI lease and
+health checks, a separate in-memory packet history, and a second confirmation
+before context crosses provider/model identities. OpenRouter uses a distinct
+redirect-disabled client. ChatGPT refreshes credentials and validates its account
+catalog before each protocol call under the session lease. Denial makes no
+provider call; there is no retry or fallback. The synthetic/fake-provider consent
+check and explicit command-routing checks pass. This does not test the production
+provider factory or broad live provider/schema compatibility.
+The user's session log showed two Augury failures with only `provider_failure`,
+while ordinary scry reached its existing flow. The prior outcome intentionally
+discarded all detail, so that log cannot identify whether the failure came from
+HTTP, transport, or ChatGPT refresh/catalog. Adapters now propagate bounded
+application-authored diagnostic codes (provider HTTP status, transport/timeout,
+or ChatGPT auth/catalog) without response bodies or exception text. The classifier
+now distinguishes unrecognized/non-JSON error envelopes and carries only a
+validated `req_` request ID through to the CLI for support correlation. A rerun is
+needed to identify the cause; this is not a compatibility fix by itself. The user
+authorized live diagnostic attempts used a temporary synthetic vault and the
+selected `gpt-5.6-luna` model only. With the expanded structural classifier, the
+latest full Augury result is `chatgpt_http_400_error_missing_field`: the bounded
+body was a JSON object without a top-level `error` field, and no validated
+request ID was returned. A controlled same-model synthetic A/B accepted the
+existing selector, accepted editorial input/instructions with the old streaming
+envelope and minimal schema, and reproduced HTTP 400 when only `stream` changed
+to false. A matching request with `stream` omitted also returned HTTP 400.
+Low-reasoning was false in the comparisons. The adapter now streams while
+buffering internally, and the full experimental Augury schema passed one direct
+synthetic live call. This is limited evidence for this account/model path, not a
+general provider claim. No provider text was surfaced or retained. Since
+the observed failure is HTTP 400, the Augury schema's optional constraints
+(`uniqueItems`, item-count and string-length limits) were removed from wire
+schemas in favor of existing local validation. This is a portability hypothesis,
+not a confirmed cause or live compatibility result. ChatGPT/OpenRouter transport
+tests now inspect bounded synthetic error envelopes and verify allowlisted status,
+API-category, schema-keyword, unrecognized/non-JSON/structural and validated-reference output
+without leaking messages.
+Verification: 10 ChatGPT, 7 OpenRouter, 4 binding, 10 guard, 9 protocol, 25
+runner/CLI, 13 package, 5 metadata and 529 legacy checks pass; `TwoCallChecks`
+and the app build pass. Existing NU1903 (YamlDotNet advisory) and CS9113
+(unread shell parameters) warnings remain.
+
+**Next:** ChatGPT editorial transport now uses the established Responses SSE reader,
+buffered until completion; no provisional UI text is emitted. Focused offline tests
+cover completion, refusal, incomplete/malformed events, response bounds and no-store
+streaming request shape. One direct synthetic Augury live verification succeeded;
+however, the user's real Augury turn now fails as `invalid_proposal`. Added fixed,
+content-free Augury validation categories (JSON/root/field/handle shape, item type,
+selection limit, judgment and scope) through stage output. The ambiguous
+`augury_handles_shape` category was split because the default selection cap is 3;
+the prompt now explicitly asks for at most that many handles. A later user-provided
+`scryer-session.log` shows three completed editorial turns, with Augury and Scry
+succeeding each time. This is encouraging; the earlier failure's exact cause is
+still unknown, and this log alone does not prove the prompt change fixed it.
+Production CLI provider-factory/lifecycle seam and other stages remain unverified.
+Then review diff and checkpoint.
 
 **OpenRouter host-binding slice (uncommitted, local construction only):**
 `OpenRouterEditorialBinding` requires an existing durable selection naming
@@ -81,8 +127,8 @@ source/generation contracts now live separately under `src/Scryer/Editorial`.
 A SQLite source adapter and synthetic compiled-package demonstration pass focused
 offline checks: 22 runner checks, 13 package checks, and the four-turn demo.
 Article-scoped metadata replaces the Python
-fixture's independent section permission rule. No production `editorial_turn`
-command, shared-session action or live provider adapter is exposed in this slice.
+fixture's independent section permission rule. At this checkpoint, no production
+`editorial_turn` command or live provider adapter was exposed.
 Interrupted provider/session edits were archived outside the repository and
 removed from the active build; legacy shell/contracts/composers are unchanged.
 The local recovery archive is
@@ -92,14 +138,13 @@ implementation. Do not blindly reapply it.
 
 **Incremental development agreement:** Work serially in bounded slices; stop at
 each verified outcome rather than expanding into concurrent integration work.
-The provider-neutral protocol slice above is now complete, offline and unconnected.
-The guarded generation boundary and both mocked transports are now tested offline.
-Later slices can review host/client ownership, then add explicit routing/display
-and shutdown ownership. Preserve `SelectedComposer` pre/post health checks and the
-host's approved exact provider/model, lease and recovery lifecycle. Existing
-selector contracts lack follow-up/hypothetical judgments and interpretation;
-do not invent them. No second commit made. Current verification is focused, not a
-fresh full regression run; existing NU1903 and CS9113 warnings persist.
+The provider-neutral protocol, guarded generation boundary and both mocked
+transports are tested offline. The CLI command now uses the host's current exact
+provider/model, lease and recovery lifecycle. Preserve `SelectedComposer` health
+checks and keep packet history isolated. Existing selector contracts lack
+follow-up/hypothetical judgments and interpretation; do not invent them. No second
+commit made. Current verification is focused, not a fresh full regression run;
+existing NU1903 and CS9113 warnings persist.
 
 **Editorial metadata and synthetic turn checkpoint (`ce1faa0`):**
 `experiments/EditorialTurn` now exposes a four-turn synthetic runner, frozen packets,
@@ -109,7 +154,7 @@ comparison policies from product proposals. Approved starting policies are deter
 speculation, explicit-true-only apocrypha eligibility (missing is ineligible), and
 separate experimental history. Connectivity thresholds, the particular decision table,
 empty-evidence and continuation policies remain provisional. Existing commands are
-unchanged; no production `editorial_turn` exists. Compiler validation and a read-only
+unchanged at that checkpoint; no production `editorial_turn` existed. Compiler validation and a read-only
 v5 metadata catalog now expose Allowed/Denied/Missing/Invalid from retained article
 Markdown. No package schema bump or migration is needed; existing v5 packages with
 the field work unchanged and missing metadata is ineligible. The accessible author

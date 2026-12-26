@@ -74,10 +74,11 @@ internal sealed class EditorialProjectionBuilder(IEditorialSources sources, Sour
 
     internal static void ValidateSelection(SelectionProposal? value, EditorialRequest request, EditorialPolicy policy)
     {
-        if (value is null || value.Handles.IsDefault || !Enum.IsDefined(value.FollowUp) || !Enum.IsDefined(value.Hypothetical) ||
-            value.Handles.Length > policy.MaxSelected || value.Handles.Distinct(StringComparer.Ordinal).Count() != value.Handles.Length ||
+        if (value is null || value.Handles.IsDefault || !Enum.IsDefined(value.FollowUp) || !Enum.IsDefined(value.Hypothetical))
+            throw new EditorialException(EditorialFailure.InvalidProposal, "augury_selection_shape");
+        if (value.Handles.Length > policy.MaxSelected || value.Handles.Distinct(StringComparer.Ordinal).Count() != value.Handles.Length ||
             value.Handles.Any(h => h is null || !request.Evidence.Any(e => e.Handle == h)))
-            throw new EditorialException(EditorialFailure.InvalidProposal);
+            throw new EditorialException(EditorialFailure.InvalidProposal, "augury_selection_scope");
     }
 
     internal static void ValidateAnswer(AnswerProposal? value, EditorialProjection projection, EditorialPolicy policy)

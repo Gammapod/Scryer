@@ -12,7 +12,8 @@ public static class EditorialJsonProtocol
     public const string Version = "editorial.v1";
     public const int MaxResponseJsonCharacters = 65_536;
     public const int MaxRequestJsonCharacters = 131_072;
-    private static EditorialException Invalid() => new(EditorialFailure.InvalidProposal);
+    private static EditorialException Invalid(string? diagnosticCode = null) =>
+        new(EditorialFailure.InvalidProposal, diagnosticCode);
 
     public static EditorialWireRequest CreateRequest(EditorialStage stage, EditorialRequest request, EditorialPolicy policy)
     {
@@ -30,23 +31,26 @@ public static class EditorialJsonProtocol
         });
         if (input.Length > MaxRequestJsonCharacters) throw new EditorialException(EditorialFailure.ContextBudget);
         var handles = request.Evidence.Select(e => e.Handle).ToArray();
-        object HandleList(int limit) => new
+        // Keep the wire schema to portable core keywords. Item counts, uniqueness
+        // and response lengths are enforced by the application parser/validators;
+        // strict providers differ in support for those optional constraints.
+        object HandleList() => new
         {
-            type = "array", maxItems = Math.Min(limit, handles.Length), uniqueItems = true,
+            type = "array",
             items = handles.Length == 0 ? (object)new { type = "string" } : new { type = "string", @enum = handles }
         };
         var nullableBoolean = new { type = new[] { "boolean", "null" } };
         var properties = new Dictionary<string, object>(StringComparer.Ordinal);
         if (stage == EditorialStage.Augury)
         {
-            properties.Add("handles", HandleList(policy.MaxSelected));
+            properties.Add("handles", HandleList());
             properties.Add("is_followup", nullableBoolean);
             properties.Add("hypothetical", nullableBoolean);
         }
         else
         {
-            properties.Add("text", new { type = "string", minLength = 1, maxLength = policy.MaxResponse });
-            properties.Add("citations", HandleList(handles.Length));
+            properties.Add("text", new { type = "string" });
+            properties.Add("citations", HandleList());
             if (stage == EditorialStage.Scry)
             {
                 properties.Add("sufficient", nullableBoolean);
@@ -59,7 +63,7 @@ public static class EditorialJsonProtocol
         });
         var task = stage switch
         {
-            EditorialStage.Augury => "Select only offered handles relevant to the query. Judge whether it is a follow-up and whether it is hypothetical.",
+            EditorialStage.Augury => $"Select at most {policy.MaxSelected} offered handles relevant to the query. Judge whether it is a follow-up and whether it is hypothetical.",
             EditorialStage.Scry => "Write a factual answer grounded only in the supplied evidence. Judge whether evidence is sufficient for the query and whether interpretation is necessary. Acknowledge gaps; do not invent facts.",
             EditorialStage.Apocrypha => "Write clearly labeled fiction inspired by the supplied evidence, not additional canonical facts or invented source attribution.",
             EditorialStage.Speculate => "Write clearly labeled hypotheses grounded in the supplied evidence. Do not treat earlier hypotheses or fiction as facts; acknowledge insufficient context.",
@@ -79,8 +83,10 @@ public static class EditorialJsonProtocol
     {
         ValidateRequest(EditorialStage.Augury, request, policy);
         var proposal = Read(json, ["handles", "is_followup", "hypothetical"], root =>
-            new SelectionProposal(Handles(root.GetProperty("handles"), policy.MaxSelected),
-                JudgmentValue(root.GetProperty("is_followup")), JudgmentValue(root.GetProperty("hypothetical"))));
+            new SelectionProposal(Handles(root.GetProperty("handles"), policy.MaxSelected, "augury_handles_shape",
+                    "augury_handles_limit", "augury_handles_item_type"),
+                JudgmentValue(root.GetProperty("is_followup"), "augury_judgment_type"),
+                JudgmentValue(root.GetProperty("hypothetical"), "augury_judgment_type")), "augury");
         EditorialProjectionBuilder.ValidateSelection(proposal, request, policy);
         return proposal;
     }
@@ -102,41 +108,53 @@ public static class EditorialJsonProtocol
         return proposal;
     }
 
-    private static T Read<T>(string json, string[] fields, Func<JsonElement, T> parse)
+    private static T Read<T>(string json, string[] fields, Func<JsonElement, T> parse, string? diagnosticPrefix = null)
     {
-        if (json is null || json.Length > MaxResponseJsonCharacters) throw Invalid();
+        if (json is null || json.Length > MaxResponseJsonCharacters)
+            throw Invalid(diagnosticPrefix is null ? null : $"{diagnosticPrefix}_response_size");
         try
         {
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
             var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) throw Invalid();
+            if (root.ValueKind != JsonValueKind.Object)
+                throw Invalid(diagnosticPrefix is null ? null : $"{diagnosticPrefix}_root_shape");
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var field in root.EnumerateObject())
-                if (!fields.Contains(field.Name, StringComparer.Ordinal) || !seen.Add(field.Name)) throw Invalid();
-            if (seen.Count != fields.Length) throw Invalid();
+                if (!fields.Contains(field.Name, StringComparer.Ordinal) || !seen.Add(field.Name))
+                    throw Invalid(diagnosticPrefix is null ? null : $"{diagnosticPrefix}_fields");
+            if (seen.Count != fields.Length)
+                throw Invalid(diagnosticPrefix is null ? null : $"{diagnosticPrefix}_fields");
             return parse(root);
         }
         // Never retain provider text, parser exception details or a nested exception.
-        catch (JsonException) { throw Invalid(); }
-        catch (InvalidOperationException) { throw Invalid(); }
+        catch (JsonException)
+        {
+            throw Invalid(diagnosticPrefix is null ? null : $"{diagnosticPrefix}_invalid_json");
+        }
+        catch (InvalidOperationException)
+        {
+            throw Invalid(diagnosticPrefix is null ? null : $"{diagnosticPrefix}_field_value");
+        }
     }
 
-    private static ImmutableArray<string> Handles(JsonElement value, int limit)
+    private static ImmutableArray<string> Handles(JsonElement value, int limit, string? shapeCode = null,
+        string? limitCode = null, string? itemCode = null)
     {
-        if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() > limit) throw Invalid();
+        if (value.ValueKind != JsonValueKind.Array) throw Invalid(shapeCode);
+        if (value.GetArrayLength() > limit) throw Invalid(limitCode);
         var handles = ImmutableArray.CreateBuilder<string>();
         foreach (var item in value.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.String) throw Invalid();
+            if (item.ValueKind != JsonValueKind.String) throw Invalid(itemCode);
             handles.Add(item.GetString()!);
         }
         return handles.ToImmutable();
     }
 
-    private static Judgment JudgmentValue(JsonElement value) => value.ValueKind switch
+    private static Judgment JudgmentValue(JsonElement value, string? diagnosticCode = null) => value.ValueKind switch
     {
         JsonValueKind.True => Judgment.True, JsonValueKind.False => Judgment.False,
-        JsonValueKind.Null => Judgment.Unknown, _ => throw Invalid()
+        JsonValueKind.Null => Judgment.Unknown, _ => throw Invalid(diagnosticCode)
     };
 
     private static string Mode(EditorialStage stage) => stage switch

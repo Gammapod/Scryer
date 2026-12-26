@@ -29,6 +29,10 @@ automatic session log; source identities are diagnostics, not provider input.
   packet. Change the rule table/ranking here, not in retrieval or generation.
 - `EditorialProjectionBuilder` separates bounded evidence from conversation
   and current response prefixes, and validates typed selection/answer proposals.
+- Packets retain non-secret provider/model identity. A provider or model switch
+  requires the host to call `RunAsync(..., confirmContextTransfer: true)` once
+  before prior packet chat context is sent to the new target. The runner enforces
+  this flag but does not present consent UI.
 - `IEditorialSources` owns package identities, article metadata, authored graph
   relationships, deterministic section offers and bounded body resolution.
 - `IEditorialGeneration` accepts only opaque evidence handles, labels, text,

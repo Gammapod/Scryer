@@ -1,6 +1,9 @@
 # Experimental editorial JSON protocol
 
-Status: provider-neutral, tested offline; **not wired to providers or commands**.
+Status: the provider-neutral protocol and explicit CLI `editorial_turn` path are
+implemented; transport and command behavior are tested offline. One synthetic
+ChatGPT Augury streaming smoke succeeded for the selected account/model; broad
+live provider compatibility is not established. Desktop remains unwired.
 `EditorialJsonProtocol` translates the core's bounded `EditorialRequest` into
 instructions, input JSON and a response JSON schema. It parses replies into the
 existing typed proposals. There is no HTTP, credential access, retry or logging.
@@ -17,6 +20,11 @@ The input fields are:
 - `conversation_context`: ordered previous queries and responses (`mode`, `text`).
 - `response_prefix`: accepted earlier responses in the current turn (`mode`, `text`).
 - `evidence`: offered `{handle, title, heading, text}` objects.
+
+Response schemas use a portable strict subset: object/array/string/boolean/null,
+required properties, `additionalProperties: false` and evidence-handle enums.
+Array cardinality, uniqueness, and text lengths are enforced by local parsers and
+validators rather than optional provider-specific JSON Schema keywords.
 
 Only this narrow projection is serialized, not packets, graphs, package/source
 IDs, eligibility or retrieval diagnostics. Past/prefix citations are omitted:
@@ -122,15 +130,18 @@ content and reads at most 524,289 bytes to detect overflow. Non-success bodies
 are not read. A single assistant choice with `finish_reason=stop` and string
 content is required. Content filters/refusals map to Safety; truncation, tool
 calls, malformed/ambiguous envelopes or payload are rejected. It performs no
-explicit retry. Typed exceptions omit provider error bodies/details.
+explicit retry. Typed exceptions omit provider error bodies/details; stage
+outcomes may contain fixed HTTP status or transport/timeout diagnostic codes.
 
 Seven mocked HTTP checks pass, including exact model/endpoint/body, explicit
 no-fallback request, cancellation, envelope edge cases and streaming bounds.
 These do **not** establish live OpenRouter compatibility or provider schema
 support. The adapter accepts a caller-owned `HttpClient`: its redirect policy,
 handler retries, timeout, proxy and connection settings remain unverified.
-Production integration must construct a reviewed client with explicit behavior
-and tie its exact provider/model identity to host approval and lease ownership.
+The CLI command uses a separate redirect-disabled client, its explicit provider
+selection and model, and the interactive session's provider lease/health guard.
+The command asks before sending workflow content. This does not establish live
+provider compatibility.
 
 No request was sent to OpenRouter; key strings in tests are synthetic.
 
@@ -146,24 +157,28 @@ make requests. Disposal is idempotent; subsequent valid requests fail closed.
 This is a construction seam, not an approval flow: durable configuration does
 not establish fresh consent. The host must supply a freshly approved selection,
 authorized key and real lease/recovery callback, and retain resources through turn
-drain. CLI and desktop hosts are not connected. The existing CLI OpenRouter client
-allows redirects, so this binding creates a distinct client. Tests verify
+drain. The CLI command currently builds its exact-model provider directly instead
+of using this binding; Desktop is not connected. The existing CLI OpenRouter client
+allows redirects, so the editorial CLI creates a distinct client. Tests verify
 construction/selection/disposal only and make no network request.
 
 ## Mocked ChatGPT transport
 
 `ChatGptEditorialProvider` takes an already-refreshed ChatGPT access token and an
 explicit model ID. It posts the same provider-neutral prompt/schema to
-`https://api.openai.com/v1/responses`, with `store=false`, streaming disabled and
-one bounded completion. It does not refresh, discover models or read credentials.
-The response parser requires a completed response with exactly one assistant
-message and one `output_text` content part; refusals map to Safety. HTTP/error
-bodies are not read or surfaced. Seven mocked-handler tests pass, including
-request, malformed envelope, bounds and cancellation cases.
+`https://api.openai.com/v1/responses`, with `store=false`, streaming enabled and
+one bounded completion. SSE is buffered and no content is returned until a
+completion event; no provisional text is displayed. It does not refresh, discover
+models or read credentials.
+The SSE reader returns output only after `response.completed`; refusals map to
+Safety and incomplete/error streams are rejected. HTTP/error bodies are read only
+within a 16,384-byte classifier and never surfaced. Provider errors expose only
+fixed HTTP status/error-category codes and an optional validated request ID in
+stage outcomes, never provider text. Ten mocked-handler tests pass, including
+request shape, malformed stream events, bounds and cancellation cases.
 
 These tests do not establish Responses API compatibility, account plan access or
-model schema support. Host integration must use the existing refresh and account
-catalog/lease services. Since editorial turns have multiple model calls, it must
-also define token expiry/refresh within a turn while holding the approved exact
-selection and lease. This adapter takes a fixed token and is not safe to expose as
-a complete ChatGPT integration by itself. CLI and Desktop remain unchanged.
+model schema support. The CLI wrapper refreshes credentials as needed and checks
+account-visible model availability for each protocol call, under the existing
+session lease and health guard. The fixed-token adapter remains unsafe to expose
+without that wrapper. Desktop remains unwired.

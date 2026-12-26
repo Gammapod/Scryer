@@ -6,7 +6,7 @@ namespace Scryer.Editorial;
 // Transport only. The future host must authorize this exact model/key, wrap this
 // instance in EditorialGuardedGeneration, and own a no-redirect/no-retry client.
 // Construction does not load credentials, choose defaults or make a request.
-public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider
+public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider, IEditorialSelectionIdentity
 {
     public const int MaxResponseBytes = 524_288;
     public const int MaxRequestBytes = 1_048_576;
@@ -15,6 +15,7 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider
     private readonly HttpClient client;
     private readonly string apiKey;
     private readonly string model;
+    public string SelectionIdentity => $"openrouter:{model}";
 
     public OpenRouterEditorialProvider(HttpClient client, string apiKey, string model)
     {
@@ -40,7 +41,11 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider
             message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
             using var response = await client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (!response.IsSuccessStatusCode) throw new EditorialException(EditorialFailure.Provider);
+            if (!response.IsSuccessStatusCode)
+            {
+                var diagnostic = await EditorialProviderDiagnostics.HttpFailureAsync(response, "openrouter", token).ConfigureAwait(false);
+                throw new EditorialException(EditorialFailure.Provider, diagnostic.Code, diagnostic.Reference);
+            }
             if (response.Content.Headers.ContentLength > MaxResponseBytes) throw Invalid();
             using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             var buffer = new byte[MaxResponseBytes + 1];
@@ -61,13 +66,21 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider
         {
             throw new OperationCanceledException(cancellationToken);
         }
+        catch (OperationCanceledException)
+        {
+            throw new EditorialException(EditorialFailure.Provider, "openrouter_timeout");
+        }
+        catch (HttpRequestException)
+        {
+            throw new EditorialException(EditorialFailure.Provider, "openrouter_transport");
+        }
         catch (EditorialException) { throw; }
         catch (JsonException) { throw Invalid(); }
         catch (Exception)
         {
-            // Includes deadline/client timeouts and network failures. No raw details,
+            // No raw details,
             // key, response body or nested exception enter the observable outcome.
-            throw new EditorialException(EditorialFailure.Provider);
+            throw new EditorialException(EditorialFailure.Provider, "openrouter_transport");
         }
     }
 
@@ -108,12 +121,12 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider
         using var doc = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 16 });
         var root = doc.RootElement;
         Object(root);
-        if (Present(root, "error")) throw new EditorialException(EditorialFailure.Provider);
+        if (Present(root, "error")) throw new EditorialException(EditorialFailure.Provider, "openrouter_api_error");
         if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
             choices.GetArrayLength() != 1) throw Invalid();
         var choice = choices[0];
         Object(choice);
-        if (Present(choice, "error")) throw new EditorialException(EditorialFailure.Provider);
+        if (Present(choice, "error")) throw new EditorialException(EditorialFailure.Provider, "openrouter_api_error");
         if (choice.TryGetProperty("index", out var index) &&
             (index.ValueKind != JsonValueKind.Number || !index.TryGetInt32(out var value) || value != 0)) throw Invalid();
         var finish = String(choice, "finish_reason");

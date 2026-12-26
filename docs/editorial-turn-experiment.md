@@ -1,6 +1,7 @@
 # Editorial turn experiment
 
-Status: **C# core/package slice verified offline; interactive/provider integration deferred**.
+Status: **C# core/package and explicit CLI workflow implemented and verified offline;
+live provider compatibility and Desktop integration deferred**.
 The user approved the purpose and three starting policies: deterministic speculation
 decisions initially; missing `apocrypha_allowed` is ineligible (only explicit true
 qualifies); separate experimental packet history. Other thresholds and policies
@@ -14,34 +15,61 @@ Its standalone synthetic package host is
 `dotnet run --no-restore --project experiments/EditorialPackageDemo` (add
 `-- --json` for full packets). See the [C# slice README](../experiments/EditorialPackageDemo/README.md)
 for policies, limits and integration boundaries. This is not a registered product
-command. Production command recognition and shared-session action/display remain
-unchanged; the standalone executable is explicitly a scripted development tool.
+command; it is explicitly a scripted development tool. The production CLI's
+separate `editorial_turn` action is described in the current status below and in
+the [CLI guide](cli.md#session-commands).
 
-The next integration seam is **not** the existing color pipeline:
-`SelectedComposer` needs a separately guarded editorial generation capability and
-provider-specific structured selection/answer contracts. Existing two-call selection
-does not supply follow-up/hypothetical judgments, and factual synthesis does not
-supply interpretation. New JSON adapters must validate field presence/types before
-constructing typed proposals, retain explicit provider/model selection, and enforce
-pre/post provider health/recovery checks under the host-owned lease. Shared-session
-action/packet display and shutdown/drain integration must precede normal exposure.
-No live provider path or fake scripted product command is added here.
+The packet workflow remains separate from the existing color pipeline and shell
+history. Provider requests use structured selection/answer contracts, validate
+field presence/types before typed proposals, and enforce pre/post health/recovery
+checks under the CLI-owned lease. The explicit command presents send consent and
+provider/model transfer consent; it is not a natural-language route. Desktop
+action/packet display and lifecycle integration remain future work.
 
 Recovery checkpoint: 22 C# runner checks, 13 synthetic package checks and the
 four-turn C# demo pass. The application assembly builds through those package
 checks. Unfinished provider/session integration was preserved in a local recovery
 archive and removed from the active build; see the backlog. This slice does not
 rerun the full legacy suite or establish live provider compatibility.
-The [provider-neutral JSON protocol](editorial-protocol.md) now has strict
-request/response contracts and eight passing offline checks, with no provider
-wiring. A mandatory-health guarded selected-provider boundary now also passes
-ten fake-provider checks, including recovery blocking later turns. A separate
+The [provider-neutral JSON protocol](editorial-protocol.md) has strict
+request/response contracts and eight passing offline checks. A mandatory-health
+guarded selected-provider boundary passes ten fake-provider checks, including
+recovery blocking later turns. A separate
 OpenRouter transport has seven mocked-HTTP checks, and an exact-model binding
 factory has four local construction/disposal checks. A ChatGPT Responses API
-adapter also has seven mocked-handler checks; it accepts only an already-refreshed
-token/model and does not refresh, catalog or lease. No host wiring passes a fresh
-approval snapshot or lease to either provider. Live requests and command/display
-integration remain deferred.
+adapter also has ten mocked-handler checks; it accepts only an already-refreshed
+token/model and does not refresh, catalog or lease. The CLI now exposes explicit
+`editorial_turn <question>` with a per-turn send confirmation, exact selected
+provider/model, existing host lease/health guard and separate in-memory packet
+history. ChatGPT refresh and model-catalog checks occur per protocol call. A
+provider/model change requires a second confirmation before prior packet chat
+context is transferred. Broad live provider/schema compatibility and Desktop
+integration remain unverified. After the user reported Augury
+`provider_failure`, safe stage diagnostics were added for HTTP status,
+transport/timeout and ChatGPT credential/catalog categories. The user's earlier
+log predates those codes and does not establish the cause. A user-authorized live
+CLI diagnostic used only a synthetic temporary vault and the selected
+`gpt-5.6-luna` model; the latest result is
+`chatgpt_http_400_error_missing_field`: the bounded response was a JSON object
+without a top-level `error` field, and no validated request ID was present. This
+does not reveal the exact rejection reason. A controlled same-model synthetic
+A/B accepted the existing selector; editorial input/instructions with the old
+streaming envelope and minimal schema also succeeded, while changing only
+`stream` to false or omitting it reproduced HTTP 400 (low reasoning was false in
+the comparisons). This points to an explicit streaming requirement on this
+account/model path.
+The adapter now sends `stream=true`, buffers SSE internally through the completion
+event without displaying deltas, and passed direct synthetic Augury requests with
+the full experimental schema. The user's later `invalid_proposal` failure was not
+reproduced by a fresh synthetic Augury probe; the CLI now reports a fixed,
+content-free rejection category to distinguish response shape from selection scope.
+Diagnostics distinguish unknown, non-JSON and structural envelope categories and
+can surface a validated provider request ID; no provider message, body or
+prompt/response content is surfaced or retained.
+The observed 400 also prompted removal of optional array-count, uniqueness and
+string-length JSON Schema keywords from provider requests; the runner/parser
+continues enforcing those limits locally. This is an offline-tested compatibility
+hardening hypothesis, not proof that the user's 400 is fixed.
 
 ### Original Python comparison
 
