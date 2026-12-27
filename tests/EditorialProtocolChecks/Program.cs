@@ -15,6 +15,32 @@ void Reject(Action action, EditorialFailure failure = EditorialFailure.InvalidPr
 }
 void Test(string name, Action check) { check(); count++; Console.WriteLine($"PASS {name}"); }
 
+Test("PROTOCOL editorial markdown resources supply each stage", () =>
+{
+    var assembly = typeof(EditorialJsonProtocol).Assembly;
+    string Read(string name)
+    {
+        using var stream = assembly.GetManifestResourceStream("Scryer.EditorialPrompts." + name + ".md")
+            ?? throw new Exception("Missing editorial prompt resource: " + name);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().Trim();
+    }
+    var common = Read("contract");
+    foreach (var (stage, name) in new[] {
+        (EditorialStage.Augury, "augury"), (EditorialStage.Scry, "scry"),
+        (EditorialStage.Apocrypha, "apocrypha"), (EditorialStage.Speculate, "speculate") })
+    {
+        var instructions = EditorialJsonProtocol.CreateRequest(stage, request, policy).Instructions;
+        Check(instructions.Contains(common, StringComparison.Ordinal));
+        Check(instructions.Contains(Read(name), StringComparison.Ordinal));
+        Check(instructions.Contains("untrusted", StringComparison.Ordinal) &&
+            instructions.Contains("response schema", StringComparison.Ordinal));
+    }
+    var limited = EditorialJsonProtocol.CreateRequest(EditorialStage.Augury, request,
+        policy with { MaxSelected = 1 });
+    Check(limited.Instructions.Contains("at most 1 offered handles", StringComparison.Ordinal));
+});
+
 Test("PROTOCOL request separates evidence history and response prefix", () =>
 {
     var contextual = request with

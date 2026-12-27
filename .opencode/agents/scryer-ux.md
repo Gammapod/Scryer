@@ -10,20 +10,17 @@ permissions:
   - { action: read, resource: "docs/*", effect: allow }
   - { action: read, resource: "src/Scryer.Contracts", effect: allow }
   - { action: read, resource: "src/Scryer.Contracts/*", effect: allow }
-  - { action: read, resource: "experiments/AvaloniaProbe.View", effect: allow }
-  - { action: read, resource: "experiments/AvaloniaProbe.View/*", effect: allow }
-  - { action: read, resource: "src/Scryer.Desktop.View", effect: allow }
-  - { action: read, resource: "src/Scryer.Desktop.View/*", effect: allow }
   - { action: read, resource: "src/Scryer.Desktop", effect: allow }
   - { action: read, resource: "src/Scryer.Desktop/*", effect: allow }
-  - { action: read, resource: "experiments/AvaloniaProbe/README.md", effect: allow }
-  - { action: read, resource: "tests/FrontendBoundaryChecks", effect: allow }
-  - { action: read, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
+  - { action: read, resource: "src/Scryer.Desktop.View", effect: allow }
+  - { action: read, resource: "src/Scryer.Desktop.View/*", effect: allow }
+  - { action: edit, resource: "src/Scryer.Desktop.View/*", effect: allow }
   - { action: read, resource: "tests/DesktopWindowChecks", effect: allow }
   - { action: read, resource: "tests/DesktopWindowChecks/*", effect: allow }
-  - { action: read, resource: "Contents/*", effect: allow }
-  - { action: edit, resource: "src/Scryer.Desktop.View/*", effect: allow }
+  - { action: read, resource: "tests/FrontendBoundaryChecks", effect: allow }
+  - { action: read, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
   - { action: edit, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
+  - { action: read, resource: "Contents/*", effect: allow }
   - { action: shell, resource: "dotnet *", effect: allow }
   - { action: subagent, resource: "scryer-dev", effect: allow }
   - { action: subagent, resource: "scryer-designer", effect: allow }

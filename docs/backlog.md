@@ -12,9 +12,17 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Previous
 
-**Latest commit:** `fb89031` — Record editorial checkpoint in backlog.
+**Latest commit:** `f736eb5` — Some convenience/qol ui features.
 
 ## Now
+
+**Editorial prompt authoring (uncommitted):** The existing editorial instructions
+are separated into embedded Markdown resources under `src/Scryer/prompts/editorial`.
+Each model-facing stage has its own file and shares `contract.md`; deterministic
+Dowsing and Oracle have no model prompt. Protocol safety/JSON instructions and
+the dynamic selection limit remain application-owned. The prior CLI prompt files
+are unchanged. Rebuild to incorporate edits; synthetic protocol checks establish
+resource composition and local validation, not live model behavior.
 
 **Editorial structured-stream safety correction (uncommitted):** Guarded
 ChatGPT/OpenRouter editorial generation projects decoded answer fragments instead

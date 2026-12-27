@@ -1078,19 +1078,26 @@ optional provider-specific schema keywords. Instructions/schema lie outside the
 input budget. No provider transport, model
 selection, credentials, command routing or automatic logging is introduced.
 See [protocol reference](editorial-protocol.md) for the exact format and limits.
+The common editorial prompt and four model-stage prompts are embedded from
+separate Markdown files. Runtime assembly supplies the matching stage and common
+wording alongside fixed application-owned protocol instructions and the current
+selection cap. Rebuild is required to incorporate prompt edits; existing
+individual-command prompt resources are independent.
 
 **Tests:** `dotnet run --no-restore --project tests/EditorialProtocolChecks`
-passes eight named checks:
+ includes `PROTOCOL editorial markdown resources supply each stage` and:
 `PROTOCOL request separates evidence history and response prefix`;
 `PROTOCOL schemas require exact fields and scoped handles`;
 `PROTOCOL explicit null judgments remain unknown`;
 `PROTOCOL rejects ambiguous malformed or extra selection fields`;
+`PROTOCOL Augury failures expose only bounded structural diagnostic categories`;
 `PROTOCOL rejects invalid answers without retaining provider content`;
 `PROTOCOL applies request and raw response bounds`;
 `PROTOCOL handles empty selection and literal hostile text as data`;
 `PROTOCOL enforces decoded answer and selection limits`.
 The first seven failed to compile for the missing protocol before implementation;
-the final boundary check was added afterward. The 22 runner checks also pass,
+the final boundary check was added afterward. The Markdown resource check failed
+before implementation because its shared resource was absent. The 22 runner checks also pass,
 and the application builds. Full legacy/package suites were not rerun in this
 slice. Existing NU1903/CS9113 warnings persist. Schema structure and prompts are
 tested locally, not against a provider/schema engine; no live compatibility,

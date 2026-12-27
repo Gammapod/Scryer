@@ -3,7 +3,8 @@
 Status: the provider-neutral protocol and explicit CLI `editorial_turn` path are
 implemented; transport and command behavior are tested offline. One synthetic
 ChatGPT Augury streaming smoke succeeded for the selected account/model; broad
-live provider compatibility is not established. Desktop remains unwired.
+live provider compatibility is not established. Desktop exposes an experimental
+in-process editorial capability; see [inquiry-display.md](inquiry-display.md).
 `EditorialJsonProtocol` translates the core's bounded `EditorialRequest` into
 instructions, input JSON and a response JSON schema. It parses replies into the
 existing typed proposals. There is no HTTP, credential access, retry or logging.
@@ -35,6 +36,23 @@ Instructions label all input as untrusted data and conversation/prefix as
 non-evidence. They distinguish factual answers, fictional illustration and
 hypotheses, require acknowledgment of gaps, and prohibit invented handles.
 These are instructions, not proof of model compliance or factual grounding.
+
+## Editing editorial prompts
+
+The model-facing wording lives in `src/Scryer/prompts/editorial/contract.md`
+and the stage files `augury.md`, `scry.md`, `apocrypha.md` and `speculate.md`.
+These are separate from the existing individual-command prompts. Edit the shared
+contract for all editorial stages or the relevant stage file for one stage, then
+rebuild: the files are embedded resources, including in bundled builds. Editing
+the source files does not alter an already built application.
+
+The application additionally supplies fixed protocol instructions (untrusted
+input, evidence boundaries, JSON and citation/judgment requirements), the
+policy-derived Augury selection cap and a response schema. Parsers and runtime
+validation remain authoritative regardless of prompt edits. Contradictory or
+unsafe author wording can still affect model behavior and is not automatically
+reconciled; test changes separately. Dowsing and Oracle are deterministic and
+have no editorial model-prompt files.
 
 ## Replies
 

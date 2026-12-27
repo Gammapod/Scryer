@@ -12,6 +12,7 @@
     <Compile Include="../../src/Scryer/ChatGptProviderErrors.cs" Link="ChatGptProviderErrors.cs" />
     <Compile Include="../../src/Scryer/ChatGptResponseStream.cs" Link="ChatGptResponseStream.cs" />
     <Compile Include="../../src/Scryer/Editorial/Editorial*.cs" Link="Editorial/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../src/Scryer/prompts/editorial/*.md" LogicalName="Scryer.EditorialPrompts.%(Filename)%(Extension)" />
     <Compile Include="../../src/Scryer/Editorial/ChatGptEditorialProvider.cs" Link="ChatGptEditorialProvider.cs" />
   </ItemGroup>
 </Project>

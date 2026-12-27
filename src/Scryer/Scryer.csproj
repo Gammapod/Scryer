@@ -10,6 +10,7 @@
   <ItemGroup>
     <Content Include="prompts/*.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(BundledKnowledgePath)' == ''" />
     <EmbeddedResource Include="prompts/*.md" LogicalName="Scryer.Prompts.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="prompts/editorial/*.md" LogicalName="Scryer.EditorialPrompts.%(Filename)%(Extension)" />
     <EmbeddedResource Include="$(BundledKnowledgePath)" LogicalName="Scryer.BundledKnowledge.sqlite" Condition="'$(BundledKnowledgePath)' != ''" />
   </ItemGroup>
   <ItemGroup>

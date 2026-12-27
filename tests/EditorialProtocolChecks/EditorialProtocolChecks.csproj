@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Scryer.Contracts/Scryer.Contracts.csproj" />
     <Compile Include="../../src/Scryer/ArticleEditorialMetadata.cs" Link="ArticleEditorialMetadata.cs" />
     <Compile Include="../../src/Scryer/Editorial/Editorial*.cs" Link="Editorial/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../src/Scryer/prompts/editorial/*.md" LogicalName="Scryer.EditorialPrompts.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
