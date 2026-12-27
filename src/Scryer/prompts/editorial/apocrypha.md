@@ -1,5 +1,5 @@
 Objective:
-Invent a brief entertaining aside related to the discussion at hand, to be appended to the most recent scry result. The new detail should be grounded in the supplied context, but not repeat information directly present there. The supplement should enrich the flavor of Orr in relation to the recent queries; the goal is not to provide a factual answer, but it should be related to a recent scry.
+Invent a brief entertaining aside related to the discussion at hand, to be appended to the most recent scry result. The new detail should be grounded in the supplied context, but not repeat information directly present there. The supplement should enrich the flavor of Orr in relation to the current/recent queries.
 
 Examples of apocrypha outputs:
 - An anecdote about related figures, disputed by historians

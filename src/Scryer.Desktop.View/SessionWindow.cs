@@ -83,8 +83,9 @@ public sealed class SessionWindow : Window
     private readonly Border stateSurface = new();
     private readonly Border offersSurface = new();
     private readonly TextBlock heading = new();
-    private readonly TextBlock subtitle = new();
+    private readonly TextBlock terminalHeading = new();
     private readonly TextBlock stateHeading = new();
+    private readonly TextBlock turnHeading = new();
     private readonly TextBlock offersHeading = new();
     private readonly TextBlock documentHeading = new();
     private readonly TextBlock documentSubtitle = new();
@@ -155,8 +156,7 @@ public sealed class SessionWindow : Window
         view = session.Attach();
         var top = new DockPanel { LastChildFill = true, Margin = new Thickness(24) };
         var header = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 20) };
-        heading.Text = "S C R Y E R   /   T E R M I N A L"; heading.FontSize = 20;
-        subtitle.Text = "INQUIRY CONSOLE  //  EXPERIMENTAL INTERFACE"; subtitle.FontSize = 11;
+        heading.Text = "SCRYER / VERSION UNAVAILABLE"; heading.FontSize = 11;
         var headerRow = new DockPanel();
         if (session is IProviderSettingsSession providerSession)
         {
@@ -181,7 +181,6 @@ public sealed class SessionWindow : Window
         }
         headerRow.Children.Add(heading);
         header.Children.Add(headerRow);
-        header.Children.Add(subtitle);
         DockPanel.SetDock(header, Dock.Top);
         top.Children.Add(header);
         var query = new DockPanel { LastChildFill = true };
@@ -219,15 +218,27 @@ public sealed class SessionWindow : Window
         terminalPromptRow.Children.Add(terminalEntry);
         terminalPromptRow.Background = Brushes.Transparent;
         var terminalLayout = new DockPanel { LastChildFill = true };
+        terminalHeading.Text = "◈  SCRYER"; terminalHeading.FontWeight = FontWeight.Bold;
+        terminalHeading.Margin = new Thickness(0, 0, 0, 12);
+        DockPanel.SetDock(terminalHeading, Dock.Top);
+        terminalLayout.Children.Add(terminalHeading);
         DockPanel.SetDock(terminalPromptRow, Dock.Bottom);
         terminalLayout.Children.Add(terminalPromptRow);
         terminalLayout.Children.Add(transcriptScroll);
         terminalSurface.Child = terminalLayout;
-        stateHeading.Text = "◈  INSTRUMENTS / STATE"; stateHeading.FontWeight = FontWeight.Bold;
+        stateHeading.Text = "◈  STATE"; stateHeading.FontWeight = FontWeight.Bold;
         offersHeading.Text = "◈  CURRENT OFFERS"; offersHeading.FontWeight = FontWeight.Bold; offersHeading.Margin = new Thickness(0, 12, 0, 0);
         stateSurface.Padding = new Thickness(18);
-        stateScroll.Content = new StackPanel { Spacing = 12, Children = { stateHeading, bootLog, trace } };
-        stateSurface.Child = stateScroll;
+        var stateHeader = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 12) };
+        DockPanel.SetDock(turnHeading, Dock.Right);
+        stateHeader.Children.Add(turnHeading);
+        stateHeader.Children.Add(stateHeading);
+        stateScroll.Content = new StackPanel { Spacing = 12, Children = { bootLog, trace } };
+        var stateLayout = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(stateHeader, Dock.Top);
+        stateLayout.Children.Add(stateHeader);
+        stateLayout.Children.Add(stateScroll);
+        stateSurface.Child = stateLayout;
         offersSurface.Padding = new Thickness(18);
         offersSurface.Child = new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = { offersHeading, choices } } };
         var rightPanels = new Grid { RowDefinitions = new RowDefinitions("2*,*"), RowSpacing = 12 };
@@ -475,6 +486,10 @@ public sealed class SessionWindow : Window
         var followState = stateScroll.Extent.Height <= stateScroll.Viewport.Height ||
             stateScroll.Offset.Y + stateScroll.Viewport.Height >= stateScroll.Extent.Height - 24;
         latestSnapshot = snapshot;
+        var turnIds = snapshot.Transcript.Select(line => line.TurnId);
+        if (snapshot.EditorialTurn is { } currentTurn) turnIds = turnIds.Append(currentTurn.Turn);
+        var latestTurn = turnIds.Select(turn => (long?)turn).Max();
+        turnHeading.Text = latestTurn is null ? "Turn: —" : $"Turn: {latestTurn}";
         UpdateProviderLabel();
         UpdateEditorialInputState();
         if (!streamFailed) status.Text = $"SESSION • {snapshot.Activity} • revision {snapshot.Revision}";
@@ -542,12 +557,16 @@ public sealed class SessionWindow : Window
                 }
                 continue;
             }
-            var label = line.ResponseId?.ToString() ?? $"You / {line.Action}";
-            if (line.Status == InquiryResponseStatus.Provisional) label += " — LIVE / PROVISIONAL";
-            else if (line.IsError) label += " — ERROR";
+            if (line.ResponseId is null)
+            {
+                conversation.Children.Add(new SelectableTextBlock { Text = $"> {line.Text}", TextWrapping = TextWrapping.Wrap, Foreground = Ink });
+                continue;
+            }
+            var label = EditorialResponsePresentation.TranscriptLabel(line.ResponseId.Value, line.Status, line.IsError);
             conversation.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Bold,
-                Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional : line.IsError ? theme.Error : Ink });
-            conversation.Children.Add(new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap });
+                Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional :
+                    line.IsError || line.Status is InquiryResponseStatus.Rejected or InquiryResponseStatus.Interrupted ? theme.Error : Accent });
+            conversation.Children.Add(new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
         }
         AppendBootUpdates(snapshot);
         trace.Children.Clear();
@@ -574,11 +593,11 @@ public sealed class SessionWindow : Window
                     FontWeight = FontWeight.Bold,
                     Foreground = EditorialResponsePresentation.StatusBrush(response.Status, theme)
                 });
-                var responseBlock = new SelectableTextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap };
+                var responseBlock = new SelectableTextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) };
                 revealBlocks[key] = responseBlock;
                 conversation.Children.Add(responseBlock);
                 if (response.Status == EditorialTurnResponseStatus.Accepted && !response.Citations.IsEmpty)
-                    conversation.Children.Add(new TextBlock { Text = "Citations: " + string.Join(", ", response.Citations), Foreground = Muted, TextWrapping = TextWrapping.Wrap });
+                    conversation.Children.Add(new TextBlock { Text = "Citations: " + string.Join(", ", response.Citations), Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
             }
         }
         foreach (var key in reveals.Keys.Where(key => !currentReveals.Contains(key)).ToArray())
@@ -785,8 +804,8 @@ public sealed class SessionWindow : Window
         terminalCursor.FontFamily = theme.Font;
         terminalInput.CaretBrush = Brushes.Transparent;
         terminalInput.CaretBrush = theme.Accent; terminalPrompt.Foreground = theme.Accent;
-        heading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
-        subtitle.Foreground = documentSubtitle.Foreground = theme.Muted;
+        heading.Foreground = terminalHeading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
+        turnHeading.Foreground = documentSubtitle.Foreground = theme.Muted;
         documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
     }

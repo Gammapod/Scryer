@@ -8,13 +8,17 @@ if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
 
 if (EditorialResponsePresentation.Label(EditorialResponseMode.Scry, EditorialTurnResponseStatus.Provisional) !=
-        "EDITORIAL / Scry — LIVE / PROVISIONAL" ||
+        "[SCRY] · UNVALIDATED" ||
     EditorialResponsePresentation.Label(EditorialResponseMode.Apocrypha, EditorialTurnResponseStatus.Accepted) !=
-        "EDITORIAL / Apocrypha — ACCEPTED" ||
+        "[APOCRYPHA]" ||
     EditorialResponsePresentation.Label(EditorialResponseMode.Speculate, EditorialTurnResponseStatus.Interrupted) !=
-        "EDITORIAL / Speculate — INTERRUPTED")
+        "[SPECULATE] · INTERRUPTED")
     throw new Exception("Editorial response lifecycle must be visible in the transcript.");
 Console.WriteLine("CONTRACT editorial streaming statuses are presented distinctly passed");
+if (EditorialResponsePresentation.TranscriptLabel(HandoffResponseId.Speculation, InquiryResponseStatus.Accepted, false) != "[SPECULATE]" ||
+    EditorialResponsePresentation.TranscriptLabel(HandoffResponseId.Scry, InquiryResponseStatus.Provisional, false) != "[SCRY] · UNVALIDATED" ||
+    EditorialResponsePresentation.TranscriptLabel(HandoffResponseId.Scry, InquiryResponseStatus.Rejected, true) != "[SCRY] · REJECTED")
+    throw new Exception("Historical and live responses must use consistent labels and expose non-final status.");
 var editorialTurn = new EditorialTurnView(42, EditorialTurnStatus.Completed, [],
     [new(EditorialResponseMode.Scry, "answer", [], EditorialTurnResponseStatus.Accepted)]);
 if (!EditorialResponsePresentation.RepresentedByProjection(

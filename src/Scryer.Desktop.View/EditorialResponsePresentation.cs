@@ -20,15 +20,29 @@ public static class EditorialResponsePresentation
             }));
 
     public static string Label(EditorialResponseMode mode, EditorialTurnResponseStatus status) =>
-        $"EDITORIAL / {mode} — {StatusLabel(status)}";
+        $"[{mode.ToString().ToUpperInvariant()}]{StatusLabel(status)}";
 
     public static string StatusLabel(EditorialTurnResponseStatus status) => status switch
     {
-        EditorialTurnResponseStatus.Provisional => "LIVE / PROVISIONAL",
-        EditorialTurnResponseStatus.Accepted => "ACCEPTED",
-        EditorialTurnResponseStatus.Interrupted => "INTERRUPTED",
-        _ => status.ToString().ToUpperInvariant()
+        EditorialTurnResponseStatus.Provisional => " · UNVALIDATED",
+        EditorialTurnResponseStatus.Accepted => "",
+        EditorialTurnResponseStatus.Interrupted => " · INTERRUPTED",
+        _ => $" · {status.ToString().ToUpperInvariant()}"
     };
+
+    public static string TranscriptLabel(HandoffResponseId response, InquiryResponseStatus status, bool isError)
+    {
+        var name = response == HandoffResponseId.Speculation ? "SPECULATE" : response.ToString().ToUpperInvariant();
+        var suffix = status switch
+        {
+            InquiryResponseStatus.Provisional => " · UNVALIDATED",
+            InquiryResponseStatus.Rejected => " · REJECTED",
+            InquiryResponseStatus.Interrupted => " · INTERRUPTED",
+            _ when isError => " · ERROR",
+            _ => ""
+        };
+        return $"[{name}]{suffix}";
+    }
 
     public static IBrush StatusBrush(EditorialTurnResponseStatus status, InterfaceTheme theme) => status switch
     {
