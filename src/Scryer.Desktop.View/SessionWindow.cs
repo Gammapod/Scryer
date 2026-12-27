@@ -58,6 +58,10 @@ public sealed class SessionWindow : Window
     private readonly StackPanel bootLog = new() { Spacing = 4 };
     private readonly DispatcherTimer stateAnimation = new() { Interval = TimeSpan.FromMilliseconds(110) };
     private readonly DispatcherTimer revealAnimation = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private readonly DispatcherTimer cursorBlink = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly TerminalPromptHistory promptHistory = new();
+    private bool editorialSubmitting;
+    private bool cursorOn = true;
     private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TerminalReveal> reveals = [];
     private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TextBlock> revealBlocks = [];
     private readonly string[] spinnerFrames = ["/", "—", "\\", "|"];
@@ -167,7 +171,7 @@ public sealed class SessionWindow : Window
                 top.IsEnabled = false;
                 documentPanel.IsEnabled = false;
                 settingsPanel = new ProviderSettingsWindow(providerSession.ProviderSettings, this,
-                    () => { ((Grid)Content!).Children.Remove(overlay); settingsPanel = null; top.IsEnabled = true; documentPanel.IsEnabled = true; UpdateEditorialInputState(); providerSettings.Focus(); },
+                    () => { ((Grid)Content!).Children.Remove(overlay); settingsPanel = null; top.IsEnabled = true; documentPanel.IsEnabled = true; UpdateEditorialInputState(); if (terminalInput.IsEnabled) terminalInput.Focus(); },
                     () => { UpdateProviderLabel(); UpdateEditorialInputState(); }, !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready)
                 { Margin = new Thickness(100, 65, 100, 65) };
                 overlay.Children.Add(settingsPanel);
@@ -271,11 +275,27 @@ public sealed class SessionWindow : Window
         };
         terminalInput.KeyDown += async (_, e) =>
         {
+            if (e.Key is Key.Up or Key.Down)
+            {
+                e.Handled = true;
+                terminalInput.Text = e.Key == Key.Up
+                    ? promptHistory.Previous(terminalInput.Text ?? "")
+                    : promptHistory.Next();
+                terminalInput.CaretIndex = terminalInput.Text?.Length ?? 0;
+                UpdateTerminalCursor();
+                return;
+            }
             if (e.Key != Key.Enter || !terminalInput.IsEnabled) return;
             e.Handled = true;
+            if (editorialSubmitting || latestSnapshot?.Activity != InquiryActivity.Ready)
+            {
+                status.Text = "Session is busy; your next prompt is ready to send when the session is ready.";
+                return;
+            }
             var question = terminalInput.Text ?? "";
+            promptHistory.Add(question);
             terminalInput.Clear();
-            await SubmitEditorialTurn(question);
+            await SubmitEditorialTurn(question, restoreOnBusy: true);
             UpdateEditorialInputState();
         };
         terminalInput.TextChanged += (_, _) =>
@@ -287,11 +307,14 @@ public sealed class SessionWindow : Window
         terminalInput.PointerReleased += (_, _) => UpdateTerminalCursor();
         terminalInput.GotFocus += (_, _) =>
         {
+            cursorOn = true;
+            cursorBlink.Start();
             terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text) && !terminalInput.IsFocused;
             Dispatcher.UIThread.Post(UpdateTerminalCursor);
         };
         terminalInput.LostFocus += (_, _) =>
         {
+            cursorBlink.Stop();
             terminalCursor.IsVisible = false;
             terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text);
         };
@@ -306,6 +329,8 @@ public sealed class SessionWindow : Window
         Closed += (_, _) => stateAnimation.Stop();
         revealAnimation.Tick += (_, _) => AdvanceReveal();
         Closed += (_, _) => revealAnimation.Stop();
+        cursorBlink.Tick += (_, _) => { cursorOn = !cursorOn; terminalCursor.IsVisible = terminalInput.IsFocused && cursorOn; };
+        Closed += (_, _) => cursorBlink.Stop();
         Render(view.Initial);
         UpdateProviderLabel();
         UpdateEditorialInputState();
@@ -328,9 +353,10 @@ public sealed class SessionWindow : Window
         catch (Exception) { status.Text = "Action failed; see session state. No automatic retry."; }
     }
 
-    private async Task SubmitEditorialTurn(string question)
+    private async Task SubmitEditorialTurn(string question, bool restoreOnBusy = false)
     {
-        terminalInput.IsEnabled = false;
+        if (editorialSubmitting) return;
+        editorialSubmitting = true;
         try
         {
             if (session is not IEditorialInquirySession editorial)
@@ -377,12 +403,18 @@ public sealed class SessionWindow : Window
                 EditorialTurnSubmissionStatus.ContextTransferRequired => "Context transfer confirmation is required.",
                 _ => "Editorial turn ended."
             };
+            if (restoreOnBusy && result.Status == EditorialTurnSubmissionStatus.Busy &&
+                string.IsNullOrEmpty(terminalInput.Text))
+            {
+                terminalInput.Text = question;
+                terminalInput.CaretIndex = question.Length;
+            }
         }
         catch (Exception) { status.Text = "Editorial turn failed; see session state. No automatic retry."; }
         finally
         {
+            editorialSubmitting = false;
             UpdateEditorialInputState();
-            if (terminalInput.IsEnabled) terminalInput.Focus();
         }
     }
 
@@ -515,7 +547,7 @@ public sealed class SessionWindow : Window
             else if (line.IsError) label += " — ERROR";
             conversation.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Bold,
                 Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional : line.IsError ? theme.Error : Ink });
-            conversation.Children.Add(new TextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap });
+            conversation.Children.Add(new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap });
         }
         AppendBootUpdates(snapshot);
         trace.Children.Clear();
@@ -542,7 +574,7 @@ public sealed class SessionWindow : Window
                     FontWeight = FontWeight.Bold,
                     Foreground = EditorialResponsePresentation.StatusBrush(response.Status, theme)
                 });
-                var responseBlock = new TextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap };
+                var responseBlock = new SelectableTextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap };
                 revealBlocks[key] = responseBlock;
                 conversation.Children.Add(responseBlock);
                 if (response.Status == EditorialTurnResponseStatus.Accepted && !response.Citations.IsEmpty)
@@ -768,9 +800,10 @@ public sealed class SessionWindow : Window
 
     private void UpdateEditorialInputState()
     {
-        var enabled = !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready &&
+        var enabled = !streamFailed &&
             session is IEditorialInquirySession;
-        if (enabled && session is IEditorialInquirySession editorial)
+        if (enabled && latestSnapshot?.Activity == InquiryActivity.Ready &&
+            session is IEditorialInquirySession editorial)
         {
             try { enabled = editorial.EditorialAvailability == EditorialCapabilityStatus.Available; }
             catch { enabled = false; }
@@ -799,6 +832,7 @@ public sealed class SessionWindow : Window
         terminalCursor.Height = lineMetrics.Height;
         Canvas.SetTop(terminalCursor, Math.Max(0, (terminalInput.Height - lineMetrics.Height) / 2));
         terminalCursor.FontSize = terminalInput.FontSize;
+        cursorOn = true;
         terminalCursor.IsVisible = true;
     }
 

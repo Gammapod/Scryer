@@ -50,6 +50,16 @@ burst.Advance();
 if (burst.Text.Length <= 1) throw new Exception("Large streaming bursts must catch up.");
 Console.WriteLine("CONTRACT terminal reveal preserves snapshot replacement passed");
 
+// Prompt history preserves the unfinished draft when moving back down.
+var history = new TerminalPromptHistory();
+history.Add("first");
+history.Add("second");
+if (history.Previous("draft") != "second" || history.Previous("second") != "first" ||
+    history.Previous("first") != "first" || history.Next() != "second" ||
+    history.Next() != "draft" || history.Next() != "draft")
+    throw new Exception("Prompt history must navigate previous prompts and restore the draft.");
+Console.WriteLine("CONTRACT terminal prompt history preserves draft passed");
+
 var snapshot = new InquirySnapshot(1, InquiryActivity.Ready, ImmutableList.Create(
     new InquiryLine(1, HandoffResponseId.Record, "first") { RecordSelection = new(10, 1) },
     new InquiryLine(2, HandoffResponseId.Record, "second") { RecordSelection = new(11, 1) },
