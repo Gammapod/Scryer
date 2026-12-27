@@ -33,7 +33,9 @@ experimental packet workflow with bounded excerpts and a separate in-memory
 history. It asks before each turn and again before transferring prior packet
 context to a different provider/model; it may make multiple calls, does not
 retry or fall back, and loses history on exit. Broad live provider/schema
-compatibility is not established. See the [editorial workflow](editorial-workflow.md)
+compatibility is not established. After a turn it shows read-only resolved
+citation labels and Oracle topic labels when available; they are not selectable
+yet. See the [editorial workflow](editorial-workflow.md)
 and [invariants](invariants.md).
 
 Legacy `scry`, `scour`, `read`, `speculate`, `apocrypha`, `oracle`, and

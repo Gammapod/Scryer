@@ -17,13 +17,17 @@ superseded by the implementation and invariants.
 ## Entry points and ownership
 
 - CLI: explicit `editorial_turn <question>`; this is not model-directed command
-  routing. The command asks for permission to send content each turn.
+  routing. The command asks for permission to send content each turn. It shows
+  read-only Oracle topic labels and citation labels resolved from the accepted
+  response's own stage projection. Duplicate labels do not establish identity;
+  unavailable or ambiguous mappings are labeled `Source unavailable`.
 - Desktop: the Editorial mode uses the optional `IEditorialInquirySession`;
   availability is host-owned and may be unavailable or require recovery. Its
   existing startup disclosure authorizes editorial turns. The desktop snapshot
-  exposes sanitized stage outcomes and player-facing responses, not full packets
-  or raw exceptions. Frontend rendering and live behavior are not established
-  by the session tests.
+  exposes sanitized stage outcomes, resolved citation labels and session-owned
+  Oracle offers, not full packets or raw exceptions. The view presents offers
+  in Current Offers and retains accepted citation labels with transcript
+  responses. Session tests do not establish native rendering or live behavior.
 - `EditorialRunner` owns packet orchestration; `IEditorialSources` supplies
   package-backed search, graph and bodies, and `IEditorialGeneration` supplies
   proposals. The host owns their lifetimes, authorization and provider lease.
@@ -97,6 +101,16 @@ do not replace local validation. A valid citation is an offered handle, not
 proof that the source supports the answer; prompts cannot guarantee grounding
 or resistance to hostile source text.
 
+The CLI labels do not expose package paths or source bodies, and do not provide
+selection. The desktop presents the latest ordered session offers as selectable
+links and retains accepted citation labels in transcript history; citations
+remain read-only. Topic names are not evidence or proof of a claim. Oracle
+selection starts a normal editorial inquiry through Dowsing and Augury; it
+does not pin, directly open or automatically promote the suggestion's original
+file as evidence. Distinct offers can have identical labels. Offers expire on
+another accepted command or session drain, not on a timer; settings changes
+alone do not invalidate them. Availability and transfer checks still apply.
+
 Default policy bounds include 20 offers, three selections, eight projected
 bodies, 1,000 UTF-16 units per body or response, 500 per query and 8,000
 aggregate input text. Raw response JSON is capped at 65,536 units and depth
@@ -117,8 +131,14 @@ an edge does not assert a relationship between every pair of sections.
 The host binds the approved exact provider/model, holds the cooperative lease,
 and checks health/recovery around calls. A change of provider or model before
 transferring prior packet context requires separate confirmation; desktop uses
-a one-use confirmation bound to the question and identities. Denial makes no
-new search or provider call. These controls are not an OS network sandbox.
+a confirmation bound to the question and identities and, for selection, the
+offer ID. Dialog denial makes no new search or provider call; it does not
+explicitly revoke the pending host token, which has no timer. These controls
+are not an OS network sandbox. Desktop rechecks the approved `From` and `To`
+at runner start before packet creation or search. If the identity or prior
+context no longer matches, the accepted action returns `InvalidConfirmation`
+without a new approval proposal or automatic retry; any originating offer has
+expired. This does not serialize uncoordinated changes after runner start.
 ChatGPT's CLI wrapper refreshes credentials and checks visible model
 availability per protocol call; OpenRouter uses an explicitly selected model.
 Both have bounded streaming adapters and sanitized failures. One synthetic

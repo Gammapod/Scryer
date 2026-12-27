@@ -28,6 +28,7 @@ public sealed class EditorialRunner
     }
 
     public ImmutableArray<EditorialPacket> Packets => Volatile.Read(ref packets).ToImmutableArray();
+    internal SourceGraph SourceGraph => graph;
     public ImmutableArray<EditorialPacket> Recent => Packets.TakeLast(policy.RecentPackets).ToImmutableArray();
     public ImmutableArray<EditorialChat> Chat => Recent.Select(p => new EditorialChat(p.Turn, p.Query, p.Responses)).ToImmutableArray();
     public EditorialResearch Research => EditorialGraphs.Research(Recent);
@@ -60,8 +61,18 @@ public sealed class EditorialRunner
         Save(Current with { Stages = Current.Stages.Select(s => s.Stage == stage
             ? new StageOutcome(stage, status, reason, diagnosticReference) : s).ToImmutableArray() });
 
-    public async Task<EditorialPacket> RunAsync(string query, CancellationToken cancellationToken = default,
-        bool confirmContextTransfer = false)
+    public Task<EditorialPacket> RunAsync(string query, CancellationToken cancellationToken = default,
+        bool confirmContextTransfer = false) =>
+        RunCoreAsync(query, cancellationToken, confirmContextTransfer, false, null);
+
+    // Desktop approval is bound to the complete transfer observed by the user.
+    // Recheck at runner start before creating a packet or searching sources.
+    internal Task<EditorialPacket> RunWithBoundTransferAsync(string query,
+        EditorialContextTransfer? approvedTransfer, CancellationToken cancellationToken = default) =>
+        RunCoreAsync(query, cancellationToken, approvedTransfer is not null, true, approvedTransfer);
+
+    private async Task<EditorialPacket> RunCoreAsync(string query, CancellationToken cancellationToken,
+        bool confirmContextTransfer, bool bindTransfer, EditorialContextTransfer? approvedTransfer)
     {
         ValidateQuestion(query);
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) throw new InvalidOperationException("Editorial runner is busy.");
@@ -77,6 +88,12 @@ public sealed class EditorialRunner
                 ? recent.Select(p => p.ProviderSelection ?? "unbound").Distinct(StringComparer.Ordinal).ToImmutableArray()
                 : ImmutableArray<string>.Empty;
             var hasPriorContext = recent.Any(p => p.Query.Length > 0);
+            if (bindTransfer && (approvedTransfer is not null
+                ? !hasPriorContext || transferFrom.IsEmpty ||
+                    !approvedTransfer.From.SequenceEqual(transferFrom) ||
+                    !string.Equals(approvedTransfer.To, identity ?? "unbound", StringComparison.Ordinal)
+                : hasPriorContext && !transferFrom.IsEmpty))
+                throw new EditorialException(EditorialFailure.ContextTransferRequired);
             if (hasPriorContext && transferFrom.Length > 0 && !confirmContextTransfer)
                 throw new EditorialException(EditorialFailure.ContextTransferRequired);
             if (confirmContextTransfer && transferFrom.IsEmpty)

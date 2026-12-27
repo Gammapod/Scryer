@@ -21,6 +21,115 @@ Check(result.Turn?.Responses.Single().Mode == EditorialResponseMode.Scry, "accep
 Check(source.SearchCalls == 1 && generation.SelectionCalls == 1 && generation.AnswerCalls == 1,
     "one explicit turn runs through the packet workflow");
 
+var topicSources = new TopicSources();
+var topicGeneration = new Generation();
+var topicSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(topicSources, topicGeneration));
+using var topicView = topicSession.Attach();
+var topicApi = (IEditorialInquirySession)topicSession;
+var topicResult = await topicApi.SubmitEditorialTurnAsync("synthetic topic question");
+Check(topicResult.Turn?.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]) == true &&
+    topicResult.Turn.OracleTopics.SequenceEqual(["Synthetic neighbor"]),
+    "resolved citation labels and Oracle topics reach session");
+using (var lateTopicView = topicSession.Attach())
+    Check(lateTopicView.Initial.EditorialTurn?.OracleTopics.SequenceEqual(["Synthetic neighbor"]) == true &&
+        lateTopicView.Initial.EditorialTurn.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]),
+        "late attach receives resolved topic projection");
+using var offerView = topicSession.Attach();
+var offer = offerView.Initial.EditorialTurn!.OracleOffers.Single();
+Check(offer.Label == "Synthetic neighbor", "late attach receives session offer");
+var selectedOffer = await topicApi.SelectEditorialOfferAsync(offer.Id);
+Check(selectedOffer.Status == EditorialTurnSubmissionStatus.Completed &&
+    topicSources.Queries.Last() == offer.Label && topicGeneration.SelectionCalls == 2,
+    "offer selection searches its label and invokes Augury");
+Check((await topicApi.SelectEditorialOfferAsync(offer.Id)).Status == EditorialTurnSubmissionStatus.StaleOffer,
+    "consumed offer is stale");
+using (var transferView = topicSession.Attach())
+{
+    var transferOffer = transferView.Initial.EditorialTurn!.OracleOffers.Single();
+    topicGeneration.SelectionIdentity = "openrouter:other";
+    var calls = topicSources.Queries.Count;
+    var proposal = await topicApi.SelectEditorialOfferAsync(transferOffer.Id);
+    Check(proposal.Status == EditorialTurnSubmissionStatus.ContextTransferRequired &&
+        topicSources.Queries.Count == calls, "offer transfer denial makes no search");
+    Check((await topicApi.SelectEditorialOfferAsync(transferOffer.Id,
+        proposal.ContextTransfer!.ConfirmationId)).Status == EditorialTurnSubmissionStatus.Completed,
+        "offer transfer needs explicit confirmation");
+}
+var nextTopicResult = await topicApi.SubmitEditorialTurnAsync("synthetic later question");
+InquirySnapshot topicSnapshot = topicView.Initial;
+while (topicView.Updates.TryRead(out var nextTopicSnapshot)) topicSnapshot = nextTopicSnapshot;
+Check(nextTopicResult.Status == EditorialTurnSubmissionStatus.Completed &&
+    topicSnapshot.Conversation.Any(line => line.ResponseId == HandoffResponseId.Scry &&
+        line.Citations.SequenceEqual(["Synthetic source — Section"])),
+    "historical editorial citation labels remain in transcript");
+
+var duplicateSources = new TopicSources(duplicates: true);
+var duplicateGeneration = new Generation();
+var duplicateSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(duplicateSources, duplicateGeneration));
+var duplicateApi = (IEditorialInquirySession)duplicateSession;
+await duplicateApi.SubmitEditorialTurnAsync("duplicate fixture");
+using (var duplicateView = duplicateSession.Attach())
+{
+    var items = duplicateView.Initial.EditorialTurn!.OracleOffers;
+    Check(items.Length == 2 && items[0].Label == items[1].Label && items[0].Id != items[1].Id,
+        "duplicate labels have distinct ordered offer identities");
+    duplicateGeneration.SelectionIdentity = "other:fixture";
+    var proposal = await duplicateApi.SelectEditorialOfferAsync(items[0].Id);
+    Check((await duplicateApi.SelectEditorialOfferAsync(items[1].Id,
+        proposal.ContextTransfer!.ConfirmationId)).Status == EditorialTurnSubmissionStatus.InvalidConfirmation &&
+        duplicateSources.Queries.Count == 1, "duplicate offer confirmation cannot switch item");
+    var selected = await duplicateApi.SelectEditorialOfferAsync(items[0].Id);
+    await duplicateApi.SelectEditorialOfferAsync(items[0].Id, selected.ContextTransfer!.ConfirmationId);
+    Check(duplicateSources.Queries.Last() == items[0].Label && duplicateSources.Resolved.Last() == "private-source",
+        "duplicate offer searches normally without pinning neighbor");
+}
+using (var drainView = duplicateSession.Attach())
+{
+    var beforeDrain = drainView.Initial.EditorialTurn!.OracleOffers.FirstOrDefault();
+    await duplicateSession.DrainAsync();
+    using var afterDrain = duplicateSession.Attach();
+    Check(afterDrain.Initial.EditorialTurn!.OracleOffers.IsEmpty &&
+        (await duplicateApi.SelectEditorialOfferAsync(beforeDrain?.Id ?? default)).Status == EditorialTurnSubmissionStatus.Busy,
+        "drain invalidates published offers and refuses selection");
+}
+
+foreach (var confirmedRace in new[] { false, true })
+{
+    var raceSources = new TopicSources();
+    var raceGeneration = new Generation();
+    var raceRunner = new EditorialRunner(raceSources, raceGeneration);
+    var raceSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()), raceRunner);
+    var raceApi = (IEditorialInquirySession)raceSession;
+    await raceApi.SubmitEditorialTurnAsync("race fixture");
+    using var raceView = raceSession.Attach();
+    var raceOffer = raceView.Initial.EditorialTurn!.OracleOffers.Single();
+    Guid? approved = null;
+    if (confirmedRace)
+    {
+        raceGeneration.SelectionIdentity = "provider:approved";
+        var proposal = await raceApi.SelectEditorialOfferAsync(raceOffer.Id);
+        Check(proposal.Status == EditorialTurnSubmissionStatus.ContextTransferRequired,
+            "race fixture obtains explicit transfer proposal");
+        approved = proposal.ContextTransfer!.ConfirmationId;
+    }
+    var searchesBeforeRace = raceSources.Queries.Count;
+    var callsBeforeRace = raceGeneration.SelectionCalls;
+    var packetsBeforeRace = raceRunner.Packets.Length;
+    // The session observes the identity twice, then the runner observes it at
+    // its actual start. Change it deterministically at that third read.
+    raceGeneration.ChangeIdentityOnRead(3, "provider:unapproved");
+    var raced = await raceApi.SelectEditorialOfferAsync(raceOffer.Id, approved);
+    Check(raced.Status == EditorialTurnSubmissionStatus.InvalidConfirmation &&
+        raced.ContextTransfer is null && raceSources.Queries.Count == searchesBeforeRace &&
+        raceGeneration.SelectionCalls == callsBeforeRace && raceRunner.Packets.Length == packetsBeforeRace,
+        confirmedRace ? "runner rejects changed approved identity before search" :
+            "late transfer fails closed without unusable confirmation");
+    Check((await raceApi.SelectEditorialOfferAsync(raceOffer.Id, approved)).Status ==
+        EditorialTurnSubmissionStatus.StaleOffer, "raced offer cannot be retried automatically");
+}
+
 generation.SelectionIdentity = "openrouter:synthetic-model";
 var transfer = await editorial.SubmitEditorialTurnAsync("synthetic changed-provider question");
 Check(transfer.Status == EditorialTurnSubmissionStatus.ContextTransferRequired &&
@@ -64,6 +173,8 @@ Check(latest.Activity == InquiryActivity.EditorialTurn &&
     "snapshot publishes sanitized in-flight stage progress");
 var busy = await blockingApi.SubmitEditorialTurnAsync("synthetic concurrent question");
 Check(busy.Status == EditorialTurnSubmissionStatus.Busy, "concurrent editorial turn is rejected as busy");
+Check((await blockingApi.SelectEditorialOfferAsync(default)).Status == EditorialTurnSubmissionStatus.Busy,
+    "offer selection is busy during editorial turn");
 blocking.Release.TrySetResult();
 Check((await pending).Status == EditorialTurnSubmissionStatus.Completed, "accepted turn completes after release");
 
@@ -181,9 +292,55 @@ sealed class Sources : IEditorialSources
         new("Synthetic evidence about a cobalt marker.", false);
 }
 
+sealed class TopicSources : IEditorialSources
+{
+    public List<string> Queries { get; } = [];
+    public List<string> Resolved { get; } = [];
+    public string PackageId => "topic-fixture";
+    private readonly SourceKey article = new("topic-fixture", "private-source");
+    private readonly SourceKey section = new("topic-fixture", "private-source", 1);
+    public SourceGraph Graph { get; }
+    public TopicSources(bool duplicates = false)
+    {
+        var neighbor = new SourceKey(PackageId, "private-neighbor");
+        var other = new SourceKey(PackageId, "private-other");
+        Graph = new(
+            [new(article, "a", "Synthetic source", "", ApocryphaPermission.Missing),
+             new(section, "a", "Synthetic source", "Section", ApocryphaPermission.Missing),
+             new(neighbor, "b", "Synthetic neighbor", "", ApocryphaPermission.Missing),
+             ..(duplicates ? new[] { new SourceNode(other, "c", "Synthetic neighbor", "", ApocryphaPermission.Missing) } : [])],
+            [new("member", article, section, "membership", "fixture", [], true),
+             new("edge", article, neighbor, "related", "fixture", []),
+             ..(duplicates ? new[] { new SourceEdge("edge2", article, other, "related", "fixture", []) } : [])]);
+    }
+    public ImmutableArray<SourceKey> Search(string query, int limit) { Queries.Add(query); return [section]; }
+    public ResolvedSource Resolve(SourceKey source, int maxCharacters)
+    {
+        Resolved.Add(source.Article);
+        return new("Synthetic evidence about a cobalt marker.", false);
+    }
+}
+
 sealed class Generation : IEditorialGeneration, IEditorialSelectionIdentity
 {
-    public string? SelectionIdentity { get; set; } = "chatgpt:synthetic-model";
+    private string? identity = "chatgpt:synthetic-model";
+    private int identityReads;
+    private int changeAt;
+    private string? changedIdentity;
+    public string? SelectionIdentity
+    {
+        get
+        {
+            if (++identityReads == changeAt) identity = changedIdentity;
+            return identity;
+        }
+        set => identity = value;
+    }
+    public void ChangeIdentityOnRead(int offset, string value)
+    {
+        changeAt = identityReads + offset;
+        changedIdentity = value;
+    }
     public int SelectionCalls { get; private set; }
     public int AnswerCalls { get; private set; }
     public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken)

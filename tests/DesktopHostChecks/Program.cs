@@ -236,6 +236,40 @@ try
             await recoveryHost.SetOfflineAsync() == ProviderSettingsResult.RecoveryRequired,
             "recovery remains latched after external marker disappearance");
     }
+    foreach (var markerBeforeDispatch in new[] { true, false })
+    {
+        var offerDirectory = Path.Combine(root, markerBeforeDispatch ? "offer-pre-recovery" : "offer-post-recovery");
+        var offerStore = new ProviderConfigurationStore(offerDirectory);
+        offerStore.Save(new("offline", "fixture-model", null));
+        using var offerLease = offerStore.AcquireLease();
+        var offerSelected = new SelectedComposer();
+        var offerSession = new RecoveryOfferSession();
+        await using var offerHost = new ProviderSettingsCoordinator(offerSession,
+            new SavedProviderSettingsBackend(offerStore, offerSelected, _ => new SelectedComposer(),
+                sessionLease: offerLease));
+        var proposal = await offerHost.PrepareAsync(new("chatgpt", "fixture-model"), default);
+        Check(await offerHost.ApproveAsync(proposal!.Id, true) == ProviderSettingsResult.Applied,
+            "offer recovery fixture activates");
+        var offerMarker = Path.Combine(offerDirectory, ProviderConfigurationStore.FileName + ".recovery");
+        var offerId = new EditorialOfferId(Guid.Parse("bc1d5b1e-73c1-4b5d-bca9-134ac24f85f2"));
+        var confirmation = Guid.Parse("d111b1a5-5aba-416c-b21a-1b57627414f2");
+        if (markerBeforeDispatch) File.WriteAllText(offerMarker, "unresolved");
+        var selection = offerHost.SelectEditorialOfferAsync(offerId, confirmation);
+        if (!markerBeforeDispatch)
+        {
+            await offerSession.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            File.WriteAllText(offerMarker, "unresolved");
+            offerSession.Release.TrySetResult();
+        }
+        var result = await selection.WaitAsync(TimeSpan.FromSeconds(10));
+        Check(result.Status == EditorialTurnSubmissionStatus.RecoveryRequired &&
+            offerHost.Snapshot() is { RecoveryRequired: true, Active: null } &&
+            offerSelected.Current is null && File.Exists(offerMarker) &&
+            offerSession.Submissions == 0 &&
+            offerSession.Selections == (markerBeforeDispatch ? 0 : 1) &&
+            (markerBeforeDispatch || (offerSession.OfferId == offerId && offerSession.Confirmation == confirmation)),
+            markerBeforeDispatch ? "offer recovery blocks dispatch" : "offer recovery overrides dispatched result");
+    }
     var swallowedStore = new ProviderConfigurationStore(Path.Combine(root, "swallowed-recovery"));
     swallowedStore.Save(new("offline", "fixture-model", null));
     using (var swallowedLease = swallowedStore.AcquireLease())
@@ -522,6 +556,37 @@ sealed class RecoveryActionSession : IInquirySession
     public Task<bool> SubmitActionAsync(InquiryAction action) => SubmitInquiryAsync("");
     public Task<bool> SelectRecordAsync(long menuId, int number) => SubmitInquiryAsync("");
     public Task<bool> SelectRelatedTopicAsync(long menuId, int number) => SubmitInquiryAsync("");
+}
+
+sealed class RecoveryOfferSession : IInquirySession, IEditorialInquirySession
+{
+    public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public int Submissions, Selections;
+    public EditorialOfferId OfferId;
+    public Guid? Confirmation;
+    public EditorialCapabilityStatus EditorialAvailability => EditorialCapabilityStatus.Available;
+    public InquiryView Attach() => throw new NotSupportedException();
+    public Task<bool> SubmitInquiryAsync(string input) => throw new NotSupportedException();
+    public Task<bool> SubmitActionAsync(InquiryAction action) => throw new NotSupportedException();
+    public Task<bool> SelectRecordAsync(long menuId, int number) => throw new NotSupportedException();
+    public Task<bool> SelectRelatedTopicAsync(long menuId, int number) => throw new NotSupportedException();
+    public Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question, Guid? contextTransferConfirmation = null,
+        CancellationToken cancellationToken = default)
+    {
+        Submissions++;
+        return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Completed));
+    }
+    public async Task<EditorialTurnSubmission> SelectEditorialOfferAsync(EditorialOfferId offerId,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+    {
+        Selections++;
+        OfferId = offerId;
+        Confirmation = contextTransferConfirmation;
+        Entered.TrySetResult();
+        await Release.Task.WaitAsync(cancellationToken);
+        return new(EditorialTurnSubmissionStatus.Completed);
+    }
 }
 
 sealed class GatedComposer : IEntryComposer, ITwoCallSelector, ISingleScryComposer

@@ -1,6 +1,9 @@
 using Scryer.Desktop.View;
 using Scryer;
 using System.Collections.Immutable;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media;
 
 var references = typeof(SessionWindow).Assembly.GetReferencedAssemblies();
 if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.Name == "Scryer"))
@@ -31,6 +34,51 @@ if (!EditorialResponsePresentation.RepresentedByProjection(
         new InquiryLine(42, HandoffResponseId.Oracle, "other"), editorialTurn))
     throw new Exception("Only the accepted response represented by the current projection is suppressed.");
 Console.WriteLine("CONTRACT editorial current response is displayed once passed");
+
+// EDITORIAL-DESKTOP-SESSION: validated display labels remain read-only and
+// historical citations are not duplicated by the current response projection.
+var citedTurn = editorialTurn with
+{
+    Responses = [new(EditorialResponseMode.Scry, "answer", ["Source A", "Source B # Section"])],
+    OracleTopics = ["Topic A", "Topic B"]
+};
+var historicalCitation = new InquiryLine(41, HandoffResponseId.Scry, "older") { Citations = ["Older source"] };
+var projectedCitation = new InquiryLine(42, HandoffResponseId.Scry, "answer") { Citations = ["Source A"] };
+if (EditorialResponsePresentation.TranscriptCitations(historicalCitation, citedTurn) != "Citations: Older source" ||
+    EditorialResponsePresentation.TranscriptCitations(projectedCitation, citedTurn) is not null ||
+    EditorialResponsePresentation.TranscriptCitations(historicalCitation with { Status = InquiryResponseStatus.Provisional }, citedTurn) is not null ||
+    EditorialResponsePresentation.TranscriptCitations(historicalCitation with { IsError = true }, citedTurn) is not null ||
+    EditorialResponsePresentation.ResponseCitations(citedTurn.Responses[0]) != "Citations: Source A, Source B # Section" ||
+    EditorialResponsePresentation.ResponseCitations(citedTurn.Responses[0] with { Status = EditorialTurnResponseStatus.Interrupted }) is not null ||
+    EditorialResponsePresentation.ResponseCitations(citedTurn.Responses[0] with { Status = EditorialTurnResponseStatus.Provisional }) is not null ||
+    EditorialResponsePresentation.ResponseCitations(citedTurn.Responses[0] with { Citations = [] }) is not null)
+    throw new Exception("Only accepted citations should display, once, with their originating response.");
+Console.WriteLine("CONTRACT editorial citations preserve accepted history and projection identity passed");
+
+var firstOffer = new EditorialOffer(new EditorialOfferId(Guid.NewGuid()), "Example topic");
+var duplicateOffer = new EditorialOffer(new EditorialOfferId(Guid.NewGuid()), "Example topic");
+var activatedOffers = new List<EditorialOfferId>();
+Task ActivateOffer(EditorialOfferId id) { activatedOffers.Add(id); return Task.CompletedTask; }
+var oracleLink = EditorialResponsePresentation.OracleLink(firstOffer, 1, Brushes.White, true, ActivateOffer);
+var secondLink = EditorialResponsePresentation.OracleLink(duplicateOffer, 2, Brushes.White, true, ActivateOffer);
+var unavailableLink = EditorialResponsePresentation.OracleLink(firstOffer, 1, Brushes.White, false, ActivateOffer);
+oracleLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+secondLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+if (oracleLink.Content is not TextBlock { Text: "1. Example topic", TextDecorations: not null } ||
+    secondLink.Content is not TextBlock { Text: "2. Example topic" } ||
+    !oracleLink.IsEnabled || unavailableLink.IsEnabled || unavailableLink.Opacity >= oracleLink.Opacity ||
+    !activatedOffers.SequenceEqual([firstOffer.Id, duplicateOffer.Id]) ||
+    EditorialResponsePresentation.OracleOfferMessage(EditorialTurnSubmissionStatus.StaleOffer) !=
+        "This offer is no longer available." ||
+    !EditorialResponsePresentation.OracleOffersEnabled(false, false, InquiryActivity.Ready, EditorialCapabilityStatus.Available) ||
+    EditorialResponsePresentation.OracleOffersEnabled(true, false, InquiryActivity.Ready, EditorialCapabilityStatus.Available) ||
+    EditorialResponsePresentation.OracleOffersEnabled(false, true, InquiryActivity.Ready, EditorialCapabilityStatus.Available) ||
+    EditorialResponsePresentation.OracleOffersEnabled(false, false, InquiryActivity.Searching, EditorialCapabilityStatus.Available) ||
+    EditorialResponsePresentation.OracleOffersEnabled(false, false, null, EditorialCapabilityStatus.Available) ||
+    EditorialResponsePresentation.OracleOffersEnabled(false, false, InquiryActivity.Ready, EditorialCapabilityStatus.Unavailable) ||
+    EditorialResponsePresentation.OracleOffersEnabled(false, false, InquiryActivity.Ready, EditorialCapabilityStatus.RecoveryRequired))
+    throw new Exception("Oracle offers must use enabled/disabled keyboard-activatable link controls.");
+Console.WriteLine("CONTRACT Oracle links preserve offer identity and disabled state passed");
 
 var reveal = new TerminalReveal();
 reveal.Update("A😀bc", false);

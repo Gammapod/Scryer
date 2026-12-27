@@ -14,7 +14,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `acbca9f` — Visual polish.
+**Latest existing commit:** `5b3f02d` — documentation cleanup.
 
 ## Now
 
@@ -44,6 +44,48 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   history/projection behavior; coordinate presentation with UX. Resolve seed
   choices with the author; do not invent canon or modify vault articles.
 
+### Editorial topic resolution (in progress)
+
+- CLI editorial turns now show read-only Oracle topic labels and resolved
+  citation labels, using exact packet source identities and the response
+  stage's own projection. Missing or ambiguous mappings show `Source unavailable`;
+  labels are not identities, and duplicate titles remain distinct entries.
+  The desktop session now projects those read-only citation labels, retains
+  them with accepted transcript responses, and exposes Oracle topic labels in
+  the latest editorial snapshot. The Avalonia view displays actionable current
+  offers as numbered links; earlier Oracle lists are not retained.
+- The session now supplies session-owned opaque Oracle offers and a
+  select-to-follow-up path. Fake-session checks cover settings-gate busy,
+  offer argument forwarding and pre/post-dispatch recovery routing.
+  Selection must start a normal editorial follow-up using the topic as the
+  inquiry: Dowsing and Augury find and select evidence as usual. Do not pin,
+  directly open, or automatically promote the suggestion's original source.
+  Opaque offer identity guards against stale or substituted choices, not source
+  selection. Preserve disclosure and context-transfer approval. Test that the
+  selected inquiry goes through normal search and validated Augury even when
+  titles collide. Keep citation clickability undecided; coordinate UX and designer.
+  Turn-zero suggestions are separate because turn zero is not implemented.
+- Verification: 27 runner checks, 13 editorial package checks, focused
+  `EditorialDesktopChecks` and 11 `FrontendBoundaryChecks` pass
+  offline, including stage-local resolution, CLI output, session projection,
+  late attachment, historical citations and presentation logic. The normal output-directory build
+  was blocked by an already-running Scryer process; the desktop checks passed
+  using an isolated output directory. Existing NU1903 and CS9113 warnings remain.
+  No provider or vault was used. On this review, `DesktopHostChecks`,
+  `ProviderCoordinatorChecks`, `FrontendBoundaryChecks` and
+  `EditorialDesktopChecks` passed with isolated output directories; these do
+  not directly test native controls. A
+  concurrent editorial-check build hit an intermediate output file lock, then
+  passed when rerun sequentially.
+- Desktop transfer approval is rechecked against exact prior and destination
+  identities at runner start; late changed-selection outcomes fail closed with
+  `InvalidConfirmation`, without a new proposal or retry. `EditorialRunnerChecks`
+  (28/28), `EditorialDesktopChecks`, and `DesktopHostChecks` pass offline with
+  isolated output directories, including deterministic boundary races and
+  synthetic pre/post-dispatch recovery. The legacy public runner boolean
+  overload and uncoordinated selection changes after runner start do not receive
+  that boundary guarantee.
+
 ## Next
 
 ### Provider settings and recovery
@@ -66,16 +108,20 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Selectable editorial Oracle follow-ups
 
-- Design and implement selection of editorial Oracle results as frontend
-  follow-ups, including turn-zero suggestions. Coordinate UX and the session
-  contract: define opaque identity, stale-offer invalidation, duplicates,
-  accessibility, selection semantics and disclosure.
-- The legacy related-topic menu already has shell-owned choice IDs; it is not
-  evidence that editorial Oracle selection is implemented. Evaluate ranking
-  and usefulness separately from synthetic interaction checks.
+- Evaluate the implemented Oracle follow-up controls, especially accessibility,
+  disclosure, focus and real rendering; turn-zero suggestions remain
+  unimplemented.
+  A selected topic is an ordinary inquiry, not a direct file lookup or a
+  guaranteed evidence source. Evaluate ranking and usefulness separately.
+- Review stronger provider binding for uncoordinated direct callers and changes
+  after runner start; cooperative settings coordination is not a hostile-process
+  guarantee.
 
 ### Records in editorial Augury and Oracle
 
+- The user intends sessions to track accessed records; accessed records should
+  be available as separately labeled Augury evidence, while Oracle should
+  offer both accessed and unaccessed records. This is direction, not implemented.
 - Design how records become Augury evidence and Oracle results, including
   identity, source attribution, opened versus unopened material, disclosure,
   eligible content and safe selection. Coordinate with designer and UX; avoid

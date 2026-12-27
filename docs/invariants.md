@@ -218,6 +218,75 @@ activation`.
 These are injected in-memory fixtures, not production persistence, GUI,
 authentication, network, or provider compatibility checks.
 
+### EDITORIAL-DESKTOP-TOPICS — Session offers and read-only citations
+
+The session maps accepted editorial citation handles through their response
+stage's exact projection to display labels, retaining those labels with the
+historical transcript response. The latest editorial snapshot also exposes
+read-only Oracle topic labels once the Oracle stage succeeds. Late attachment
+receives the current projection. Unresolved, ambiguous or unsafe local mappings
+use `Source unavailable`; no package paths, source bodies or scores are exposed
+by this projection. Neither labels nor citations prove grounding. Completed
+turn snapshots additionally carry ordered `OracleOffers`, each with a distinct
+session-owned opaque `EditorialOfferId` and label. Valid selection submits the
+label as an ordinary inquiry through Dowsing and Augury; it does not pin the
+original source. Unsafe, unavailable or invalid inquiry labels are not offered.
+Offers expire when another command is accepted or the session drains; there is
+no clock-based expiry. A stale ID returns `StaleOffer`, and busy operations return
+`Busy`. A provider identity transfer requires the existing separate confirmation,
+bound to the same offer, query and identities; no automatic confirmation or retry
+occurs. Settings coordination and recovery checks apply. Citation labels remain
+read-only. Earlier Oracle lists are not retained. This is not a secrecy guarantee.
+The view presents the current offers as numbered underlined button links,
+preserves the prompt draft, disables them when busy, disconnected or the
+stream has failed, and reports stale IDs. It does not duplicate the Oracle
+list in transcript history. The confirmation dialog does not explicitly revoke
+the pending token on decline; the view discards it. The coordinated settings
+gate serializes provider changes with selection. The desktop passes the approved
+`From` and `To` to the runner, which compares them against its own history and
+selection at the actual runner start, before creating a packet or searching.
+If a change requires a new approval at that boundary, the accepted turn fails
+closed with `InvalidConfirmation`, no confirmation object and no retry; its
+old offer has already expired. This also applies if an initially unnecessary
+transfer becomes necessary. The public legacy runner boolean overload does not
+provide this bound-approval guarantee. Uncoordinated selection changes after
+the runner's start are not serialized by this check; existing per-stage guards
+are not an atomic provider lock, and no protection against hostile processes or
+arbitrary direct callers is claimed.
+Changing citation values from handles to labels changes the experimental
+contract's semantics; rebuild consumers.
+
+**Tests:** `tests/EditorialDesktopChecks` checks `resolved citation labels and
+Oracle topics reach session`, `late attach receives resolved topic projection`
+and `historical editorial citation labels remain in transcript`; these use a
+synthetic source and generator. `tests/EditorialRunnerChecks` checks exact
+stage-local resolution and unavailable cases under `EDITORIAL-CLI-TOPICS`.
+`tests/EditorialDesktopChecks` additionally checks `late attach receives session
+offer`, `offer selection searches its label and invokes Augury`, `consumed offer
+is stale`, `offer transfer denial makes no search`, `offer transfer needs explicit
+confirmation`, `duplicate labels have distinct ordered offer identities`,
+`duplicate offer confirmation cannot switch item`, and `duplicate offer searches
+normally without pinning neighbor`, `offer selection is busy during editorial
+turn`, and `drain invalidates published offers and refuses selection`.
+`tests/EditorialDesktopChecks` checks `late transfer fails closed without
+unusable confirmation`, `runner rejects changed approved identity before
+search`, and `raced offer cannot be retried automatically` with deterministic
+synthetic identity changes. `tests/EditorialRunnerChecks` checks `bound transfer
+checks exact prior and destination identities at runner start`. These do not
+prove exclusion of uncoordinated changes after runner start.
+`tests/ProviderCoordinatorChecks` checks `COORD settings gate blocks offer
+selection before dispatch` and `COORD offer selection preserves id, confirmation
+and result` with a fake session and backend. `tests/DesktopHostChecks` checks
+`DESKTOP offer recovery blocks dispatch` and `DESKTOP offer recovery overrides
+dispatched result` with synthetic markers, a saved-provider backend and a fake
+session; these do not test live providers.
+`tests/FrontendBoundaryChecks` reports `CONTRACT editorial citations preserve
+accepted history and projection identity passed`, `CONTRACT Oracle links preserve
+offer identity and disabled state passed`, and `CONTRACT terminal prompt history
+preserves draft passed`. These do not establish actual window interaction,
+rendered pixels, native input, accessibility, live provider compatibility,
+grounding or disclosure safety.
+
 ### EDITORIAL-DESKTOP-SESSION — Optional in-process editorial capability
 
 Coordinated desktop sessions implement the optional `IEditorialInquirySession`;
@@ -938,6 +1007,24 @@ uses source prefix`, `BUDGET aggregate omissions`, and `BUDGET fails rather than
 composing without latest anchor`.
 
 ## Inquiry workflow and evidence
+
+### EDITORIAL-CLI-TOPICS — Read-only topic labels
+
+The explicit CLI editorial command resolves Oracle suggestions by exact local
+source key and accepted citation handles by that response stage's projection.
+It displays bounded, single-line titles and optional headings, not package
+paths, bodies, IDs or graph scores. Missing, unsafe or ambiguous mappings are
+reported as `Source unavailable`; duplicate titles remain distinct entries.
+Labels are not evidence, unique identities or selectable follow-ups. Consent,
+provider routing and validation are unchanged. Desktop projection and Oracle
+selection are not implemented by this slice.
+
+**Tests:** `tests/EditorialRunnerChecks` checks `editorial topic labels resolve
+exact stage-local identities` and `CLI shows resolved editorial citations and
+Oracle topics`, using synthetic graphs and a fake provider. These exercise
+stage-local handle reuse, missing/duplicate/unsafe mappings, duplicate labels,
+denied consent and CLI output; they do not prove live grounding, disclosure
+safety, provider compatibility or frontend behavior.
 
 ### EDITORIAL-SYNTHETIC — Isolated packet-owned comparison
 `experiments/EditorialTurn` is an offline Python spike with embedded fixtures,

@@ -20,6 +20,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
     private readonly EditorialRunner? editorialRunner;
     private EditorialContextTransfer? pendingEditorialTransfer;
     private string? pendingEditorialQuestion;
+    private ImmutableArray<EditorialOffer> offers = [];
+    private EditorialOfferId? pendingOfferTransfer;
     public EditorialCapabilityStatus EditorialAvailability
     {
         get
@@ -83,6 +85,9 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         lock (gate)
         {
             draining = true;
+            offers = [];
+            if (state.EditorialTurn is { } current && !current.OracleOffers.IsDefaultOrEmpty)
+                Publish(state with { EditorialTurn = current with { OracleOffers = [] } });
             return activeCommand?.Task ?? Task.CompletedTask;
         }
     }
@@ -98,6 +103,10 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
 
     public Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question,
         Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+        => SubmitEditorialTurnCore(question, contextTransferConfirmation, cancellationToken, null);
+
+    private Task<EditorialTurnSubmission> SubmitEditorialTurnCore(string question,
+        Guid? contextTransferConfirmation, CancellationToken cancellationToken, EditorialOfferId? offerId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(question);
         var query = question.Trim();
@@ -107,6 +116,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         if (runner is null)
             return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Unavailable));
         EditorialContextTransfer? transfer;
+        EditorialContextTransfer? approvedTransfer = null;
         try
         {
             if (runner.SelectionIdentity is null)
@@ -130,6 +140,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             {
                 pendingEditorialTransfer = transfer with { ConfirmationId = Guid.NewGuid() };
                 pendingEditorialQuestion = query;
+                pendingOfferTransfer = offerId;
                 transfer = pendingEditorialTransfer;
             }
             return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.ContextTransferRequired,
@@ -141,6 +152,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             {
                 pendingEditorialTransfer = null;
                 pendingEditorialQuestion = null;
+                pendingOfferTransfer = null;
             }
         }
         if (contextTransferConfirmation is not null)
@@ -149,16 +161,20 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             {
                 if (pendingEditorialTransfer is null ||
                     pendingEditorialTransfer.ConfirmationId != contextTransferConfirmation ||
+                    pendingOfferTransfer != offerId ||
                     !string.Equals(pendingEditorialQuestion, query, StringComparison.Ordinal) ||
                     transfer is null || !pendingEditorialTransfer.From.SequenceEqual(transfer.From) ||
                     pendingEditorialTransfer.To != transfer.To)
                 {
                     pendingEditorialTransfer = null;
                     pendingEditorialQuestion = null;
+                    pendingOfferTransfer = null;
                     return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.InvalidConfirmation));
                 }
+                approvedTransfer = pendingEditorialTransfer;
                 pendingEditorialTransfer = null;
                 pendingEditorialQuestion = null;
+                pendingOfferTransfer = null;
             }
         }
 
@@ -167,6 +183,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         {
             if (draining || state.Activity != InquiryActivity.Ready)
                 return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Busy));
+            offers = [];
             activeCommand = new(TaskCreationOptions.RunContinuationsAsynchronously);
             turn = ++this.turn;
             selectedRecordReference = null;
@@ -188,8 +205,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             EditorialTurnSubmission submission = new(EditorialTurnSubmissionStatus.Failed);
             try
             {
-                var packet = await runner.RunAsync(query, cancellationToken,
-                    confirmContextTransfer: contextTransferConfirmation is not null).ConfigureAwait(false);
+                var packet = await runner.RunWithBoundTransferAsync(query, approvedTransfer,
+                    cancellationToken).ConfigureAwait(false);
                 submission = ProjectEditorialTurn(packet);
                 lock (gate)
                 {
@@ -203,17 +220,19 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                             EditorialStage.Speculate => HandoffResponseId.Speculation,
                             _ => throw new InvalidOperationException("Unexpected editorial response mode.")
                         };
-                        lines = lines.Add(new(turn, id, response.Text, Action: InquiryActionKind.EditorialTurn));
+                        lines = lines.Add(new(turn, id, response.Text, Action: InquiryActionKind.EditorialTurn)
+                        {
+                            Citations = EditorialTopicDisplay.Citations(runner.SourceGraph, packet, response)
+                        });
                     }
                     state = state with { Conversation = lines };
                 }
             }
             catch (EditorialException error) when (error.Failure == EditorialFailure.ContextTransferRequired)
             {
-                var required = runner.RequiredContextTransfer();
-                submission = required is null
-                    ? new(EditorialTurnSubmissionStatus.Failed)
-                    : new(EditorialTurnSubmissionStatus.ContextTransferRequired, ContextTransfer: required);
+                // The accepted turn already invalidated its offer. Do not hand
+                // out an unregistered proposal or automatically retry.
+                submission = new(EditorialTurnSubmissionStatus.InvalidConfirmation);
             }
             catch (EditorialException error) when (error.Failure == EditorialFailure.Recovery)
             {
@@ -255,6 +274,15 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                                         : stage).ToImmutableArray()
                             };
                         }
+                        if (!draining && editorialTurn is not null && submission.Turn is not null)
+                        {
+                            offers = editorialTurn.OracleTopics
+                                .Where(IsOfferQuery)
+                                .Select(label => new EditorialOffer(new(Guid.NewGuid()), label)).ToImmutableArray();
+                            editorialTurn = editorialTurn with { OracleOffers = offers };
+                        }
+                        if (submission.Turn is not null && editorialTurn is not null)
+                            submission = submission with { Turn = editorialTurn };
                         Publish(state with { Activity = InquiryActivity.Ready, EditorialTurn = editorialTurn });
                     }
                     finally
@@ -266,6 +294,29 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             }
             return submission;
         });
+    }
+
+    private bool IsOfferQuery(string label)
+    {
+        if (label == EditorialTopicDisplay.Unavailable) return false;
+        try { editorialRunner!.ValidateQuestion(label); return true; }
+        catch (Exception) { return false; }
+    }
+
+    public Task<EditorialTurnSubmission> SelectEditorialOfferAsync(EditorialOfferId offerId,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+    {
+        lock (gate)
+        {
+            if (draining || state.Activity != InquiryActivity.Ready)
+                return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Busy));
+            var offer = offers.FirstOrDefault(item => item.Id == offerId);
+            if (offer is null)
+                return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.StaleOffer));
+            if (contextTransferConfirmation is not null && pendingOfferTransfer != offerId)
+                return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.InvalidConfirmation));
+            return SubmitEditorialTurnCore(offer.Label, contextTransferConfirmation, cancellationToken, offerId);
+        }
     }
 
     private void ObserveEditorialPacket(EditorialPacket packet)
@@ -292,14 +343,15 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         }
     }
 
-    private static EditorialTurnSubmission ProjectEditorialTurn(EditorialPacket packet, EditorialTurnView? prior = null)
+    private EditorialTurnSubmission ProjectEditorialTurn(EditorialPacket packet, EditorialTurnView? prior = null)
     {
         var stages = packet.Stages.Select(stage => new EditorialTurnStageOutcome(
             Enum.Parse<EditorialTurnStage>(stage.Stage.ToString()),
             Enum.Parse<EditorialTurnStageStatus>(stage.Status.ToString()), stage.Reason,
             stage.DiagnosticReference)).ToImmutableArray();
         var accepted = packet.Responses.Select(response => new EditorialTurnResponse(
-            Enum.Parse<EditorialResponseMode>(response.Mode.ToString()), response.Text, response.Citations,
+            Enum.Parse<EditorialResponseMode>(response.Mode.ToString()), response.Text,
+            EditorialTopicDisplay.Citations(editorialRunner!.SourceGraph, packet, response),
             EditorialTurnResponseStatus.Accepted)).ToImmutableArray();
         var acceptedModes = accepted.Select(response => response.Mode).ToHashSet();
         var status = Enum.Parse<EditorialTurnStatus>(packet.Status.ToString());
@@ -314,7 +366,13 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             EditorialTurnStatus.Cancelled => EditorialTurnSubmissionStatus.Cancelled,
             _ => EditorialTurnSubmissionStatus.Failed
         };
-        return new(submissionStatus, new(packet.Turn, status, stages, responses));
+        var topics = packet.Stages.Any(stage => stage.Stage == EditorialStage.Oracle &&
+            stage.Status == StageStatus.Succeeded)
+            ? EditorialTopicDisplay.Suggestions(editorialRunner!.SourceGraph, packet) : [];
+        return new(submissionStatus, new EditorialTurnView(packet.Turn, status, stages, responses)
+        {
+            OracleTopics = topics
+        });
     }
 
     private Task<bool> SubmitCore(InquiryAction action, string? selectedRecord,
@@ -325,13 +383,16 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         lock (gate)
         {
             if (draining || state.Activity != InquiryActivity.Ready) return Task.FromResult(false);
+            offers = [];
             activeCommand = new(TaskCreationOptions.RunContinuationsAsynchronously);
             turn++;
             selectedRecordReference = selectionReference;
             projectionFinished = false;
             Publish(state with { Activity = InquiryActivity.Searching,
                 Conversation = state.Conversation.Add(new(turn, null, query, Action: action.Kind)),
-                RelatedTopics = null, RecordSearch = null });
+                RelatedTopics = null, RecordSearch = null,
+                EditorialTurn = state.EditorialTurn is { } current
+                    ? current with { OracleOffers = [] } : null });
         }
         return Task.Run(() =>
         {

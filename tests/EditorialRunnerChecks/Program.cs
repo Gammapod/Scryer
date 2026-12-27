@@ -49,8 +49,11 @@ var checks = new (string Name, Func<Task> Run)[]
     ("oracle uses distinct degree exact fractions ties and top five", Checks.Oracle),
     ("invalid source graph and search results fail closed", Checks.Sources),
     ("provider/model changes require explicit packet-context transfer confirmation", Checks.ContextTransfer),
+    ("bound transfer checks exact prior and destination identities at runner start", Checks.BoundTransfer),
     ("CLI editorial command requires provider disclosure and confirmed context transfer", Checks.CliConsent),
     ("CLI editorial failures expose only safe provider codes and validated request references", Checks.CliDiagnostic),
+    ("editorial topic labels resolve exact stage-local identities", Checks.TopicLabels),
+    ("CLI shows resolved editorial citations and Oracle topics", Checks.CliTopics),
     ("invalid queries and policies do not start turns", Checks.Inputs)
 };
 var failures = 0;
@@ -786,6 +789,129 @@ static class Checks
         invalidCommand.Execute("synthetic invalid proposal");
         True(invalidOutput.ToString().Contains("Augury: Failed (augury_judgment_type)"));
         True(!invalidOutput.ToString().Contains("SECRET"));
+        return Task.CompletedTask;
+    }
+
+    internal static async Task BoundTransfer()
+    {
+        var source = Fixtures.Basic();
+        var searches = 0;
+        source.Find = (_, _) => { searches++; return [Fixtures.Key("A", 1)]; };
+        var generation = new SwitchableGeneration("provider:a");
+        var runner = new EditorialRunner(source, generation);
+        await runner.RunWithBoundTransferAsync("first", null);
+        generation.SelectionIdentity = "provider:b";
+        var searchCount = searches;
+        var callCount = generation.Calls;
+        foreach (var proposal in new[]
+        {
+            new EditorialContextTransfer(Guid.NewGuid(), ["provider:wrong"], "provider:b"),
+            new EditorialContextTransfer(Guid.NewGuid(), ["provider:a"], "provider:wrong")
+        })
+        {
+            try
+            {
+                await runner.RunWithBoundTransferAsync("follow-up", proposal);
+                throw new InvalidOperationException("Expected identity mismatch.");
+            }
+            catch (EditorialException error) { Equal(EditorialFailure.ContextTransferRequired, error.Failure); }
+            Equal(1, runner.Packets.Length);
+            Equal(searchCount, searches);
+            Equal(callCount, generation.Calls);
+        }
+        var approved = new EditorialContextTransfer(Guid.NewGuid(), ["provider:a"], "provider:b");
+        var result = await runner.RunWithBoundTransferAsync("follow-up", approved);
+        True(result.ContextTransferConfirmed);
+        Sequence(["provider:a"], result.ContextTransferFrom);
+        try
+        {
+            await runner.RunWithBoundTransferAsync("replay", approved);
+            throw new InvalidOperationException("Expected stale confirmation.");
+        }
+        catch (EditorialException error) { Equal(EditorialFailure.ContextTransferRequired, error.Failure); }
+    }
+
+    internal static Task TopicLabels()
+    {
+        var source = Fixtures.Basic();
+        var projection = new EditorialProjection(EditorialStage.Scry,
+            new EditorialRequest("question", [], [], []),
+            [new ProjectedSource("e1", Fixtures.Key("A", 1), "fixture", false)], []);
+        var otherProjection = new EditorialProjection(EditorialStage.Speculate,
+            new EditorialRequest("question", [], [], []),
+            [new ProjectedSource("e1", Fixtures.Key("B", 1), "fixture", false)], []);
+        var packet = new EditorialPacket(1, "question", source.PackageId, new EditorialPolicy())
+        {
+            Projections = [projection, otherProjection],
+            Suggestions = [new OracleSuggestion(Fixtures.Key("B"), 1, "1")]
+        };
+        var scry = EditorialTopicDisplay.Citations(source.Graph, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"]));
+        var speculate = EditorialTopicDisplay.Citations(source.Graph, packet,
+            new EditorialResponse(EditorialStage.Speculate, "answer", ["e1"]));
+        True(scry.Single() != speculate.Single(), "stage-local e1 must resolve independently");
+        var oracle = EditorialTopicDisplay.Suggestions(source.Graph, packet);
+        True(oracle.Single() == EditorialTopicDisplay.Label(source.Graph, Fixtures.Key("B")));
+        True(!scry.Single().Contains("fixture-package") && !oracle.Single().Contains("fixture-package"));
+        Equal("Source unavailable", EditorialTopicDisplay.Label(source.Graph, Fixtures.Key("missing")));
+        var missing = EditorialTopicDisplay.Citations(source.Graph, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e2"]));
+        Equal("Source unavailable", missing.Single());
+        var original = source.Graph.Nodes.Single(n => n.Key == Fixtures.Key("B"));
+        var unsafeGraph = source.Graph with
+        {
+            Nodes = source.Graph.Nodes.Select(n => n.Key == original.Key ? n with { Title = "bad\u001btitle" } : n).ToImmutableArray()
+        };
+        Equal("Source unavailable", EditorialTopicDisplay.Label(unsafeGraph, original.Key));
+        var duplicateGraph = source.Graph with { Nodes = source.Graph.Nodes.Add(original) };
+        Equal("Source unavailable", EditorialTopicDisplay.Label(duplicateGraph, original.Key));
+        var sameTitleGraph = source.Graph with
+        {
+            Nodes = source.Graph.Nodes.Select(n => n.Key == original.Key ? n with { Title = "Title A" } : n).ToImmutableArray()
+        };
+        var duplicateTitles = packet with
+        {
+            Suggestions = [new OracleSuggestion(Fixtures.Key("A"), 1, "1"), new OracleSuggestion(Fixtures.Key("B"), 1, "1")]
+        };
+        Sequence(new[] { "Title A", "Title A" }, EditorialTopicDisplay.Suggestions(sameTitleGraph, duplicateTitles));
+        var multilineGraph = source.Graph with
+        {
+            Nodes = source.Graph.Nodes.Select(n => n.Key == original.Key ? n with { Title = "Title\nB" } : n).ToImmutableArray()
+        };
+        Equal("Title B", EditorialTopicDisplay.Label(multilineGraph, original.Key));
+        return Task.CompletedTask;
+    }
+
+    internal static Task CliTopics()
+    {
+        var calls = 0;
+        var provider = new WireProvider("chatgpt:fixture-model")
+        {
+            Generate = (request, _) =>
+            {
+                calls++;
+                using var input = JsonDocument.Parse(request.InputJson);
+                return Task.FromResult(input.RootElement.GetProperty("task").GetString() switch
+                {
+                    "augury" => """{"handles":["e1"],"is_followup":false,"hypothetical":false}""",
+                    "scry" => """{"text":"Synthetic answer.","citations":["e1"],"sufficient":false,"interpretation":false}""",
+                    _ => throw new InvalidOperationException("Unexpected synthetic stage")
+                });
+            }
+        };
+        var output = new StringWriter();
+        var command = new CliEditorialTurnCommand(Fixtures.Basic, () => provider, () => { },
+            new StringReader("n\ny\n"), output);
+        command.Execute("denied");
+        Equal(0, calls);
+        True(!output.ToString().Contains("Oracle suggestions"));
+        command.Execute("synthetic question");
+        Equal(2, calls);
+        True(output.ToString().Contains("Sources: Title A — Section"));
+        True(output.ToString().Contains("Oracle suggestions (read-only):"));
+        True(output.ToString().Contains("    Title B"));
+        True(output.ToString().Contains("    Title C"));
+        True(!output.ToString().Contains("fixture-package"));
         return Task.CompletedTask;
     }
 

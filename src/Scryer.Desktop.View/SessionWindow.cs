@@ -72,6 +72,9 @@ public sealed class SessionWindow : Window
     private readonly Dictionary<(long Turn, EditorialTurnStage Stage), (string State, TextBlock Line)> editorialStageStates = [];
     private readonly HashSet<long> readyEditorialTurns = [];
     private readonly StackPanel choices = new() { Spacing = 4 };
+    private readonly TextBlock offerStatus = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly List<Button> editorialOfferLinks = [];
+    private EditorialOfferId? displayedFirstEditorialOffer;
     private readonly Border documentPanel = new() { IsVisible = false };
     private readonly TextBlock documentBody = new() { TextWrapping = TextWrapping.Wrap };
     private long? lastOpenedRecordTurn;
@@ -240,7 +243,7 @@ public sealed class SessionWindow : Window
         stateLayout.Children.Add(stateScroll);
         stateSurface.Child = stateLayout;
         offersSurface.Padding = new Thickness(18);
-        offersSurface.Child = new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = { offersHeading, choices } } };
+        offersSurface.Child = new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = { offersHeading, choices, offerStatus } } };
         var rightPanels = new Grid { RowDefinitions = new RowDefinitions("2*,*"), RowSpacing = 12 };
         rightPanels.Children.Add(stateSurface);
         Grid.SetRow(offersSurface, 1);
@@ -364,15 +367,28 @@ public sealed class SessionWindow : Window
         catch (Exception) { status.Text = "Action failed; see session state. No automatic retry."; }
     }
 
-    private async Task SubmitEditorialTurn(string question, bool restoreOnBusy = false)
+    private Task SubmitEditorialTurn(string question, bool restoreOnBusy = false) =>
+        RunEditorialTurn((editorial, confirmation) => editorial.SubmitEditorialTurnAsync(question, confirmation),
+            restoreOnBusy ? question : null);
+
+    private Task SelectEditorialOffer(EditorialOfferId offerId) =>
+        RunEditorialTurn((editorial, confirmation) => editorial.SelectEditorialOfferAsync(offerId, confirmation),
+            fromOffer: true);
+
+    private async Task RunEditorialTurn(
+        Func<IEditorialInquirySession, Guid?, Task<EditorialTurnSubmission>> submit,
+        string? restoreOnBusy = null, bool fromOffer = false)
     {
-        if (editorialSubmitting) return;
+        if (editorialSubmitting || streamFailed) return;
         editorialSubmitting = true;
+        if (fromOffer) offerStatus.Text = "";
+        UpdateOracleLinks();
         try
         {
             if (session is not IEditorialInquirySession editorial)
             {
                 status.Text = "Editorial turns are unavailable in this session.";
+                if (fromOffer) offerStatus.Text = status.Text;
                 return;
             }
 
@@ -384,21 +400,27 @@ public sealed class SessionWindow : Window
                 status.Text = availability == EditorialCapabilityStatus.RecoveryRequired
                     ? "Editorial turn unavailable: provider recovery is required."
                     : "Editorial turns are unavailable.";
+                if (fromOffer) offerStatus.Text = status.Text;
                 return;
             }
 
-            var result = await editorial.SubmitEditorialTurnAsync(question);
+            var result = await submit(editorial, null);
             if (result.Status == EditorialTurnSubmissionStatus.ContextTransferRequired &&
                 result.ContextTransfer is { } transfer)
             {
-                if (!await ConfirmContextTransfer(transfer)) return;
+                if (!await ConfirmContextTransfer(transfer))
+                {
+                    if (fromOffer) offerStatus.Text = "Context transfer declined; no follow-up was started.";
+                    return;
+                }
                 // Check current host capability again before using the single-use ID.
                 if (editorial.EditorialAvailability != EditorialCapabilityStatus.Available)
                 {
                     status.Text = "Editorial capability changed; no context was transferred.";
+                    if (fromOffer) offerStatus.Text = status.Text;
                     return;
                 }
-                result = await editorial.SubmitEditorialTurnAsync(question, transfer.ConfirmationId);
+                result = await submit(editorial, transfer.ConfirmationId);
             }
 
             status.Text = result.Status switch
@@ -412,16 +434,22 @@ public sealed class SessionWindow : Window
                 EditorialTurnSubmissionStatus.RecoveryRequired => "Provider recovery is required.",
                 EditorialTurnSubmissionStatus.InvalidConfirmation => "Context confirmation expired or no longer matches; no retry was made.",
                 EditorialTurnSubmissionStatus.ContextTransferRequired => "Context transfer confirmation is required.",
+                EditorialTurnSubmissionStatus.StaleOffer => "This offer is no longer available.",
                 _ => "Editorial turn ended."
             };
-            if (restoreOnBusy && result.Status == EditorialTurnSubmissionStatus.Busy &&
+            if (fromOffer) offerStatus.Text = EditorialResponsePresentation.OracleOfferMessage(result.Status) ?? "";
+            if (restoreOnBusy is not null && result.Status == EditorialTurnSubmissionStatus.Busy &&
                 string.IsNullOrEmpty(terminalInput.Text))
             {
-                terminalInput.Text = question;
-                terminalInput.CaretIndex = question.Length;
+                terminalInput.Text = restoreOnBusy;
+                terminalInput.CaretIndex = restoreOnBusy.Length;
             }
         }
-        catch (Exception) { status.Text = "Editorial turn failed; see session state. No automatic retry."; }
+        catch (Exception)
+        {
+            status.Text = "Editorial turn failed; see session state. No automatic retry.";
+            if (fromOffer) offerStatus.Text = status.Text;
+        }
         finally
         {
             editorialSubmitting = false;
@@ -447,7 +475,7 @@ public sealed class SessionWindow : Window
             Margin = new Thickness(20), Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "This editorial turn requires transferring context between provider/model identities. No turn has started and no provider call has been made.", TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = "Continuing would transfer earlier editorial context between provider/model identities. Review the identities before deciding.", TextWrapping = TextWrapping.Wrap },
                 new TextBlock { Text = $"From: {string.Join(", ", transfer.From)}\nTo: {transfer.To}", TextWrapping = TextWrapping.Wrap },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { accept, cancel } }
             }
@@ -567,6 +595,8 @@ public sealed class SessionWindow : Window
                 Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional :
                     line.IsError || line.Status is InquiryResponseStatus.Rejected or InquiryResponseStatus.Interrupted ? theme.Error : Accent });
             conversation.Children.Add(new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
+            if (EditorialResponsePresentation.TranscriptCitations(line, snapshot.EditorialTurn) is { } historicalCitations)
+                conversation.Children.Add(new TextBlock { Text = historicalCitations, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
         }
         AppendBootUpdates(snapshot);
         trace.Children.Clear();
@@ -596,8 +626,8 @@ public sealed class SessionWindow : Window
                 var responseBlock = new SelectableTextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) };
                 revealBlocks[key] = responseBlock;
                 conversation.Children.Add(responseBlock);
-                if (response.Status == EditorialTurnResponseStatus.Accepted && !response.Citations.IsEmpty)
-                    conversation.Children.Add(new TextBlock { Text = "Citations: " + string.Join(", ", response.Citations), Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
+                if (EditorialResponsePresentation.ResponseCitations(response) is { } citations)
+                    conversation.Children.Add(new TextBlock { Text = citations, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
             }
         }
         foreach (var key in reveals.Keys.Where(key => !currentReveals.Contains(key)).ToArray())
@@ -609,6 +639,25 @@ public sealed class SessionWindow : Window
         if (followState)
             Dispatcher.UIThread.Post(() => stateScroll.ScrollToEnd());
         choices.Children.Clear();
+        editorialOfferLinks.Clear();
+        var firstOffer = snapshot.EditorialTurn is { OracleOffers.IsDefaultOrEmpty: false } turnWithOffers
+            ? turnWithOffers.OracleOffers[0].Id : (EditorialOfferId?)null;
+        if (displayedFirstEditorialOffer != firstOffer)
+        {
+            displayedFirstEditorialOffer = firstOffer;
+            offerStatus.Text = "";
+        }
+        if (snapshot.EditorialTurn is { OracleOffers.IsDefaultOrEmpty: false } editorialOffers)
+        {
+            choices.Children.Add(new TextBlock { Text = "Explore a topic with a new inquiry:", Foreground = Muted, TextWrapping = TextWrapping.Wrap });
+            for (var i = 0; i < editorialOffers.OracleOffers.Length; i++)
+            {
+                var link = EditorialResponsePresentation.OracleLink(editorialOffers.OracleOffers[i], i + 1,
+                    Accent, false, SelectEditorialOffer);
+                editorialOfferLinks.Add(link);
+                choices.Children.Add(link);
+            }
+        }
         if (snapshot.RelatedTopics is { } related)
             for (var i = 0; i < related.Titles.Length; i++)
             {
@@ -617,6 +666,7 @@ public sealed class SessionWindow : Window
                 button.Click += async (_, _) => await Select(() => session.SelectRelatedTopicAsync(related.Id, number));
                 choices.Children.Add(button);
             }
+        UpdateOracleLinks();
         AppliedRevision = snapshot.Revision;
     }
 
@@ -806,6 +856,7 @@ public sealed class SessionWindow : Window
         terminalInput.CaretBrush = theme.Accent; terminalPrompt.Foreground = theme.Accent;
         heading.Foreground = terminalHeading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
         turnHeading.Foreground = documentSubtitle.Foreground = theme.Muted;
+        offerStatus.Foreground = theme.Muted;
         documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
     }
@@ -829,6 +880,28 @@ public sealed class SessionWindow : Window
         }
         terminalInput.IsEnabled = enabled;
         terminalInput.Opacity = enabled ? 1.0 : 0.65;
+        UpdateOracleLinks();
+    }
+
+    private void UpdateOracleLinks()
+    {
+        var capability = EditorialCapabilityStatus.Unavailable;
+        if (!streamFailed && !editorialSubmitting && latestSnapshot?.Activity == InquiryActivity.Ready)
+        {
+            try
+            {
+                if (session is IEditorialInquirySession editorial)
+                    capability = editorial.EditorialAvailability;
+            }
+            catch { }
+        }
+        var enabled = EditorialResponsePresentation.OracleOffersEnabled(streamFailed, editorialSubmitting,
+            latestSnapshot?.Activity, capability);
+        foreach (var link in editorialOfferLinks)
+        {
+            link.IsEnabled = enabled;
+            link.Opacity = enabled ? 1.0 : 0.6;
+        }
     }
 
     private void UpdateTerminalCursor()

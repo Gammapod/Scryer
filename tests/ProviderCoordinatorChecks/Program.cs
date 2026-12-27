@@ -58,6 +58,20 @@ lateBackend.PrepareGate.SetResult();
 Check(await latePrepare is null && lateBackend.PreparedDisposals == 1 && lateBackend.Active is null,
     "COORD late canceled preparation disposed without activation");
 
+var offerBackend = new FakeBackend { PrepareGate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+var offerSession = new FakeEditorialSession();
+using var offerHost = new ProviderSettingsCoordinator(offerSession, offerBackend);
+var settingsWork = offerHost.PrepareAsync(config, CancellationToken.None);
+var offerId = new EditorialOfferId(Guid.NewGuid());
+Check((await offerHost.SelectEditorialOfferAsync(offerId)).Status == EditorialTurnSubmissionStatus.Busy &&
+    offerSession.Calls == 0, "COORD settings gate blocks offer selection before dispatch");
+offerBackend.PrepareGate.SetResult();
+await settingsWork;
+var confirmation = Guid.NewGuid();
+Check((await offerHost.SelectEditorialOfferAsync(offerId, confirmation)).Status == EditorialTurnSubmissionStatus.StaleOffer &&
+    offerSession.Calls == 1 && offerSession.LastId == offerId && offerSession.LastConfirmation == confirmation,
+    "COORD offer selection preserves id, confirmation and result");
+
 sealed class FakeBackend : IProviderSettingsBackend
 {
     public ProviderConfiguration? Active;
@@ -95,4 +109,28 @@ sealed class FakeSession : IInquirySession
     public Task<bool> SubmitActionAsync(InquiryAction action) => SubmitInquiryAsync("");
     public Task<bool> SelectRecordAsync(long menuId, int number) => SubmitInquiryAsync("");
     public Task<bool> SelectRelatedTopicAsync(long menuId, int number) => SubmitInquiryAsync("");
+}
+
+sealed class FakeEditorialSession : IInquirySession, IEditorialInquirySession
+{
+    public int Calls;
+    public EditorialOfferId LastId;
+    public Guid? LastConfirmation;
+    public EditorialCapabilityStatus EditorialAvailability => EditorialCapabilityStatus.Available;
+    public InquiryView Attach() => throw new NotSupportedException();
+    public Task<bool> SubmitInquiryAsync(string inquiry) => Task.FromResult(false);
+    public Task<bool> SubmitActionAsync(InquiryAction action) => Task.FromResult(false);
+    public Task<bool> SelectRecordAsync(long menuId, int number) => Task.FromResult(false);
+    public Task<bool> SelectRelatedTopicAsync(long menuId, int number) => Task.FromResult(false);
+    public Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Unavailable));
+    public Task<EditorialTurnSubmission> SelectEditorialOfferAsync(EditorialOfferId offerId,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+    {
+        Calls++;
+        LastId = offerId;
+        LastConfirmation = contextTransferConfirmation;
+        return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.StaleOffer));
+    }
 }

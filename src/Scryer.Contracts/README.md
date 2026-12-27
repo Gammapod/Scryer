@@ -30,6 +30,8 @@ work; changes require coordination with the application owner.
 - `Transcript` and `Conversation` are aliases of one ordered display sequence,
   not separate histories. Entries are tagged by turn and output kind. Record
   search entries carry structured metadata; opened records carry their body.
+  Accepted editorial response entries retain resolved `Citations` display
+  labels; they are not raw citation handles or source-opening capabilities.
 - `Provisional` is unvalidated output. Render it as such and replace the
   response when a later snapshot finalizes or rejects it. A retained earlier
   snapshot, screen capture or log may still contain a provisional draft.
@@ -86,6 +88,22 @@ Responses are cumulative, not deltas. Their stable identity is the pair
 to the corresponding response-producing stage (`Scry`, `Apocrypha` or
 `Speculate`). A later snapshot replaces that identity's response rather than
 adding another response. Dowsing and Augury publish stage progress only.
+Accepted response citations are resolved display labels, not evidence of
+grounding or stable source IDs. `EditorialTurnView.OracleTopics` contains
+read-only topic labels after a successful Oracle stage. Once the turn finishes,
+`OracleOffers` supplies ordered `EditorialOffer` entries with distinct opaque
+`EditorialOfferId`s, including when labels duplicate. Use
+`SelectEditorialOfferAsync(id, confirmation, cancellationToken)`. Selection
+submits its label as a normal editorial inquiry; no source is pinned.
+The offer list is published atomically with Ready and is also present on
+reattachment and the final submission result. It expires on any accepted
+command or session drain, not on a timer. Unknown or expired IDs return
+`StaleOffer`; `Busy` does not consume an offer. Transfer approval is separate,
+single-use and bound to the same offer and exact identities: call again with
+the returned confirmation only after explicit approval. Never automatically
+confirm or retry. If an identity changes between session validation and runner
+start, the already-accepted action fails closed with `InvalidConfirmation` and
+no replacement confirmation; its offer is expired. Citations remain read-only.
 
 `EditorialTurnResponse.Status` is `Provisional` while streamed text is
 unvalidated, and `Accepted` only after the completed proposal passes host

@@ -191,6 +191,17 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public Task<bool> SelectRelatedTopicAsync(long menuId, int number) => RunInquiry(() => session.SelectRelatedTopicAsync(menuId, number));
     public async Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question,
         Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+        => await RunEditorial((editorial, token) =>
+            editorial.SubmitEditorialTurnAsync(question, contextTransferConfirmation, token), cancellationToken);
+
+    public async Task<EditorialTurnSubmission> SelectEditorialOfferAsync(EditorialOfferId offerId,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default)
+        => await RunEditorial((editorial, token) =>
+            editorial.SelectEditorialOfferAsync(offerId, contextTransferConfirmation, token), cancellationToken);
+
+    private async Task<EditorialTurnSubmission> RunEditorial(
+        Func<IEditorialInquirySession, CancellationToken, Task<EditorialTurnSubmission>> action,
+        CancellationToken cancellationToken)
     {
         if (session is not IEditorialInquirySession editorial)
             return new(EditorialTurnSubmissionStatus.Unavailable);
@@ -204,7 +215,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
             }
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownCancellation.Token);
             if (linked.IsCancellationRequested) return new(EditorialTurnSubmissionStatus.Cancelled);
-            var result = await editorial.SubmitEditorialTurnAsync(question, contextTransferConfirmation, linked.Token)
+            var result = await action(editorial, linked.Token)
                 .ConfigureAwait(false);
             if (backend is IProviderPostActionRecovery recovery && recovery.ReconcileAfterAction())
             {

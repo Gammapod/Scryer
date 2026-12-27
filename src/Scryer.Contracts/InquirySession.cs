@@ -27,6 +27,8 @@ public sealed record InquiryLine(long TurnId, HandoffResponseId? ResponseId, str
     InquiryActionKind? Action = null, RecordSearchReport? RecordSearch = null)
 {
     public RecordSelectionReference? RecordSelection { get; init; }
+    // Accepted editorial citation labels, retained with their transcript entry.
+    public ImmutableArray<string> Citations { get; init; } = [];
 }
 public sealed record InquiryFallback(long TurnId, FallbackReason Reason);
 public sealed record InquiryStage(long TurnId, ScryStage Stage);
@@ -58,8 +60,12 @@ public interface IEditorialInquirySession
     EditorialCapabilityStatus EditorialAvailability { get; }
     Task<EditorialTurnSubmission> SubmitEditorialTurnAsync(string question,
         Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default);
+    Task<EditorialTurnSubmission> SelectEditorialOfferAsync(EditorialOfferId offerId,
+        Guid? contextTransferConfirmation = null, CancellationToken cancellationToken = default);
 }
 
+public readonly record struct EditorialOfferId(Guid Value);
+public sealed record EditorialOffer(EditorialOfferId Id, string Label);
 public enum EditorialCapabilityStatus { Available, Unavailable, RecoveryRequired }
 public enum EditorialTurnStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle }
 public enum EditorialTurnStageStatus { Pending, Running, Succeeded, Skipped, Failed, Cancelled }
@@ -67,7 +73,7 @@ public enum EditorialTurnStatus { Running, Completed, Partial, Failed, Cancelled
 public enum EditorialTurnSubmissionStatus
 {
     Completed, Partial, Failed, Cancelled, Busy, ContextTransferRequired,
-    Unavailable, RecoveryRequired, InvalidConfirmation
+    Unavailable, RecoveryRequired, InvalidConfirmation, StaleOffer
 }
 public enum EditorialResponseMode { Scry, Apocrypha, Speculate }
 public enum EditorialTurnResponseStatus { Provisional, Accepted, Interrupted }
@@ -77,7 +83,12 @@ public sealed record EditorialTurnResponse(EditorialResponseMode Mode, string Te
     EditorialTurnResponseStatus Status = EditorialTurnResponseStatus.Accepted);
 public sealed record EditorialContextTransfer(Guid ConfirmationId, ImmutableArray<string> From, string To);
 public sealed record EditorialTurnView(long Turn, EditorialTurnStatus Status,
-    ImmutableArray<EditorialTurnStageOutcome> Stages, ImmutableArray<EditorialTurnResponse> Responses);
+    ImmutableArray<EditorialTurnStageOutcome> Stages, ImmutableArray<EditorialTurnResponse> Responses)
+{
+    // Display labels are not source identities or evidence.
+    public ImmutableArray<string> OracleTopics { get; init; } = [];
+    public ImmutableArray<EditorialOffer> OracleOffers { get; init; } = [];
+}
 public sealed record EditorialTurnSubmission(EditorialTurnSubmissionStatus Status,
     EditorialTurnView? Turn = null, EditorialContextTransfer? ContextTransfer = null);
 

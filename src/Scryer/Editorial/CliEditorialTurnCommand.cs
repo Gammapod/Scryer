@@ -77,7 +77,17 @@ public sealed class CliEditorialTurnCommand(
             output.WriteLine($"  {stage.Stage}: {stage.Status} ({stage.Reason}{reference})");
         }
         foreach (var response in packet.Responses)
+        {
             output.WriteLine($"  [{response.Mode}] {response.Text}");
+            var citations = EditorialTopicDisplay.Citations(runner.SourceGraph, packet, response);
+            if (!citations.IsEmpty) output.WriteLine($"    Sources: {string.Join("; ", citations)}");
+        }
+        var suggestions = EditorialTopicDisplay.Suggestions(runner.SourceGraph, packet);
+        if (!suggestions.IsEmpty)
+        {
+            output.WriteLine("  Oracle suggestions (read-only):");
+            foreach (var suggestion in suggestions) output.WriteLine($"    {suggestion}");
+        }
     }
 
     private bool Confirm(string prompt)

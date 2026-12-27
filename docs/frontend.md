@@ -26,6 +26,17 @@ Record results remain in transcript order; active rows can be selected and
 previously opened documents reopened in an overlay. Related-topic buttons
 represent current offers.
 
+The latest editorial turn's actionable Oracle results appear in Current Offers
+as numbered, underlined button links; earlier Oracle lists are not retained or
+duplicated in transcript history. Selecting one starts an ordinary editorial
+inquiry using its label, not a direct source read or pinned evidence. The view
+retains an unfinished prompt draft. Offer buttons are disabled while busy or
+submitting, when the subscription fails, or when editorial capability is
+unavailable or requires recovery; stale selections produce an error.
+Accepted citation labels appear with their responses and persist in transcript
+history. Citations are read-only; their future click behavior is undecided.
+Labels do not guarantee source relevance or factual grounding.
+
 Responses distinguish mode and provisional or interrupted output; legacy
 responses can also be rejected. Editorial fragments are cumulative and use a
 reveal effect. A rejected editorial proposal produces a sanitized stage failure,
@@ -47,19 +58,27 @@ subscription can reattach to obtain the current snapshot; the current view
 instead disables submission and requests a restart. Do not automatically
 resubmit after a fault or reattachment.
 
-Display history, current offers and bounded model context are distinct. Use
-the current opaque offer ID and one-based choice; a historical row alone does
-not authorize selection. A stale ID leaves a newer offer intact; an invalid
-number consumes the matching offer, and another accepted action dismisses
-existing offers. Record selection is keyless; explicit ID and key-bearing reads
+Display history, current offers and bounded model context are distinct. Legacy
+related and record menus use a menu ID and one-based choice; a stale ID leaves a
+newer menu intact, and an invalid number consumes the matching menu. Editorial
+offers instead carry one opaque ID per item, including duplicate labels. They
+expire on another accepted command or session drain, not on a timer; settings
+changes alone do not dismiss them. A historical row does not authorize selection.
+Record selection is keyless; explicit ID and key-bearing reads
 are not exposed by this contract. Reopening a historical row displays its
 retained body rather than making a fresh read or permission check.
 
 Editorial responses are keyed by turn and mode, and cumulative snapshots replace
 that response rather than append it. Read editorial availability again after
 settings changes and before offering submission; it is not a snapshot update.
-Transfer confirmation is single-use and bound to the question and exact provider
-identities; never automatically confirm or retry it.
+Transfer confirmation is bound to the question and exact provider identities,
+and for offer selection to the exact offer. The view requests explicit approval
+and passes the confirmation back only after approval; never automatically confirm
+or retry it. Declining the dialog does not explicitly revoke the host token;
+the view discards it. Capability changes are checked again before submission.
+If the approved identities no longer match at runner start, the accepted action
+returns `InvalidConfirmation` without a replacement proposal; the originating
+offer is no longer current. The view must not automatically retry it.
 
 Provisional text is unvalidated and may remain in
 earlier snapshots. Stage diagnostics are observations, not verified reasoning
@@ -74,7 +93,8 @@ Packages and retained record bodies are not confidentiality guarantees.
 
 ## Verification and follow-up
 
-`tests/FrontendBoundaryChecks` exercises contract and presentation behavior
+`tests/FrontendBoundaryChecks` exercises contract and presentation behavior,
+including link identity, enabled-state logic and prompt-history draft behavior,
 with offline fixtures; synthetic host checks cover parts of startup and
 handoff. They do not establish native input, rendered pixels, accessibility,
 production shutdown, published packaging, live provider compatibility,
@@ -84,8 +104,7 @@ real vault use and paid provider calls require explicit authorization.
 The view follows transcript and state-panel updates when already near the bottom
 and rebuilds transcript controls. Review accessibility, focus, contrast,
 scaling, long transcripts, view-local state across updates, subscription
-recovery, provider recovery and published builds. Selectable editorial Oracle
-results and the opening turn are planned,
-not implemented UX. Coordinate changes with the engine and authoring owners.
+recovery, provider recovery and published builds. The editorial opening turn
+remains planned, not implemented UX. Coordinate changes with the engine and authoring owners.
 See [editorial workflow](editorial-workflow.md), [operations](operations.md),
 [backlog](backlog.md) and [invariants](invariants.md).
