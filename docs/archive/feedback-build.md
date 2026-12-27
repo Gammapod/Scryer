@@ -1,5 +1,9 @@
 # Feedback build prototype
 
+> Historical reference: the graph statement below is outdated. Eligible records
+> can enter the mixed graph. The smoke script can invoke a provider; see current
+> [operations](../operations.md#testing-and-distribution) before running it.
+
 The build script classifies Markdown files in the supplied vault and embeds the
 newly compiled package and prompts in a self-contained executable. Eligible
 Markdown records are kept in a separate plaintext catalog and available through

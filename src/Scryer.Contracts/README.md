@@ -53,6 +53,22 @@ work; changes require coordination with the application owner.
   retains its own bounded model-facing history separately.
 
 Host construction, provider selection and consent remain application-owned.
+When `IProviderSettingsSession` is available, inspect capability flags rather
+than assuming every settings action exists. Refresh `Snapshot()` after an
+operation: `PriorConfigurationState` is coarse, not a before/after record.
+Recovery can suppress active and saved entries without proving credentials
+were removed. A local credential indicator does not prove validity.
+
+Provider discovery and activation require their own disclosures and approvals.
+In the current coordinated backend, activation proposals are single-use and
+expire; progress reports are notifications, not rollback guarantees. Commit
+progress is reported non-cancellable, though cancellation may be observed at
+later boundaries; cancellation after a request or write can require recovery.
+`Busy` may precede validation and does not consume a proposal.
+On `RecoveryRequired`, remain offline and seek independent review; do not retry
+or bypass the marker through another entry point. See
+[`docs/operations.md`](../../docs/operations.md).
+
 `IEditorialInquirySession` is an optional capability; views must not infer
 authorization from saved settings. Its `EditorialAvailability` distinguishes
 available, unavailable and recovery-required states; reread after provider
@@ -90,8 +106,8 @@ presentation/sanitization boundary, not an access-control guarantee: consumers
 may retain earlier snapshots containing provisional text. Its typed submission
 result carries terminal outcomes and, when needed, a single-use context-transfer
 confirmation ID. Await submission through cleanup even after requesting
-cancellation. See the editorial-turn section in
-[`docs/inquiry-display.md`](../../docs/inquiry-display.md) for lifecycle details.
+cancellation. See [`docs/frontend.md`](../../docs/frontend.md) for frontend
+lifecycle details.
 Detailed host integration behavior and limitations are in
-[`docs/inquiry-display.md`](../../docs/inquiry-display.md); invariant-to-test traces are in
+[`docs/editorial-workflow.md`](../../docs/editorial-workflow.md); invariant-to-test traces are in
 [`docs/invariants.md`](../../docs/invariants.md).

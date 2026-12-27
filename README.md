@@ -1,60 +1,54 @@
 # Scryer prototype
 
-> **Provider coordination:** Interactive CLI and normal desktop sessions
-> use an exclusive cooperative session lease. Standalone provider
-> commands use an operation lease; explicit desktop `--offline` remains available.
-> See the
-> [CLI guide](docs/cli.md) and [desktop host guide](docs/desktop-host.md).
+Scryer is an experimental, diegetic encyclopedia for exploring a Markdown
+vault. It includes a CLI and an Avalonia desktop frontend. Generated answers
+may be inaccurate; validation does not guarantee grounding or confidentiality.
 
-An exploratory console shell for searching a Markdown vault and composing
-experimental responses. Scryer compiles the vault into a temporary SQLite
-package at startup.
+## Getting started
+
+Install the .NET SDK specified by `global.json`. From the repository root:
+
+```powershell
+dotnet build src/Scryer
+dotnet run --project tests/Scryer.Tests
+dotnet run --project src/Scryer
+```
+
+The first two commands build and run offline checks; package restore may use
+configured network sources. The CLI normally compiles the local `Contents`
+vault at startup. Provider setup is separate: model-assisted turns can send
+questions, selected excerpts and session context to the chosen provider and
+may incur costs. Do not use a vault or provider without appropriate
+authorization. For an explicitly offline desktop development launch:
+
+```powershell
+dotnet run --project src/Scryer.Desktop -- --offline --dev-compile
+```
+
+See [operations](docs/operations.md) for launch, provider setup, consent,
+recovery, logging and distribution. Offline mode is not an OS network sandbox.
 
 ## Documentation
 
-- [CLI guide](docs/cli.md): launch and interactive commands.
-- [Vault and compilation manual](docs/vault-compile.md): authoring formats and compilation.
-- [Inquiry state machine](docs/state-machine.md): implemented workflow stages.
-- [Inquiry display integration](docs/inquiry-display.md): experimental frontend session API.
-- [Development tools](docs/development-tools.md): offline diagnostics and experiments.
-- [Manual](docs/manual.md): remaining detailed operational behavior.
-- [Provider setup](docs/provider-setup.md): configuration, sign-in and provider limitations.
-- [Contents and search](docs/contents.md): vault compilation and search overview.
-- [Feedback builds](docs/feedback-build.md): packaging, smoke tests and distribution limitations.
-- [Invariants and test trace](docs/invariants.md): behavior boundaries and their offline test coverage.
-- [Backlog](docs/backlog.md): current priorities, dependencies and deferred ideas.
-- [Draft specifications](docs/design_spec/01-product-architecture.md): original product intent and proposals, not a description of current behavior. The manual and backlog record subsequent changes in direction.
+- [Editorial workflow](docs/editorial-workflow.md): current packet stages,
+  protocol, evidence and frontend/provider boundaries.
+- [Avalonia frontend](docs/frontend.md): the current experience, UX boundaries
+  and verification gaps.
+- [Compilation and metadata](docs/compilation.md): package, search, metadata
+  and local inspection. Authors should also consult the local
+  [authorship guide](Contents/Authorship%20Guide.md), if available.
+- [Operations](docs/operations.md): CLI and desktop use, safety and testing.
+- [Invariants and test trace](docs/invariants.md): maintained behavioral
+  boundaries and the scope of named checks. Read before changing behavior.
+- [Backlog](docs/backlog.md): current priorities and planned work. Read before
+  choosing or planning changes.
+- [Archive](docs/archive/): historical manuals, experiments and drafts;
+  these may be stale and are being mined, not maintained as current guidance.
 
-## Quick start
+Maintained reference frontmatter identifies its primary configured agent
+audience; it does not restrict who may read or contribute to a document.
 
-1. Install the .NET 10 SDK and configure a composition provider using the
-   [provider setup guide](docs/provider-setup.md). The default is OpenRouter.
-2. From the repository root, launch Scryer:
-
-   ```powershell
-   dotnet run --project src/Scryer
-   ```
-
-3. At the prompt, enter `scry what is a lighthouse`. Enter `exit` to quit.
-
-The default vault is `Contents`; the [CLI guide](docs/cli.md) describes how to
-choose another vault and use other commands. Selected excerpts or full article
-bodies are sent to the composition provider. Responses are experimental and may
-be inaccurate; validation does not guarantee grounding or confidentiality.
-
-## Build a feedback executable
-
-With the .NET SDK version in `global.json` and PowerShell installed, run from
-the repository root:
-
-```powershell
-./scripts/build-feedback.ps1 -Runtime win-x64    # Windows x64
-./scripts/build-feedback.ps1 -Runtime osx-x64    # Intel Mac
-./scripts/build-feedback.ps1 -Runtime osx-arm64  # Apple Silicon Mac
-```
-
-Each build embeds the complete local `Contents` vault and writes to
-`artifacts/<runtime>`. It refuses to overwrite an existing output directory;
-use `-Output <new-directory>` for another build. The embedded vault is not
-encrypted. See the [feedback build guide](docs/feedback-build.md) for using a
-different vault, smoke testing, and current distribution limitations.
+Routine development should use synthetic fixtures. Tests with mocks do not
+establish live provider compatibility, answer quality, grounding or secrecy.
+The setting under `Contents/Orr` is author-owned; do not edit it as part of
+application maintenance.

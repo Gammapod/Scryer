@@ -127,7 +127,7 @@ Existing `TwoCallChecks` and `Scryer.Tests` (526 checks) also passed with
 Next: review the four observable turns and the provisional decisions with the user,
 then define the smallest application integration. Compiler/package interpretation
 of the existing article-frontmatter `apocrypha_allowed` boolean is now available
-in C# (see `tests/EditorialMetadataChecks` and `docs/vault-compile.md`).
+in C# (see `tests/EditorialMetadataChecks` and `docs/compilation.md`).
 Next port the runner using that article-scoped catalog before real-package hookup.
 Do not infer a section override or inheritance rule from this fixture.
 Provider contracts, approval/lease/recovery integration and separately authorized

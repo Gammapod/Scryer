@@ -1,5 +1,6 @@
 ---
 purpose: "Maintained architectural and behavioral invariants with their test traces."
+primary_audience: [scryer-dev]
 when_to_read: "Before changing behavior, architecture, tests, or trust boundaries."
 when_to_update: "When an invariant, implementation, test, or verification status changes."
 ---
@@ -7,7 +8,7 @@ when_to_update: "When an invariant, implementation, test, or verification status
 # Invariants and test trace
 
 This is the maintained trace for current behavior and explicitly identified
-gaps. The [draft specifications](design_spec/01-product-architecture.md)
+gaps. The [archived draft specifications](archive/design_spec/01-product-architecture.md)
 describe broader product intent; an unchecked requirement there is not proven
 by a prototype check. Resolve conflicts explicitly rather than silently changing
 either document.
@@ -18,6 +19,24 @@ otherwise stated, test names below refer to named checks in
 [`tests/Scryer.Tests/Program.cs`](../tests/Scryer.Tests/Program.cs). These use
 fixtures, scripted adapters, mocked HTTP or offline child processes—not live
 model evaluation. A check is evidence only for the behavior it actually tests.
+
+## Map
+
+- [Commands and session](#commands-and-session): provider coordination,
+  desktop sessions, settings, lifecycle and display boundaries.
+- [Inquiry workflow and evidence](#inquiry-workflow-and-evidence): editorial
+  and legacy inquiry behavior, projections and validation.
+- [Knowledge compilation and search](#knowledge-compilation-and-search):
+  package, metadata, graphs, records and retrieval.
+- [Models and provider boundaries](#models-and-provider-boundaries): provider
+  requests, model selection and output handling.
+- [Hosting and operational tools](#hosting-and-operational-tools): host,
+  diagnostics and operational behavior.
+- [Release and future policy gaps](#release-and-future-policy-gaps): work not
+  established by current checks.
+
+For the editorial workflow overview see [editorial workflow](editorial-workflow.md);
+this trace remains authoritative for named invariants and verification scope.
 
 ## Commands and session
 
@@ -1077,7 +1096,7 @@ uniqueness and text-length limits remain enforced by application validation, not
 optional provider-specific schema keywords. Instructions/schema lie outside the
 input budget. No provider transport, model
 selection, credentials, command routing or automatic logging is introduced.
-See [protocol reference](editorial-protocol.md) for the exact format and limits.
+See [editorial workflow](editorial-workflow.md) for the protocol overview.
 The common editorial prompt and four model-stage prompts are embedded from
 separate Markdown files. Runtime assembly supplies the matching stage and common
 wording alongside fixed application-owned protocol instructions and the current
@@ -3051,4 +3070,4 @@ twice`. The full file-lifecycle and redaction behavior has **no process test**.
 history tests, claim-level grounding, semantic spoiler prevention, speculation
 provenance, navigation identities, cancellation, long-session consistency and a
 verified single-executable package. See the [backlog](backlog.md) and the
-[verification specification](design_spec/04-verification.md).
+[archived verification specification](archive/design_spec/04-verification.md).

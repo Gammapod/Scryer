@@ -45,6 +45,8 @@ internal static class EditorialGraphs
 
     internal static (SourceGraph Direct, SourceGraph Adjacent) Select(SourceGraph graph, ImmutableArray<SourceKey> selected)
     {
+        // Membership identifies selected sections' articles; semantic edges
+        // connect articles, not every pair of their sections.
         var cores = selected.Select(Article).ToHashSet();
         var direct = selected.Concat(cores).ToHashSet();
         var neighbors = Neighbors(graph, cores);
@@ -67,6 +69,8 @@ internal static class EditorialGraphs
                 nodes[n.Key] = n;
                 if (!roles.TryGetValue(n.Key, out var contributions)) roles[n.Key] = contributions = [];
                 contributions.Add(new(p.Turn, role));
+                // Adjacent sections remain navigation context, never direct
+                // research solely because another turn found a relationship.
                 if (role == "direct" && n.Key.Section is not null) direct.Add(n.Key);
             }
             foreach (var e in graph.Edges)

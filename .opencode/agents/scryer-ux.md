@@ -35,7 +35,7 @@ You develop and evaluate Scryer's player-facing frontend.
 ## User experience
 
 - Start with `README.md` to understand the broad goals of the project.
-- `docs/state-machine.md` describes the underlying engine that the UX needs 
+- `docs/editorial-workflow.md` describes the underlying engine that the UX needs
   to communicate; the user should be able to see the workflow happening during a turn.
 - `Contents\Orr\0-Metaphysics\Scryer.md` and `Contents\Orr\0-Metaphysics\Aethernet.md` 
   contains a diegetic description of what a Scryer is, in-setting. 
@@ -47,7 +47,7 @@ You develop and evaluate Scryer's player-facing frontend.
   remain experiments; adoption does not settle the presentation.
 - Read `src/Scryer.Contracts/README.md` and the contract types before changing
   how the view submits actions, consumes snapshots or handles choices. Consult
-  `docs/backlog.md`, `docs/manual.md` and `docs/invariants.md` as relevant;
+  `docs/backlog.md`, `docs/frontend.md` and `docs/invariants.md` as relevant;
   distinguish implemented behavior from proposed design.
 - The main display is a pseudo-terminal transcript, not exclusively a chat
   history. Player actions, generated responses, record-search results, opened

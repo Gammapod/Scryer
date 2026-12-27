@@ -1,0 +1,168 @@
+---
+purpose: "Current editorial turn workflow, boundaries, and implementation status."
+primary_audience: [scryer-dev, scryer-designer, scryer-ux]
+when_to_read: "Before designing, changing, or presenting editorial turns."
+when_to_update: "When editorial behavior, integration, or verification changes."
+---
+
+# Editorial workflow
+
+This is the current reference for the experimental C# editorial workflow. The
+[invariants and test trace](invariants.md) record detailed guarantees and gaps.
+The older [protocol](archive/editorial-protocol.md) and
+[experiment](archive/editorial-turn-experiment.md) describe historical
+checkpoints; their statements that desktop or CLI integration is absent are
+superseded by the implementation and invariants.
+
+## Entry points and ownership
+
+- CLI: explicit `editorial_turn <question>`; this is not model-directed command
+  routing. The command asks for permission to send content each turn.
+- Desktop: the Editorial mode uses the optional `IEditorialInquirySession`;
+  availability is host-owned and may be unavailable or require recovery. Its
+  existing startup disclosure authorizes editorial turns. The desktop snapshot
+  exposes sanitized stage outcomes and player-facing responses, not full packets
+  or raw exceptions. Frontend rendering and live behavior are not established
+  by the session tests.
+- `EditorialRunner` owns packet orchestration; `IEditorialSources` supplies
+  package-backed search, graph and bodies, and `IEditorialGeneration` supplies
+  proposals. The host owns their lifetimes, authorization and provider lease.
+  The separate synthetic package demo uses scripted generation, not a provider.
+
+This is separate from legacy commands, shell history and color counters. Packets
+are immutable snapshots, retained in memory without a retention cap; recent chat
+and research are derived views, not persisted logs. The current policy considers
+the last ten packets including the current one. A runner accepts only one turn
+at a time. Hosts must drain accepted work before releasing its resources.
+
+## State machine and provisional policy
+
+`Dowsing → Augury → Scry → Apocrypha → Speculate → Oracle → terminal`
+
+Each stage records pending, running, succeeded, skipped, failed or cancelled
+with a bounded reason. A turn ends completed, partial, failed or cancelled.
+Skipped stages are not successful generated answers.
+
+| Stage | Current behavior |
+| --- | --- |
+| Dowsing | Deterministic package section search produces bounded offers; no offers means Augury skips. |
+| Augury | Model selects only offered handles and reports follow-up and hypothetical judgments. Empty selection is allowed; no selection skips Scry. |
+| Scry | Model answers from selected direct evidence and reports sufficiency and interpretation. |
+| Apocrypha | Requires accepted sufficient Scry and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. This permission does not gate factual or Oracle use. |
+| Speculate | Requires recent direct research and a positive deterministic signal: insufficient and explicitly interpretable Scry, otherwise hypothetical true, otherwise follow-up true. Adjacent evidence is not silently promoted to direct research. |
+| Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the direct core, ranked by distinct core connections, inverse core degree, then stable article path. |
+
+Judgments are true, false or unknown; unknown is not false. A skipped Scry has
+effective false sufficiency for policy purposes without a model assessment.
+Policies and thresholds are experimental, not evidence of editorial quality.
+Stage failure stops later generation, but local Oracle can still run; previously
+accepted output and validated selection remain. Cancellation discards late
+results and stops remaining stages. Recovery latches across turns and takes
+precedence over cancellation. No automatic retry or provider fallback occurs;
+noncooperative dependencies can delay cancellation or drain.
+
+## Protocol, evidence and validation
+
+`EditorialJsonProtocol` sends `editorial.v1` requests only for Augury, Scry,
+Apocrypha and Speculate. It projects the literal query, ordered prior
+conversation, accepted current-turn response prefix, and offered evidence
+handles, titles, headings and text. Conversation and prefixes are untrusted
+context, **not evidence**; prior citations are omitted. Local source identities,
+graphs, permissions and retrieval diagnostics are not sent, but source text
+itself is not scrubbed of authored content.
+
+The input object contains `protocol`, `task`, `query`, `conversation_context`,
+`response_prefix` and `evidence`; each offered evidence object has `handle`,
+`title`, `heading` and `text`. Tasks are `augury`, `scry`, `apocrypha` and
+`speculate`. The response shapes are:
+
+```json
+{"handles":["e1"],"is_followup":false,"hypothetical":null}
+{"text":"A bounded answer.","citations":["e1"],"sufficient":true,"interpretation":false}
+{"text":"A creative response.","citations":["e1"]}
+```
+
+These are respectively Augury, Scry, and either creative stage. All shown
+fields are required; judgments accept booleans or explicit `null`, not omitted
+fields. Empty selection and citation arrays are allowed. The response schemas
+use a portable strict subset with no additional properties; cardinality,
+uniqueness and string lengths are enforced locally.
+
+Augury returns handles and explicit boolean-or-null judgments; Scry returns
+text, citations and explicit boolean-or-null judgments; creative stages return
+text and citations. Local parsers and shared runner validation reject malformed,
+extra or missing fields, invalid or duplicate handles, unsafe or oversized
+text, and complete projected-source copying. Schemas assist the provider but
+do not replace local validation. A valid citation is an offered handle, not
+proof that the source supports the answer; prompts cannot guarantee grounding
+or resistance to hostile source text.
+
+Default policy bounds include 20 offers, three selections, eight projected
+bodies, 1,000 UTF-16 units per body or response, 500 per query and 8,000
+aggregate input text. Raw response JSON is capped at 65,536 units and depth
+eight; serialized input is capped at 131,072 units. Instructions and schema are
+outside the input-text budget. Projections record omissions and truncation.
+Package graph identities and provenance remain local; filtering for creative
+eligibility removes excluded nodes and incident/provenance edges. The SQLite
+adapter loads article Markdown and graph at startup and materializes search
+matches before limiting them: projection bounds are not total package I/O bounds.
+The adapter holds a read-only SQLite transaction for a consistent package
+snapshot until disposal. This can block rollback-journal writers or prolong WAL
+retention; it does not protect against hostile replacement or writes outside
+SQLite. Article membership and article-level semantic edges are distinct:
+an edge does not assert a relationship between every pair of sections.
+
+## Consent, provider and streaming boundaries
+
+The host binds the approved exact provider/model, holds the cooperative lease,
+and checks health/recovery around calls. A change of provider or model before
+transferring prior packet context requires separate confirmation; desktop uses
+a one-use confirmation bound to the question and identities. Denial makes no
+new search or provider call. These controls are not an OS network sandbox.
+ChatGPT's CLI wrapper refreshes credentials and checks visible model
+availability per protocol call; OpenRouter uses an explicitly selected model.
+Both have bounded streaming adapters and sanitized failures. One synthetic
+ChatGPT Augury smoke succeeded for a selected account/model; broad provider,
+account and schema compatibility is not established.
+The current ChatGPT and OpenRouter adapters each impose a 60-second deadline,
+a 1 MiB request bound and a 512 KiB response bound. These transport byte limits
+are separate from the protocol's character budgets and model token limits.
+
+Incremental answer fragments are **provisional display only**, not accepted
+responses, packet history or evidence. The guard decodes only a supported
+first root `text` string from structured JSON; unsupported order or malformed
+prefixes stop incremental projection without bypassing final validation. A
+validated final answer replaces provisional text as accepted; failure or
+cancellation marks remaining provisional text interrupted. Previously displayed
+text cannot be retracted. Buffered generation remains possible on the same
+adapter without switching provider or retrying.
+
+Model-facing prompt files are `src/Scryer/prompts/editorial/contract.md` and
+`augury.md`, `scry.md`, `apocrypha.md`, `speculate.md` in that directory.
+They are embedded resources: rebuild after editing. Fixed protocol instructions,
+selection limits and validation remain application-owned; Dowsing and Oracle
+have no editorial model prompt.
+
+## Planned opening turn, not implemented
+
+`src/Scryer/prompts/editorial/turn_0.md` contains provisional opening copy,
+but is not loaded, displayed or added to history. The planned promptless
+turn-zero packet would use package-resolved seed evidence and authored Oracle
+suggestions, then project to the frontend. It must preserve first-user-turn
+numbering and distinguish static copy from validated model output and real
+diagnostics. Missing or ambiguous articles and history/projection behavior
+need synthetic checks; presentation requires UX coordination. This is a plan,
+not a current stage or authorization for provider calls or canon changes.
+
+## Verification and limits
+
+Focused offline checks include `tests/EditorialRunnerChecks`,
+`tests/EditorialPackageChecks`, `tests/EditorialProtocolChecks`,
+`tests/EditorialGuardChecks`, `tests/EditorialChatGptChecks`,
+`tests/EditorialOpenRouterChecks`, and `tests/EditorialDesktopChecks`.
+Run a project with `dotnet run --no-restore --project tests/<name>` after local
+restore. They use synthetic sources, generators or mocked HTTP; consult
+[invariants](invariants.md) for named traces and scope. They do not establish
+retrieval relevance, grounding, real-vault consistency, provider compatibility,
+native UI behavior or disclosure safety. This reference does not claim those
+tests were rerun as part of its documentation update.

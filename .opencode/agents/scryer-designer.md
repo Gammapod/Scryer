@@ -34,8 +34,8 @@ decides product and creative direction.
 - Focus browsing and searches on `Contents/` and `docs/`; do not investigate
   implementation details. Use `dotnet` to explore Scryer as a user or run
   relevant diagnostics, not to make implementation or lore changes.
-- Read `docs/discovery-guide.md`, `docs/backlog.md` and the relevant parts of
-  `docs/manual.md` before designing or evaluating a pathway. Consult
+- Read `Contents/discovery-guide.md`, `docs/backlog.md` and the relevant parts of
+  `docs/editorial-workflow.md` before designing or evaluating a pathway. Consult
   `docs/invariants.md` when needed. The design
   specifications are drafts; distinguish them from maintained documentation and
   implemented behavior.
