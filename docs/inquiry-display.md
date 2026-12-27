@@ -166,10 +166,39 @@ session does not become ready until then.
 
 The revisioned snapshot stream publishes a sanitized `EditorialTurn` projection
 with fixed stage/status enums, application-authored reason codes and validated
-diagnostic references. It contains no packet, source graph, evidence projection,
-or raw exception. Validated response text and citations are player-facing
-content, not proof of grounding. The snapshot retains the latest editorial turn
-projection for later attachments.
+diagnostic references. For generators that emit answer-text fragments, the projection
+can be revised during the turn with cumulative provisional response text.
+Guarded ChatGPT and OpenRouter editorial transport projects answer text only when
+the structured response starts with a literal root `text` string. Other valid
+field orders or escaped property names remain buffered until validation.
+`Attach()` captures the current snapshot and subscription
+together, so a late attachment starts from the latest projection; attached
+subscribers receive the same successive snapshots. Updates replace the response
+with the same identity, not append another response. That identity is the
+containing `EditorialTurnView.Turn` plus `EditorialTurnResponse.Mode`, which maps
+one-to-one to the `Scry`, `Apocrypha` or `Speculate` response-producing stage.
+Dowsing and Augury remain stage-progress-only.
+
+`EditorialTurnResponse.Status` distinguishes `Provisional`, `Accepted` and
+`Interrupted`. Provisional text is cumulative display-only text and is not
+validated, cited as accepted, added to packet history or evidence, or proof of
+grounding. Only the completed proposal is validated. On acceptance, the final
+validated response and citations replace provisional text at the same identity
+and status becomes `Accepted`. On validation rejection, rejected proposal text
+is not projected; the stage reports a sanitized failure and any provisional
+response is resolved as `Interrupted`. Cancellation or another failed turn also
+resolves remaining provisional responses as `Interrupted`; previously accepted
+responses remain accepted. The status enum has no `Rejected` value. A failed or
+cancelled turn may still contain accepted responses from earlier stages.
+
+The projection contains no packet internals, source graph, evidence projection,
+raw provider payload, exception text or diagnostic internals. Final response
+text and citations are player-facing content, not proof of grounding. Consumers
+must render provisional status distinctly and replace their displayed response
+when a later snapshot changes its status or content. Earlier snapshots,
+screenshots, copies or logs may retain provisional text; updates cannot retract
+what a consumer already displayed or retained. The snapshot retains the latest
+editorial turn projection for later attachments.
 
 When packet context would cross an exact provider/model identity, the first
 submission returns `ContextTransferRequired` without starting a turn or making a

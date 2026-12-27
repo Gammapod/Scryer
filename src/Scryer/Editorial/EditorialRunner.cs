@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Scryer;
 
 namespace Scryer.Editorial;
 
@@ -37,6 +38,7 @@ public sealed class EditorialRunner
             throw new ArgumentException("Invalid editorial query.", nameof(query));
     }
     internal event Action<EditorialPacket>? PacketUpdated;
+    internal event Action<EditorialStage, string>? ResponseProgress;
     internal string? SelectionIdentity => (generation as IEditorialSelectionIdentity)?.SelectionIdentity;
     internal EditorialContextTransfer? RequiredContextTransfer()
     {
@@ -169,7 +171,25 @@ public sealed class EditorialRunner
     private async Task AnswerAsync(EditorialStage stage, EditorialProjection projection, CancellationToken token)
     {
         Guard(token);
-        var answer = await generation.ComposeAsync(stage, projection.Request, token).ConfigureAwait(false);
+        AnswerProposal answer;
+        if (generation is IIncrementalEditorialGeneration incremental)
+        {
+            var accumulated = new System.Text.StringBuilder();
+            answer = await incremental.ComposeIncrementallyAsync(stage, projection.Request, fragment =>
+            {
+                if (string.IsNullOrEmpty(fragment)) return;
+                string snapshot;
+                lock (accumulated)
+                {
+                    if (accumulated.Length + fragment.Length > policy.MaxResponse) return;
+                    accumulated.Append(fragment);
+                    snapshot = accumulated.ToString();
+                }
+                if (EditorialText.Safe(snapshot, policy.MaxResponse))
+                    ResponseProgress?.Invoke(stage, snapshot);
+            }, token).ConfigureAwait(false);
+        }
+        else answer = await generation.ComposeAsync(stage, projection.Request, token).ConfigureAwait(false);
         Guard(token); // A late cancellation never accepts generated output.
         EditorialProjectionBuilder.ValidateAnswer(answer, projection, policy);
         Save(Current with

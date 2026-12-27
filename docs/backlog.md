@@ -16,6 +16,15 @@ broader product-intent reference. Ideas below are not all approved designs.
 
 ## Now
 
+**Editorial structured-stream safety correction (uncommitted):** Guarded
+ChatGPT/OpenRouter editorial generation projects decoded answer fragments instead
+of forwarding cumulative raw JSON. A bounded decoder supports a literal first
+root `text` field; unsupported, ambiguous or malformed prefixes stop provisional
+projection while the final proposal remains subject to validation. Synthetic
+mock-HTTP adapter-to-session checks cover split escapes, incomplete streams and
+invalid final proposals. No provider calls were made. This does not establish
+live compatibility, grounding, or frontend behavior.
+
 **CLI packet command slice (checkpointed):** Added explicit
 `editorial_turn <question>` dispatch and an opt-in host that confirms disclosure
 before each turn. It uses the current exact provider/model, ordinary CLI lease and
@@ -74,6 +83,22 @@ still unknown, and this log alone does not prove the prompt change fixed it.
 Production CLI provider-factory/lifecycle seam and other stages remain unverified.
 Then review diff and checkpoint.
 
+**Live editorial incremental transport (earlier uncommitted work; display
+forwarding superseded by the safety correction above):** The existing
+incremental editorial callback is now connected to ChatGPT Responses SSE and
+OpenRouter chat-completions SSE adapters. Both return only after a complete stream;
+the guarded generation layer validates the final proposal while cumulative deltas
+remain provisional. ChatGPT's CLI credential-refresh/catalog adapter delegates to
+the same exact-model streaming transport. No provider/model fallback or selection
+change was added. Non-incremental injected adapters retain buffered behavior on
+the same selected provider. Streaming byte bounds are enforced during reads.
+Mocked-HTTP provider checks (11 ChatGPT, 8 OpenRouter), guard checks (10), and
+desktop editorial checks all pass offline. The concurrent context-transfer edit
+required `Scryer.Contracts` references in source-linked test projects; its
+implementation was preserved, not replaced. No provider calls, vault transfer or
+paid usage occurred. Stop for frontend review. These tests establish neither live
+provider compatibility nor grounding.
+
 **Desktop editorial session API (uncommitted implementation):** Added optional
 `IEditorialInquirySession` to the existing in-process session path, bound to the
 approved active provider/model, with no fallback. Startup disclosure authorizes
@@ -93,6 +118,26 @@ editorial submission. Avalonia integration is still separate. Next: consider
 provider-settings gate-specific tests, run the broader offline suite, then review
 diff and checkpoint. No live editorial quality or
 provider-compatibility claim is established.
+
+**Incremental editorial response contract (host slice):** Added optional
+`IIncrementalEditorialGeneration` and a response status in the frontend contract.
+Incremental-capable generators can publish cumulative text-safe provisional
+snapshots; final proposal validation remains authoritative, and failed/cancelled
+provisional text is marked interrupted. Buffered generators are unchanged. The
+gated synthetic check passes in `EditorialDesktopChecks`; no provider adapter,
+transport, or frontend view was changed. Stop here for frontend review before
+connecting a generator or changing presentation. No live provider/vault was used.
+
+**Incremental editorial Avalonia probe (experimental checkpoint):** Added an
+opt-in mode to `experiments/AvaloniaProbe` that composes the real
+`SessionWindow` with the current editorial session contract and a synthetic
+`IIncrementalEditorialGeneration`. Explicit terminal releases gate two
+cumulative provisional revisions; `accept` releases the final proposal for
+validation. The focused fixture check and exact launch/walkthrough are
+documented. This is not product UX, and the fixture check does not establish
+view-applied revisions or pixels. Stop for frontend review before any
+presentation changes or broader host integration. No vault/provider/network
+access.
 
 **OpenRouter host-binding slice (uncommitted, local construction only):**
 `OpenRouterEditorialBinding` requires an existing durable selection naming

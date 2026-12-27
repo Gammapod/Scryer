@@ -58,11 +58,40 @@ authorization from saved settings. Its `EditorialAvailability` distinguishes
 available, unavailable and recovery-required states; reread after provider
 settings operations and before offering the action because it is not included
 in snapshot updates. Editorial stage progress is projected into
-`InquirySnapshot.EditorialTurn`. Its typed result carries terminal outcomes and,
-when needed, a single-use context-transfer confirmation ID. Await submission
-through cleanup even after requesting cancellation. See the editorial-turn
-section in [`docs/inquiry-display.md`](../../docs/inquiry-display.md) for
-result-shape and sanitization rules.
+`InquirySnapshot.EditorialTurn`. This projection is updated in the same
+revisioned `InquirySnapshot` stream while a turn runs; supported answer-text
+fragments can publish snapshots before submission completes. Guarded ChatGPT and
+OpenRouter editorial transports project only supported, unambiguous root answer
+strings; other shapes remain buffered until validation. `Attach()` captures the
+current projection and update subscription together, so late-attaching views
+receive the latest state, and attached views converge on the same revisions.
+Responses are cumulative, not deltas. Their stable identity is the pair
+`EditorialTurnView.Turn` and `EditorialTurnResponse.Mode`; `Mode` maps directly
+to the corresponding response-producing stage (`Scry`, `Apocrypha` or
+`Speculate`). A later snapshot replaces that identity's response rather than
+adding another response. Dowsing and Augury publish stage progress only.
+
+`EditorialTurnResponse.Status` is `Provisional` while streamed text is
+unvalidated, and `Accepted` only after the completed proposal passes host
+validation; accepted text and citations replace the provisional response at
+the same identity. A rejected final proposal is not exposed as response text:
+the response-producing stage has its sanitized failure outcome, and any
+remaining provisional response becomes `Interrupted`. Cancellation or another
+turn failure likewise resolves remaining provisional text as `Interrupted`;
+already accepted responses remain accepted. There is no `Rejected` member of
+`EditorialTurnResponseStatus`. Treat provisional text as unvalidated and never
+infer grounding from accepted status or citations.
+
+The projection exposes response text, final citations, fixed stage/status
+enums, application-authored reason codes and validated diagnostic references.
+It does not expose packet internals, source graphs, evidence projections, raw
+provider payloads, exception text or diagnostic internals. This is a
+presentation/sanitization boundary, not an access-control guarantee: consumers
+may retain earlier snapshots containing provisional text. Its typed submission
+result carries terminal outcomes and, when needed, a single-use context-transfer
+confirmation ID. Await submission through cleanup even after requesting
+cancellation. See the editorial-turn section in
+[`docs/inquiry-display.md`](../../docs/inquiry-display.md) for lifecycle details.
 Detailed host integration behavior and limitations are in
 [`docs/inquiry-display.md`](../../docs/inquiry-display.md); invariant-to-test traces are in
 [`docs/invariants.md`](../../docs/invariants.md).

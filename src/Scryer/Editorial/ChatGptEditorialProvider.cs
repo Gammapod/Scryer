@@ -7,7 +7,7 @@ namespace Scryer.Editorial;
 // Responses API transport using an already-refreshed access token and exact model.
 // The host must refresh/validate under its existing provider lease and keep these
 // credentials/model immutable for the binding lifetime. No refresh or login here.
-public sealed class ChatGptEditorialProvider : IEditorialJsonProvider, IEditorialSelectionIdentity
+public sealed class ChatGptEditorialProvider : IIncrementalEditorialJsonProvider, IEditorialSelectionIdentity
 {
     public const int MaxResponseBytes = 524_288;
     public const int MaxRequestBytes = 1_048_576;
@@ -27,7 +27,15 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider, IEditoria
         this.model = model;
     }
 
-    public async Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken)
+    public Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken) =>
+        GenerateCoreAsync(request, null, cancellationToken);
+
+    public Task<string> GenerateIncrementallyAsync(EditorialWireRequest request, Action<string> onText,
+        CancellationToken cancellationToken) =>
+        GenerateCoreAsync(request, onText ?? throw new ArgumentNullException(nameof(onText)), cancellationToken);
+
+    private async Task<string> GenerateCoreAsync(EditorialWireRequest request, Action<string>? onText,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -48,26 +56,22 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider, IEditoria
                 throw new EditorialException(EditorialFailure.Provider, diagnostic.Code, diagnostic.Reference);
             }
             if (response.Content.Headers.ContentLength > MaxResponseBytes) throw Invalid();
-            using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            var buffer = new byte[MaxResponseBytes + 1];
-            var used = 0;
-            while (used < buffer.Length)
-            {
-                var read = await stream.ReadAsync(buffer.AsMemory(used), token).ConfigureAwait(false);
-                if (read == 0) break;
-                used += read;
-            }
-            token.ThrowIfCancellationRequested();
-            if (used > MaxResponseBytes) throw Invalid();
-            using var buffered = new MemoryStream(buffer, 0, used, writable: false);
-            using var reader = new StreamReader(buffered, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            using var rawStream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var stream = new EditorialBoundedResponseStream(rawStream, MaxResponseBytes);
+            using var reader = new StreamReader(stream, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
             var requestId = EditorialProviderDiagnostics.RequestReference(response, "chatgpt");
             var refused = false;
             string content;
             try
             {
-                content = await ChatGptResponseStream.ReadAsync(reader, token, requestId,
-                    onRefusal: () => refused = true).ConfigureAwait(false);
+                var provisional = new StringBuilder();
+                content = await ChatGptResponseStream.ReadAsync(reader, token, requestId, delta =>
+                {
+                    if (provisional.Length + delta.Length > EditorialJsonProtocol.MaxResponseJsonCharacters)
+                        throw new ChatGptStreamLimitException("Editorial response exceeded its limit.");
+                    provisional.Append(delta);
+                    onText?.Invoke(provisional.ToString());
+                }, onRefusal: () => refused = true).ConfigureAwait(false);
             }
             catch (ChatGptStreamLimitException)
             {
@@ -97,6 +101,7 @@ public sealed class ChatGptEditorialProvider : IEditorialJsonProvider, IEditoria
         }
         catch (EditorialException) { throw; }
         catch (JsonException) { throw Invalid(); }
+        catch (EditorialResponseLimitException) { throw Invalid(); }
         catch (Exception)
         {
             throw new EditorialException(EditorialFailure.Provider, "chatgpt_transport");

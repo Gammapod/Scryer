@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 
 namespace Scryer.Editorial;
@@ -6,7 +7,7 @@ namespace Scryer.Editorial;
 // Transport only. The future host must authorize this exact model/key, wrap this
 // instance in EditorialGuardedGeneration, and own a no-redirect/no-retry client.
 // Construction does not load credentials, choose defaults or make a request.
-public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider, IEditorialSelectionIdentity
+public sealed class OpenRouterEditorialProvider : IIncrementalEditorialJsonProvider, IEditorialSelectionIdentity
 {
     public const int MaxResponseBytes = 524_288;
     public const int MaxRequestBytes = 1_048_576;
@@ -26,7 +27,15 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider, IEdito
         this.model = model;
     }
 
-    public async Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken)
+    public Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken) =>
+        GenerateCoreAsync(request, null, cancellationToken);
+
+    public Task<string> GenerateIncrementallyAsync(EditorialWireRequest request, Action<string> onText,
+        CancellationToken cancellationToken) =>
+        GenerateCoreAsync(request, onText ?? throw new ArgumentNullException(nameof(onText)), cancellationToken);
+
+    private async Task<string> GenerateCoreAsync(EditorialWireRequest request, Action<string>? onText,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -47,18 +56,10 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider, IEdito
                 throw new EditorialException(EditorialFailure.Provider, diagnostic.Code, diagnostic.Reference);
             }
             if (response.Content.Headers.ContentLength > MaxResponseBytes) throw Invalid();
-            using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-            var buffer = new byte[MaxResponseBytes + 1];
-            var used = 0;
-            while (used < buffer.Length)
-            {
-                var read = await stream.ReadAsync(buffer.AsMemory(used), token).ConfigureAwait(false);
-                if (read == 0) break;
-                used += read;
-            }
-            token.ThrowIfCancellationRequested();
-            if (used > MaxResponseBytes) throw Invalid();
-            var content = ParseEnvelope(buffer.AsMemory(0, used));
+            using var rawStream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var stream = new EditorialBoundedResponseStream(rawStream, MaxResponseBytes);
+            using var reader = new StreamReader(stream, new UTF8Encoding(false, true), false);
+            var content = await ReadStreamAsync(reader, onText, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return content;
         }
@@ -76,6 +77,7 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider, IEdito
         }
         catch (EditorialException) { throw; }
         catch (JsonException) { throw Invalid(); }
+        catch (EditorialResponseLimitException) { throw Invalid(); }
         catch (Exception)
         {
             // No raw details,
@@ -110,10 +112,54 @@ public sealed class OpenRouterEditorialProvider : IEditorialJsonProvider, IEdito
                 type = "json_schema",
                 json_schema = new { name = "editorial_turn_response", strict = true, schema = schema.RootElement }
             },
-            stream = false, n = 1, max_tokens = 3072
+            stream = true, n = 1, max_tokens = 3072
         });
         if (body.Length > MaxRequestBytes) throw new EditorialException(EditorialFailure.ContextBudget);
         return body;
+    }
+
+    private static async Task<string> ReadStreamAsync(TextReader reader, Action<string>? onText, CancellationToken token)
+    {
+        var output = new StringBuilder();
+        var total = 0;
+        var finished = false;
+        while (true)
+        {
+            var line = await reader.ReadLineAsync(token).ConfigureAwait(false);
+            if (line is null) break;
+            total += line.Length + 1;
+            if (total > MaxResponseBytes) throw Invalid();
+            if (!line.StartsWith("data:", StringComparison.Ordinal)) continue;
+            var data = line[5..].TrimStart();
+            if (data == "[DONE]") { finished = true; break; }
+            using var doc = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 16 });
+            var root = doc.RootElement;
+            Object(root);
+            if (Present(root, "error")) throw new EditorialException(EditorialFailure.Provider, "openrouter_api_error");
+            if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
+                choices.GetArrayLength() != 1) throw Invalid();
+            var choice = choices[0];
+            Object(choice);
+            if (Present(choice, "finish_reason"))
+            {
+                var finish = String(choice, "finish_reason");
+                if (finish == "content_filter") throw new EditorialException(EditorialFailure.Safety);
+                if (finish != "stop") throw Invalid();
+                finished = true;
+            }
+            if (!choice.TryGetProperty("delta", out var delta)) continue;
+            Object(delta);
+            if (Present(delta, "refusal")) throw new EditorialException(EditorialFailure.Safety);
+            if (!delta.TryGetProperty("content", out var part)) continue;
+            if (part.ValueKind != JsonValueKind.String) throw Invalid();
+            var text = part.GetString()!;
+            if (output.Length + text.Length > EditorialJsonProtocol.MaxResponseJsonCharacters) throw Invalid();
+            output.Append(text);
+            onText?.Invoke(output.ToString());
+        }
+        token.ThrowIfCancellationRequested();
+        if (!finished || string.IsNullOrWhiteSpace(output.ToString())) throw Invalid();
+        return output.ToString();
     }
 
     private static string ParseEnvelope(ReadOnlyMemory<byte> bytes)

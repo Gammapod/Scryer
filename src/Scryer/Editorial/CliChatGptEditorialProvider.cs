@@ -9,11 +9,19 @@ public sealed class CliChatGptEditorialProvider(
     ProviderConfigurationStore configuration,
     ProviderConfigurationStore.ProviderLease lease,
     HttpClient client,
-    string model) : IEditorialJsonProvider, IEditorialSelectionIdentity
+    string model) : IIncrementalEditorialJsonProvider, IEditorialSelectionIdentity
 {
     public string SelectionIdentity => $"chatgpt:{model}";
 
-    public async Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken)
+    public Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken) =>
+        GenerateCoreAsync(request, null, cancellationToken);
+
+    public Task<string> GenerateIncrementallyAsync(EditorialWireRequest request, Action<string> onText,
+        CancellationToken cancellationToken) =>
+        GenerateCoreAsync(request, onText ?? throw new ArgumentNullException(nameof(onText)), cancellationToken);
+
+    private async Task<string> GenerateCoreAsync(EditorialWireRequest request, Action<string>? onText,
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -23,8 +31,10 @@ public sealed class CliChatGptEditorialProvider(
                 .ListAsync(current.AccessToken, cancellationToken).ConfigureAwait(false);
             if (!visible.Any(item => string.Equals(item.Slug, model, StringComparison.Ordinal)))
                 throw new EditorialException(EditorialFailure.Provider);
-            return await new ChatGptEditorialProvider(client, current.AccessToken, model)
-                .GenerateAsync(request, cancellationToken).ConfigureAwait(false);
+            var provider = new ChatGptEditorialProvider(client, current.AccessToken, model);
+            return onText is null
+                ? await provider.GenerateAsync(request, cancellationToken).ConfigureAwait(false)
+                : await provider.GenerateIncrementallyAsync(request, onText, cancellationToken).ConfigureAwait(false);
         }
         catch (EditorialException) { throw; }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }

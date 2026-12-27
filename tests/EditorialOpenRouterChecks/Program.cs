@@ -22,10 +22,14 @@ async Task Reject(Func<Task> action, EditorialFailure failure)
     throw new Exception($"Expected {failure}.");
 }
 async Task Test(string name, Func<Task> check) { await check(); count++; Console.WriteLine($"PASS {name}"); }
-string Envelope(string content) => JsonSerializer.Serialize(new
+string Envelope(string content)
 {
-    id = "fixture", choices = new[] { new { index = 0, finish_reason = "stop", message = new { role = "assistant", content } } }
-});
+    var split = content.Length / 2;
+    var first = JsonSerializer.Serialize(new { choices = new[] { new { index = 0, finish_reason = (string?)null, delta = new { content = content[..split] } } } });
+    var second = JsonSerializer.Serialize(new { choices = new[] { new { index = 0, finish_reason = (string?)null, delta = new { content = content[split..] } } } });
+    var end = JsonSerializer.Serialize(new { choices = new[] { new { index = 0, finish_reason = "stop", delta = new { } } } });
+    return $"data: {first}\n\ndata: {second}\n\ndata: {end}\n\ndata: [DONE]\n\n";
+}
 HttpResponseMessage Response(string json, HttpStatusCode code = HttpStatusCode.OK) =>
     new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
@@ -40,7 +44,7 @@ await Test("OPENROUTER exact model schema endpoint and no fallback", async () =>
         Assert(root.GetProperty("model").GetString() == "fixture/exact-model");
         Assert(!root.GetProperty("provider").GetProperty("allow_fallbacks").GetBoolean());
         Assert(root.GetProperty("provider").GetProperty("require_parameters").GetBoolean());
-        Assert(!root.GetProperty("stream").GetBoolean() && root.GetProperty("n").GetInt32() == 1);
+        Assert(root.GetProperty("stream").GetBoolean() && root.GetProperty("n").GetInt32() == 1);
         Assert(root.GetProperty("messages")[0].GetProperty("content").GetString() == wire.Instructions);
         Assert(root.GetProperty("messages")[1].GetProperty("content").GetString() == wire.InputJson);
         var schema = root.GetProperty("response_format").GetProperty("json_schema");
@@ -70,6 +74,22 @@ await Test("OPENROUTER all generated stages use protocol validation", async () =
     var badProvider = new OpenRouterEditorialProvider(badClient, "fixture-key", "fixture/exact-model");
     await Reject(() => new EditorialGuardedGeneration(() => badProvider, () => { }).SelectAsync(request, default),
         EditorialFailure.InvalidProposal);
+});
+await Test("OPENROUTER structured deltas project only answer fragments before validation", async () =>
+{
+    using var handler = new Handler((_, _) => Task.FromResult(Response(Envelope(Answer))));
+    using var client = new HttpClient(handler);
+    var provider = new OpenRouterEditorialProvider(client, "fixture-key", "fixture/exact-model");
+    var updates = new List<string>();
+    var result = await new EditorialGuardedGeneration(() => provider, () => { })
+        .ComposeIncrementallyAsync(EditorialStage.Scry, request, updates.Add, default);
+    Assert(string.Concat(updates) == "Bounded factual answer." && updates.Count > 0);
+    Assert(result.Text == "Bounded factual answer." && result.Citations.SequenceEqual(["e1"]));
+    using var invalid = new Handler((_, _) => Task.FromResult(Response(Envelope(Answer.Replace("\"e1\"", "\"invented\"")))));
+    using var invalidClient = new HttpClient(invalid);
+    var invalidProvider = new OpenRouterEditorialProvider(invalidClient, "fixture-key", "fixture/exact-model");
+    await Reject(() => new EditorialGuardedGeneration(() => invalidProvider, () => { })
+        .ComposeIncrementallyAsync(EditorialStage.Scry, request, _ => { }, default), EditorialFailure.InvalidProposal);
 });
 await Test("OPENROUTER bounded HTTP error diagnostics omit response text and never retry", async () =>
 {
@@ -107,7 +127,7 @@ await Test("OPENROUTER rejects incomplete ambiguous and unsafe envelopes", async
         ("""{"choices":[],"choices":[]}""", EditorialFailure.InvalidProposal),
         (Envelope(Selection).Replace("\"stop\"", "\"length\""), EditorialFailure.InvalidProposal),
         (Envelope(Selection).Replace("\"stop\"", "\"content_filter\""), EditorialFailure.Safety),
-        ("""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"x","refusal":"SECRET refusal"}}]}""", EditorialFailure.Safety),
+        ("""{"choices":[{"finish_reason":null,"delta":{"refusal":"SECRET refusal"}}]}""", EditorialFailure.Safety),
         ("""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"x","content":"y"}}]}""", EditorialFailure.InvalidProposal),
         ("""{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"x","tool_calls":[{}]}}]}""", EditorialFailure.InvalidProposal),
         ("""{"choices":[{"finish_reason":"stop","message":{"role":"user","content":"x"}}]}""", EditorialFailure.InvalidProposal),
@@ -118,7 +138,8 @@ await Test("OPENROUTER rejects incomplete ambiguous and unsafe envelopes", async
     };
     foreach (var (json, failure) in cases)
     {
-        using var handler = new Handler((_, _) => Task.FromResult(Response(json)));
+        var sse = json.StartsWith("data:", StringComparison.Ordinal) ? json : $"data: {json}\n\n";
+        using var handler = new Handler((_, _) => Task.FromResult(Response(sse)));
         using var client = new HttpClient(handler);
         await Reject(() => new OpenRouterEditorialProvider(client, "fixture-key", "fixture/exact-model").GenerateAsync(wire, default), failure);
         Assert(handler.Calls == 1);

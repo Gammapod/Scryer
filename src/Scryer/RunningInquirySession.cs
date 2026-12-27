@@ -48,7 +48,11 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         ArgumentNullException.ThrowIfNull(createShell);
         shell = createShell(Observe);
         this.editorialRunner = editorialRunner;
-        if (editorialRunner is not null) editorialRunner.PacketUpdated += ObserveEditorialPacket;
+        if (editorialRunner is not null)
+        {
+            editorialRunner.PacketUpdated += ObserveEditorialPacket;
+            editorialRunner.ResponseProgress += ObserveEditorialResponse;
+        }
     }
 
     public InquiryView Attach()
@@ -266,21 +270,43 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
 
     private void ObserveEditorialPacket(EditorialPacket packet)
     {
-        var projected = ProjectEditorialTurn(packet).Turn;
-        if (projected is null) return;
-        lock (gate) Publish(state with { EditorialTurn = projected });
+        lock (gate)
+        {
+            var projected = ProjectEditorialTurn(packet, state.EditorialTurn).Turn;
+            if (projected is not null) Publish(state with { EditorialTurn = projected });
+        }
     }
 
-    private static EditorialTurnSubmission ProjectEditorialTurn(EditorialPacket packet)
+    private void ObserveEditorialResponse(EditorialStage stage, string text)
+    {
+        lock (gate)
+        {
+            if (state.Activity != InquiryActivity.EditorialTurn || state.EditorialTurn is not { } turn) return;
+            var mode = Enum.Parse<EditorialResponseMode>(stage.ToString());
+            var response = new EditorialTurnResponse(mode, text, [], EditorialTurnResponseStatus.Provisional);
+            var existing = -1;
+            for (var i = 0; i < turn.Responses.Length; i++)
+                if (turn.Responses[i].Mode == mode) { existing = i; break; }
+            var responses = existing < 0 ? turn.Responses.Add(response) : turn.Responses.SetItem(existing, response);
+            Publish(state with { EditorialTurn = turn with { Responses = responses } });
+        }
+    }
+
+    private static EditorialTurnSubmission ProjectEditorialTurn(EditorialPacket packet, EditorialTurnView? prior = null)
     {
         var stages = packet.Stages.Select(stage => new EditorialTurnStageOutcome(
             Enum.Parse<EditorialTurnStage>(stage.Stage.ToString()),
             Enum.Parse<EditorialTurnStageStatus>(stage.Status.ToString()), stage.Reason,
             stage.DiagnosticReference)).ToImmutableArray();
-        var responses = packet.Responses.Select(response => new EditorialTurnResponse(
-            Enum.Parse<EditorialResponseMode>(response.Mode.ToString()), response.Text, response.Citations))
-            .ToImmutableArray();
+        var accepted = packet.Responses.Select(response => new EditorialTurnResponse(
+            Enum.Parse<EditorialResponseMode>(response.Mode.ToString()), response.Text, response.Citations,
+            EditorialTurnResponseStatus.Accepted)).ToImmutableArray();
+        var acceptedModes = accepted.Select(response => response.Mode).ToHashSet();
         var status = Enum.Parse<EditorialTurnStatus>(packet.Status.ToString());
+        var responses = (prior?.Responses ?? []).Where(response => !acceptedModes.Contains(response.Mode))
+            .Select(response => status == EditorialTurnStatus.Running ? response :
+                response with { Status = EditorialTurnResponseStatus.Interrupted })
+            .Concat(accepted).ToImmutableArray();
         var submissionStatus = status switch
         {
             EditorialTurnStatus.Completed => EditorialTurnSubmissionStatus.Completed,

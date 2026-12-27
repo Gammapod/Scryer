@@ -28,6 +28,33 @@ async Task Test(string name, Func<Task> action)
     await action(); checks++; Console.WriteLine($"PASS {name}");
 }
 
+await Test("GUARD incremental answer decoder handles split escapes and fails closed", () =>
+{
+    const string json = """{"text":"A \"quote\" \\ \/ \n \t \uD83D\uDE00","citations":[]}""";
+    var decoder = new EditorialAnswerStreamDecoder(1000);
+    var output = "";
+    for (var i = 1; i <= json.Length; i++)
+        output += decoder.Append(json[..i]);
+    Assert(output == "A \"quote\" \\ / \n \t 😀");
+
+    var revised = new EditorialAnswerStreamDecoder(1000);
+    Assert(revised.Append("""{"text":"A""") == "A");
+    Assert(revised.Append("""{"text":"B""") == "");
+    Assert(revised.Append("""{"text":"AB""") == "");
+
+    foreach (var bad in new[] {
+        """{"other":"secret","text":"exposed"}""",
+        """{"text":"a\qsecret"}""",
+        """{"text":"a\uDE00secret"}""",
+        """{"text":"a\uD83Dsecret"}"""
+    })
+        Assert(new EditorialAnswerStreamDecoder(1000).Append(bad) == "");
+    var unsafeText = new EditorialAnswerStreamDecoder(1000);
+    Assert(unsafeText.Append("""{"text":"safe\u0001secret"}""") == "");
+    Assert(new EditorialAnswerStreamDecoder(2).Append("""{"text":"long"}""") == "");
+    return Task.CompletedTask;
+});
+
 await Test("GUARD validates requests before selection or provider access", async () =>
 {
     var selections = 0;

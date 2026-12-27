@@ -57,6 +57,9 @@ public sealed class SessionWindow : Window
     private readonly StackPanel trace = new() { Spacing = 6 };
     private readonly StackPanel bootLog = new() { Spacing = 4 };
     private readonly DispatcherTimer stateAnimation = new() { Interval = TimeSpan.FromMilliseconds(110) };
+    private readonly DispatcherTimer revealAnimation = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TerminalReveal> reveals = [];
+    private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TextBlock> revealBlocks = [];
     private readonly string[] spinnerFrames = ["/", "—", "\\", "|"];
     private int spinnerFrame;
     private TextBlock? animatedStateLine;
@@ -301,6 +304,8 @@ public sealed class SessionWindow : Window
                 animatedStateLine.Text = $"{spinnerFrames[spinnerFrame]}  {animatedStateText}";
         };
         Closed += (_, _) => stateAnimation.Stop();
+        revealAnimation.Tick += (_, _) => AdvanceReveal();
+        Closed += (_, _) => revealAnimation.Stop();
         Render(view.Initial);
         UpdateProviderLabel();
         UpdateEditorialInputState();
@@ -422,6 +427,7 @@ public sealed class SessionWindow : Window
             {
                 status.Text = "Display stream ended. Restart the probe to reattach.";
                 streamFailed = true;
+                revealAnimation.Stop();
                 send.IsEnabled = false;
                 UpdateEditorialInputState();
                 settingsPanel?.SetTurnReady(false);
@@ -431,6 +437,7 @@ public sealed class SessionWindow : Window
 
     private void Render(InquirySnapshot snapshot)
     {
+        var initial = latestSnapshot is null;
         var followTranscript = transcriptScroll.Extent.Height <= transcriptScroll.Viewport.Height ||
             transcriptScroll.Offset.Y + transcriptScroll.Viewport.Height >= transcriptScroll.Extent.Height - 24;
         var followState = stateScroll.Extent.Height <= stateScroll.Viewport.Height ||
@@ -445,6 +452,8 @@ public sealed class SessionWindow : Window
         conversation.Children.Clear();
         foreach (var line in snapshot.Transcript)
         {
+            if (EditorialResponsePresentation.RepresentedByProjection(line, snapshot.EditorialTurn))
+                continue;
             if (line.RecordSearch is { } report)
             {
                 conversation.Children.Add(new TextBlock { Text = "Record search", FontWeight = FontWeight.Bold });
@@ -516,16 +525,34 @@ public sealed class SessionWindow : Window
             trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: oracle fallback ({item.Reason})" });
         foreach (var item in snapshot.Diagnostics)
             trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: {item.Kind}" });
+        revealBlocks.Clear();
+        var currentReveals = new HashSet<(long Turn, EditorialResponseMode Mode)>();
         if (snapshot.EditorialTurn is { } editorialTurn)
         {
             foreach (var response in editorialTurn.Responses)
             {
-                conversation.Children.Add(new TextBlock { Text = $"EDITORIAL / {response.Mode}", FontWeight = FontWeight.Bold, Foreground = Accent });
-                conversation.Children.Add(new TextBlock { Text = response.Text, TextWrapping = TextWrapping.Wrap });
-                if (!response.Citations.IsEmpty)
+                var key = (editorialTurn.Turn, response.Mode);
+                currentReveals.Add(key);
+                if (!reveals.TryGetValue(key, out var reveal))
+                    reveals[key] = reveal = new TerminalReveal();
+                reveal.Update(response.Text, initial || response.Status != EditorialTurnResponseStatus.Provisional);
+                conversation.Children.Add(new TextBlock
+                {
+                    Text = EditorialResponsePresentation.Label(response.Mode, response.Status),
+                    FontWeight = FontWeight.Bold,
+                    Foreground = EditorialResponsePresentation.StatusBrush(response.Status, theme)
+                });
+                var responseBlock = new TextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap };
+                revealBlocks[key] = responseBlock;
+                conversation.Children.Add(responseBlock);
+                if (response.Status == EditorialTurnResponseStatus.Accepted && !response.Citations.IsEmpty)
                     conversation.Children.Add(new TextBlock { Text = "Citations: " + string.Join(", ", response.Citations), Foreground = Muted, TextWrapping = TextWrapping.Wrap });
             }
         }
+        foreach (var key in reveals.Keys.Where(key => !currentReveals.Contains(key)).ToArray())
+            reveals.Remove(key);
+        if (reveals.Values.Any(reveal => reveal.Pending)) revealAnimation.Start();
+        else revealAnimation.Stop();
         if (followTranscript)
             Dispatcher.UIThread.Post(() => transcriptScroll.ScrollToEnd());
         if (followState)
@@ -540,6 +567,20 @@ public sealed class SessionWindow : Window
                 choices.Children.Add(button);
             }
         AppliedRevision = snapshot.Revision;
+    }
+
+    private void AdvanceReveal()
+    {
+        var follow = transcriptScroll.Extent.Height <= transcriptScroll.Viewport.Height ||
+            transcriptScroll.Offset.Y + transcriptScroll.Viewport.Height >= transcriptScroll.Extent.Height - 24;
+        foreach (var (key, reveal) in reveals)
+        {
+            if (!reveal.Pending) continue;
+            reveal.Advance();
+            if (revealBlocks.TryGetValue(key, out var block)) block.Text = reveal.Text;
+        }
+        if (!reveals.Values.Any(reveal => reveal.Pending)) revealAnimation.Stop();
+        if (follow) Dispatcher.UIThread.Post(() => transcriptScroll.ScrollToEnd());
     }
 
     private void AppendBootUpdates(InquirySnapshot snapshot)

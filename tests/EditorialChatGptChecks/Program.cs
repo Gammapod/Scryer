@@ -66,6 +66,21 @@ await Test("CHATGPT stages parse through shared protocol", async () =>
         Assert(response.Citations.SequenceEqual(["e1"]) && handler.Calls == 1);
     }
 });
+await Test("CHATGPT structured deltas project only answer fragments before validation", async () =>
+{
+    var split = Answer.Length / 2;
+    using var handler = new Handler((_, _) => Task.FromResult(StreamResponse(
+        Event(new { type = "response.output_text.delta", delta = Answer[..split] })
+        + Event(new { type = "response.output_text.delta", delta = Answer[split..] })
+        + Event(new { type = "response.completed" }))));
+    using var client = new HttpClient(handler);
+    var provider = new ChatGptEditorialProvider(client, "synthetic-access-token", "fixture/model");
+    var updates = new List<string>();
+    var result = await new EditorialGuardedGeneration(() => provider, () => { })
+        .ComposeIncrementallyAsync(EditorialStage.Scry, request, updates.Add, default);
+    Assert(string.Concat(updates) == "Bounded factual answer." && updates.Count > 0);
+    Assert(result.Text == "Bounded factual answer." && result.Citations.SequenceEqual(["e1"]));
+});
 await Test("CHATGPT rejects malformed, refusal, tool and incomplete stream events", async () =>
 {
     var cases = new (string Json, EditorialFailure Failure)[]

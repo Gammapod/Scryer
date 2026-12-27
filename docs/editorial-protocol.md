@@ -120,20 +120,23 @@ credential access, HTTP or command wiring.
 `OpenRouterEditorialProvider` is now available as an explicitly constructed
 adapter taking an already selected model ID, key and caller-owned `HttpClient`.
 It does not load settings/credentials or choose a default. It posts one
-nonstreaming chat completion to OpenRouter with the exact model, required
+streaming chat completion to OpenRouter with the exact model, required
 parameters, no provider-side model fallback and the strict response schema.
 The payload contains only the protocol instruction, input JSON and schema.
 
 Before send it checks the input/schema/instruction bounds and parses input/schema
 as JSON. It requests headers-first response streaming, rejects declared oversized
 content and reads at most 524,289 bytes to detect overflow. Non-success bodies
-are not read. A single assistant choice with `finish_reason=stop` and string
-content is required. Content filters/refusals map to Safety; truncation, tool
+are read only for bounded sanitized diagnostics. A supported single-choice SSE
+delta sequence with `finish_reason=stop` or `[DONE]` and string content is
+required. The guarded generation boundary projects provisional answer text only
+from a supported first root `text` string; other shapes remain buffered.
+Content filters/refusals map to Safety; truncation, tool
 calls, malformed/ambiguous envelopes or payload are rejected. It performs no
 explicit retry. Typed exceptions omit provider error bodies/details; stage
 outcomes may contain fixed HTTP status or transport/timeout diagnostic codes.
 
-Seven mocked HTTP checks pass, including exact model/endpoint/body, explicit
+Eight mocked HTTP checks pass, including exact model/endpoint/body, explicit
 no-fallback request, cancellation, envelope edge cases and streaming bounds.
 These do **not** establish live OpenRouter compatibility or provider schema
 support. The adapter accepts a caller-owned `HttpClient`: its redirect policy,

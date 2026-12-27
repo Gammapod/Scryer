@@ -70,9 +70,11 @@ public enum EditorialTurnSubmissionStatus
     Unavailable, RecoveryRequired, InvalidConfirmation
 }
 public enum EditorialResponseMode { Scry, Apocrypha, Speculate }
+public enum EditorialTurnResponseStatus { Provisional, Accepted, Interrupted }
 public sealed record EditorialTurnStageOutcome(EditorialTurnStage Stage, EditorialTurnStageStatus Status,
     string Reason, string? DiagnosticReference = null);
-public sealed record EditorialTurnResponse(EditorialResponseMode Mode, string Text, ImmutableArray<string> Citations);
+public sealed record EditorialTurnResponse(EditorialResponseMode Mode, string Text, ImmutableArray<string> Citations,
+    EditorialTurnResponseStatus Status = EditorialTurnResponseStatus.Accepted);
 public sealed record EditorialContextTransfer(Guid ConfirmationId, ImmutableArray<string> From, string To);
 public sealed record EditorialTurnView(long Turn, EditorialTurnStatus Status,
     ImmutableArray<EditorialTurnStageOutcome> Stages, ImmutableArray<EditorialTurnResponse> Responses);

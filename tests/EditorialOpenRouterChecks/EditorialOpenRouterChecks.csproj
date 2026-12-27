@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Scryer.Contracts/Scryer.Contracts.csproj" />
     <Compile Include="../../src/Scryer/ArticleEditorialMetadata.cs" Link="ArticleEditorialMetadata.cs" />
     <Compile Include="../../src/Scryer/Editorial/Editorial*.cs" Link="Editorial/%(Filename)%(Extension)" />
     <Compile Include="../../src/Scryer/Editorial/OpenRouterEditorialProvider.cs" Link="OpenRouterEditorialProvider.cs" />

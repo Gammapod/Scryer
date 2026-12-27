@@ -7,6 +7,49 @@ if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
 
+if (EditorialResponsePresentation.Label(EditorialResponseMode.Scry, EditorialTurnResponseStatus.Provisional) !=
+        "EDITORIAL / Scry — LIVE / PROVISIONAL" ||
+    EditorialResponsePresentation.Label(EditorialResponseMode.Apocrypha, EditorialTurnResponseStatus.Accepted) !=
+        "EDITORIAL / Apocrypha — ACCEPTED" ||
+    EditorialResponsePresentation.Label(EditorialResponseMode.Speculate, EditorialTurnResponseStatus.Interrupted) !=
+        "EDITORIAL / Speculate — INTERRUPTED")
+    throw new Exception("Editorial response lifecycle must be visible in the transcript.");
+Console.WriteLine("CONTRACT editorial streaming statuses are presented distinctly passed");
+var editorialTurn = new EditorialTurnView(42, EditorialTurnStatus.Completed, [],
+    [new(EditorialResponseMode.Scry, "answer", [], EditorialTurnResponseStatus.Accepted)]);
+if (!EditorialResponsePresentation.RepresentedByProjection(
+        new InquiryLine(42, HandoffResponseId.Scry, "answer"), editorialTurn) ||
+    EditorialResponsePresentation.RepresentedByProjection(
+        new InquiryLine(41, HandoffResponseId.Scry, "older"), editorialTurn) ||
+    EditorialResponsePresentation.RepresentedByProjection(
+        new InquiryLine(42, HandoffResponseId.Scry, "error", IsError: true), editorialTurn) ||
+    EditorialResponsePresentation.RepresentedByProjection(
+        new InquiryLine(42, HandoffResponseId.Oracle, "other"), editorialTurn))
+    throw new Exception("Only the accepted response represented by the current projection is suppressed.");
+Console.WriteLine("CONTRACT editorial current response is displayed once passed");
+
+var reveal = new TerminalReveal();
+reveal.Update("A😀bc", false);
+reveal.Advance();
+if (reveal.Text != "A") throw new Exception("Streaming should begin promptly.");
+reveal.Advance();
+if (reveal.Text != "A😀") throw new Exception("Reveal must preserve text elements.");
+reveal.Update("A😀bc more", false);
+if (reveal.Text != "A😀") throw new Exception("Cumulative updates must not restart the reveal.");
+reveal.Update("corrected", false);
+if (reveal.Text != "corrected") throw new Exception("Corrections must replace stale text immediately.");
+reveal.Update("final", true);
+if (reveal.Text != "final" || reveal.Pending) throw new Exception("Final results must not wait for animation.");
+var attached = new TerminalReveal();
+attached.Update("already in progress", true);
+if (attached.Pending || attached.Text != "already in progress")
+    throw new Exception("An attaching view must display its initial snapshot immediately.");
+var burst = new TerminalReveal();
+burst.Update(new string('x', 400), false);
+burst.Advance();
+if (burst.Text.Length <= 1) throw new Exception("Large streaming bursts must catch up.");
+Console.WriteLine("CONTRACT terminal reveal preserves snapshot replacement passed");
+
 var snapshot = new InquirySnapshot(1, InquiryActivity.Ready, ImmutableList.Create(
     new InquiryLine(1, HandoffResponseId.Record, "first") { RecordSelection = new(10, 1) },
     new InquiryLine(2, HandoffResponseId.Record, "second") { RecordSelection = new(11, 1) },

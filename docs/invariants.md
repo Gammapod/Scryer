@@ -217,6 +217,28 @@ output and are not evidence of grounding. Submission waits for cancellation
 cleanup; session drain and host disposal wait for accepted work, and the host
 disposes its SQLite editorial source after drain.
 
+Generators may additionally implement `IIncrementalEditorialGeneration`. Its
+callback emits answer-text fragments; the runner accumulates bounded, text-safe provisional text through
+the session snapshot as `EditorialTurnResponseStatus.Provisional`. It is
+display-only and is not packet history, evidence, or an accepted response.
+Only the completed proposal is validated; a validated final response replaces
+the provisional text with `Accepted`, while a failed/cancelled turn marks any
+remaining provisional text `Interrupted`. Generators without the optional
+capability retain buffered behavior. ChatGPT Responses and OpenRouter
+chat-completions transports report cumulative structured JSON internally. The
+guard extracts only decoded answer fragments when the root begins with a literal
+`text` string, with bounded input and output. Unsupported property order or
+property spelling, non-prefix callbacks and malformed strings stop incremental
+projection; the selected provider still returns its final proposal for validation.
+Previously displayed provisional text cannot be retracted. Streaming errors, refusals, incomplete
+terminations, cancellation and selection/health changes do not accept provisional
+text. No model/provider fallback is attempted. OpenRouter requires its SSE
+delta/`stop`/`[DONE]` shape; other event shapes fail closed. Each adapter bounds
+bytes while reading the live response stream. If an explicitly selected adapter
+does not implement incremental transport, the guard may use buffered generation
+on that same adapter; it never changes provider/model or retries. This
+implementation does not establish live compatibility, grounding or UI behavior.
+
 **Tests:** `tests/EditorialDesktopChecks` checks `completed turn status`,
 `completed summary status`, `Augury stage projection`, `accepted response
 projection`, `configured provider reports editorial capability`, `one explicit
@@ -228,8 +250,23 @@ transfer runs the next packet turn`, `unconfigured session stays unavailable`,
 `snapshot publishes sanitized in-flight stage progress`, `concurrent editorial
 turn is rejected as busy`, `accepted turn completes after release`, `cancelled
 editorial turn drains before returning`, `session accepts a new turn after
-cancellation drain`, and `pre-packet failure publishes terminal sanitized
-status`. `tests/DesktopHostChecks` checks `approved desktop session
+cancellation drain`, `incremental text is projected as provisional`,
+`incremental text becomes accepted only after validation`, and `pre-packet
+failure publishes terminal sanitized status`. The incremental check uses a
+gated synthetic generator and does not exercise a live provider or frontend.
+`tests/EditorialDesktopChecks` also checks `mock ChatGPT streams answer text
+without structured JSON`, `mock ChatGPT fragmented escapes and termination are
+validated`, and the equivalent `mock OpenRouter` checks, for completed,
+incomplete and invalid streams through adapter, guard, runner and session.
+`tests/EditorialGuardChecks` checks `GUARD incremental answer decoder handles
+split escapes and fails closed`. `tests/EditorialChatGptChecks` checks `CHATGPT
+structured deltas project only answer fragments before validation`;
+`tests/EditorialOpenRouterChecks` checks `OPENROUTER structured deltas project
+only answer fragments before validation`. These use mocked HTTP and synthetic payloads, not live provider
+compatibility or grounding. The CLI ChatGPT adapter delegates to the same
+streaming transport after its existing refresh/catalog checks; that delegation
+has no separate provider-call test.
+`tests/DesktopHostChecks` checks `approved desktop session
 uses exact provider for editorial workflow` for synthetic ChatGPT/OpenRouter
 identities and mocked generation, and its host cleanup check exercises the
 SQLite-backed source lifetime (`desktop editorial SQLite source releases package
@@ -610,6 +647,22 @@ unittest discover -s experiments/PackageSessionProbe -p "test_*.py"`:
 `test_offline_host` and `test_startup_failure_releases_host`. They check process
 checkpoints, view revision agreement and injected post-construction startup cleanup,
 not visual or provider quality.
+
+### EDITORIAL-STREAM-PROBE — Synthetic Avalonia incremental editorial fixture
+`experiments/AvaloniaProbe --editorial-stream-probe` attaches the actual
+`SessionWindow` to a `RunningInquirySession` using a fixed in-memory source and
+an `IIncrementalEditorialGeneration` fixture. The fixture waits for explicit
+terminal `release` commands before each of two cumulative provisional callbacks,
+then waits for `accept` before returning the final proposal for session
+validation. It is clearly titled as an experimental offline probe; it loads no
+vault, settings or credentials and has no provider/network path. It is trusted
+fixture code, not an OS sandbox. This does not settle product UX.
+
+**Test:** `--editorial-stream-check` checks the fixture emits two cumulative
+updates before returning its final proposal. It does not exercise the view,
+applied-revision timing, native input or pixels. Interactive launch and
+instructions are in `experiments/AvaloniaProbe/README.md`. No live provider,
+vault, credentials or network is used.
 
 ### HOST-SHARED — Package workflow and host drain
 `PackageWorkflow.CreateShell` shares the CLI's package-backed search, graph,
@@ -1160,13 +1213,14 @@ compatibility, credential access or user-approval claim is established.
 access token and an explicit model ID. It never refreshes, selects, discovers or
 stores credentials. It posts to the Responses API with `store=false`, streaming
 on and strict JSON schema. It buffers the byte-bounded SSE response internally
-and returns structured output only after a completion event; it never emits
-provisional deltas. Refusal events map to Safety; incomplete/malformed stream
+and returns structured output only after a completion event. Its optional transport
+callback emits cumulative raw JSON, which the guarded generation layer does not
+forward to player-facing output. Refusal events map to Safety; incomplete/malformed stream
 failures and HTTP errors are sanitized. Request/response and deadline bounds
 remain enforced. It performs no explicit retry or fallback.
 
 **Tests:** `dotnet run --no-restore --project tests/EditorialChatGptChecks`
-passes ten checks:
+passes eleven checks, including `CHATGPT structured deltas stay buffered until final response is validated`:
 `CHATGPT exact Responses API model uses buffered streaming and no storage`;
 `CHATGPT stages parse through shared protocol`;
 `CHATGPT rejects malformed, refusal, tool and incomplete stream events`;

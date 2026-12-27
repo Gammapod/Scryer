@@ -67,6 +67,30 @@ Check(busy.Status == EditorialTurnSubmissionStatus.Busy, "concurrent editorial t
 blocking.Release.TrySetResult();
 Check((await pending).Status == EditorialTurnSubmissionStatus.Completed, "accepted turn completes after release");
 
+var incremental = new IncrementalGeneration();
+var incrementalSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(new Sources(), incremental));
+using var incrementalView = incrementalSession.Attach();
+var incrementalTask = ((IEditorialInquirySession)incrementalSession)
+    .SubmitEditorialTurnAsync("synthetic incremental question");
+await incremental.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+incremental.Emit("A provisional ");
+incremental.Emit("editorial answer.");
+InquirySnapshot incrementalSnapshot = incrementalView.Initial;
+using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+{
+    while (incrementalSnapshot.EditorialTurn?.Responses.Any(r =>
+        r.Status == EditorialTurnResponseStatus.Provisional && r.Text == "A provisional editorial answer.") != true)
+        incrementalSnapshot = await incrementalView.Updates.ReadAsync(timeout.Token);
+}
+Check(incrementalSnapshot.EditorialTurn?.Responses.Single().Status == EditorialTurnResponseStatus.Provisional,
+    "incremental text is projected as provisional");
+incremental.Release.TrySetResult();
+var incrementalResult = await incrementalTask;
+Check(incrementalResult.Turn?.Responses.Single() is
+    { Text: "A provisional editorial answer.", Status: EditorialTurnResponseStatus.Accepted },
+    "incremental text becomes accepted only after validation");
+
 var cancellingGeneration = new BlockingGeneration();
 var cancellingSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
     new EditorialRunner(new Sources(), cancellingGeneration));
@@ -94,6 +118,35 @@ while (invalidIdentityView.Updates.TryRead(out var candidateInvalidSnapshot))
 Check(invalidIdentityResult.Status == EditorialTurnSubmissionStatus.Failed &&
     finalInvalidSnapshot?.EditorialTurn?.Status == EditorialTurnStatus.Failed,
     "pre-packet failure publishes terminal sanitized status");
+
+foreach (var openRouter in new[] { false, true })
+foreach (var (incomplete, invalid) in new[] { (false, false), (true, false), (false, true) })
+{
+    using var handler = new SyntheticChatHandler(incomplete, openRouter, invalid);
+    using var client = new HttpClient(handler);
+    IEditorialJsonProvider provider = openRouter
+        ? new OpenRouterEditorialProvider(client, "synthetic-key", "synthetic-model")
+        : new ChatGptEditorialProvider(client, "synthetic-token", "synthetic-model");
+    var guarded = new EditorialGuardedGeneration(() => provider, () => { });
+    var syntheticSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+        new EditorialRunner(new Sources(), guarded));
+    using var view = syntheticSession.Attach();
+    var submission = await ((IEditorialInquirySession)syntheticSession)
+        .SubmitEditorialTurnAsync("synthetic streamed answer");
+    var snapshots = new List<InquirySnapshot>();
+    while (view.Updates.TryRead(out var snapshot)) snapshots.Add(snapshot);
+    var provisional = snapshots.SelectMany(s => s.EditorialTurn?.Responses ?? [])
+        .Where(r => r.Status == EditorialTurnResponseStatus.Provisional).Select(r => r.Text).ToArray();
+    Check(provisional.Length > 0 && provisional.All(text => "Synthetic \"quoted\" 😀 answer.".StartsWith(text, StringComparison.Ordinal))
+        && provisional.Distinct().Count() >= 2,
+        $"mock {(openRouter ? "OpenRouter" : "ChatGPT")} streams answer text without structured JSON (incomplete={incomplete}, invalid={invalid})");
+    Check(incomplete || invalid
+        ? submission.Status == EditorialTurnSubmissionStatus.Failed &&
+          snapshots.Last().EditorialTurn?.Responses.Single().Status == EditorialTurnResponseStatus.Interrupted
+        : submission.Status == EditorialTurnSubmissionStatus.Completed &&
+          submission.Turn?.Responses.Single().Text == "Synthetic \"quoted\" 😀 answer.",
+        $"mock {(openRouter ? "OpenRouter" : "ChatGPT")} fragmented escapes and termination are validated (incomplete={incomplete}, invalid={invalid})");
+}
 
 Console.WriteLine("Desktop editorial API checks passed.");
 
@@ -163,7 +216,54 @@ sealed class BlockingGeneration : IEditorialGeneration, IEditorialSelectionIdent
         Task.FromResult(new AnswerProposal("Synthetic validated answer.", ["e1"], Judgment.True, Judgment.False));
 }
 
+sealed class IncrementalGeneration : IIncrementalEditorialGeneration, IEditorialSelectionIdentity
+{
+    private Action<string>? emit;
+    public string? SelectionIdentity => "chatgpt:synthetic-model";
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Action<string> Emit => emit ?? throw new InvalidOperationException("No active incremental response.");
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new SelectionProposal(["e1"], Judgment.False, Judgment.False));
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request,
+        CancellationToken cancellationToken) =>
+        Task.FromResult(new AnswerProposal("Synthetic validated answer.", ["e1"], Judgment.True, Judgment.False));
+    public async Task<AnswerProposal> ComposeIncrementallyAsync(EditorialStage stage, EditorialRequest request,
+        Action<string> onText, CancellationToken cancellationToken)
+    {
+        emit = onText;
+        Entered.TrySetResult();
+        await Release.Task.WaitAsync(cancellationToken);
+        return new("A provisional editorial answer.", ["e1"], Judgment.True, Judgment.False);
+    }
+}
+
 sealed class NullLookup : ILookup
 {
     public string Lookup(string inquiry) => "synthetic lookup";
+}
+
+sealed class SyntheticChatHandler(bool incomplete, bool openRouter, bool invalid) : HttpMessageHandler
+{
+    private int calls;
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        static string Event(object value) => "data: " + System.Text.Json.JsonSerializer.Serialize(value) + "\n\n";
+        var selection = """{"handles":["e1"],"is_followup":false,"hypothetical":false}""";
+        var pieces = ++calls == 1
+            ? new[] { selection }
+            : new[] { "{\"text\":\"Synthetic \\", "\"quoted\\\" \\uD83D", "\\uDE00 answer.\",\"citations\":[\"e1\"],\"sufficient\":true,\"interpretation\":false}" };
+        if (invalid && calls != 1) pieces[^1] = pieces[^1].Replace("\"e1\"", "\"invalid\"");
+        var body = openRouter
+            ? string.Concat(pieces.Select(part => Event(new { choices = new[] { new { delta = new { content = part } } } })))
+            : string.Concat(pieces.Select(part => Event(new { type = "response.output_text.delta", delta = part })));
+        if (calls == 1 || !incomplete)
+            body += openRouter
+                ? Event(new { choices = new[] { new { finish_reason = "stop", delta = new { } } } }) + "data: [DONE]\n\n"
+                : Event(new { type = "response.completed" });
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(body)
+        });
+    }
 }

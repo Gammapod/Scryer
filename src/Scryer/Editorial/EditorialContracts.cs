@@ -50,6 +50,14 @@ public interface IEditorialGeneration
     Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken);
     Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken);
 }
+// Optional generation capability. Each callback is a new answer-text fragment,
+// not a cumulative snapshot or structured JSON. Text is provisional only; callers
+// must validate the returned proposal before treating it as an accepted response.
+public interface IIncrementalEditorialGeneration : IEditorialGeneration
+{
+    Task<AnswerProposal> ComposeIncrementallyAsync(EditorialStage stage, EditorialRequest request,
+        Action<string> onText, CancellationToken cancellationToken);
+}
 public interface IEditorialSelectionIdentity
 {
     // Non-secret approved provider/model tuple, never a credential or endpoint.

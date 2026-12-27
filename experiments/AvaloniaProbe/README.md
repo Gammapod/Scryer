@@ -32,6 +32,45 @@ actions or reattach. Closing the view detaches it; no cancellation of in-flight
 operations is promised. This fixture does not configure a live session or test
 streaming latency.
 
+## Editorial incremental stream probe (experimental)
+
+This opt-in mode composes the actual `SessionWindow` with a deterministic
+in-memory editorial source and an `IIncrementalEditorialGeneration` fixture.
+It is a probe/experiment, not product UX or a provider integration. It reads no
+vault, settings or credentials and makes no provider or network calls. The fixture
+is trusted code, not an OS network sandbox.
+
+Build and launch from the workspace root in a terminal that keeps redirected
+standard input open:
+
+```powershell
+dotnet build experiments/AvaloniaProbe --no-restore
+dotnet experiments/AvaloniaProbe/bin/Debug/net10.0/AvaloniaProbe.dll --editorial-stream-probe
+```
+
+In the actual view, choose **Editorial turn**, enter
+`How should the cobalt marker be interpreted?`, and submit. Keep the terminal
+open: type `release` and press Enter once, inspect the provisional response in
+the window, then repeat `release` to observe a second cumulative replacement.
+The generation remains gated (not timer-driven) until `accept`; after typing
+`accept`, the fixture returns its final proposal and the session validates it,
+replacing provisional text with accepted text. `quit` releases gates and closes
+the host. Use a fresh process for another run.
+
+The fixed fragment sequence is enforced by
+`EditorialStreamScenario.CheckSequenceAsync`, runnable offline with:
+
+```powershell
+dotnet experiments/AvaloniaProbe/bin/Debug/net10.0/AvaloniaProbe.dll --editorial-stream-check
+```
+
+That check verifies two cumulative fixture callbacks precede its final proposal;
+it does not prove frontend application timing. This scenario does not currently
+automate waiting for each `SessionWindow.AppliedRevision`. The view's own
+snapshot behavior can be inspected interactively, but no pixel correctness,
+native input, live grounding, provider compatibility, editorial quality or
+settled product UX is established.
+
 The window is in `src/Scryer.Desktop.View` and references only the
 frontend contract and Avalonia. `experiments/AvaloniaProbe.View` is a
 compatibility project reference; precompiled consumers must rebuild after the

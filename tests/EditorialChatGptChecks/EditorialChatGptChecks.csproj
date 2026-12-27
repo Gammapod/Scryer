@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/Scryer.Contracts/Scryer.Contracts.csproj" />
     <Compile Include="../../src/Scryer/ArticleEditorialMetadata.cs" Link="ArticleEditorialMetadata.cs" />
     <Compile Include="../../src/Scryer/ScryException.cs" Link="ScryException.cs" />
     <Compile Include="../../src/Scryer/ChatGptProviderErrors.cs" Link="ChatGptProviderErrors.cs" />

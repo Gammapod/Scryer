@@ -14,9 +14,15 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        if (args.Length > 0 && (args.Length != 1 || args[0] != "--scenario"))
-            throw new ArgumentException("Expected no arguments or --scenario.");
+        if (args.Length == 1 && args[0] == "--editorial-stream-check")
+        {
+            EditorialStreamScenario.CheckSequenceAsync().GetAwaiter().GetResult();
+            return;
+        }
+        if (args.Length > 0 && (args.Length != 1 || args[0] is not ("--scenario" or "--editorial-stream-probe")))
+            throw new ArgumentException("Expected no arguments, --scenario, or --editorial-stream-probe.");
         ProbeApp.ScenarioMode = args.Length == 1;
+        ProbeApp.EditorialStreamProbe = args.Length == 1 && args[0] == "--editorial-stream-probe";
         AppBuilder.Configure<ProbeApp>().UsePlatformDetect().StartWithClassicDesktopLifetime([]);
     }
 }
@@ -24,6 +30,7 @@ internal static class Program
 public sealed class ProbeApp : Application
 {
     internal static bool ScenarioMode { get; set; }
+    internal static bool EditorialStreamProbe { get; set; }
     public override void Initialize() => Styles.Add(new FluentTheme());
     public override void OnFrameworkInitializationCompleted()
     {
@@ -31,6 +38,21 @@ public sealed class ProbeApp : Application
         {
             if (ScenarioMode)
             {
+                if (EditorialStreamProbe)
+                {
+                    var probe = new EditorialStreamScenario();
+                    var editorialWindow = new SessionWindow(probe.Session) { Title = "EXPERIMENTAL OFFLINE EDITORIAL STREAM PROBE" };
+                    desktop.MainWindow = editorialWindow;
+                    editorialWindow.Closed += (_, _) => probe.ReleaseAll();
+                    editorialWindow.Opened += (_, _) => _ = Task.Run(async () =>
+                    {
+                        Console.WriteLine("READY — synthetic offline probe. Enter 'release' twice, then 'accept' in this console.");
+                        try { await probe.RunCommandsAsync(Console.In, Console.Out); }
+                        finally { Dispatcher.UIThread.Post(() => desktop.Shutdown()); }
+                    });
+                    base.OnFrameworkInitializationCompleted();
+                    return;
+                }
                 var scenario = new SyntheticScenario();
                 var window = new SessionWindow(scenario.Session);
                 desktop.MainWindow = window;
