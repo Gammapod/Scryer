@@ -37,6 +37,7 @@ public sealed class ChatGptEditorialProvider : IIncrementalEditorialJsonProvider
     private async Task<string> GenerateCoreAsync(EditorialWireRequest request, Action<string>? onText,
         CancellationToken cancellationToken)
     {
+        EditorialUsage.Selected("chatgpt", model);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -71,7 +72,12 @@ public sealed class ChatGptEditorialProvider : IIncrementalEditorialJsonProvider
                         throw new ChatGptStreamLimitException("Editorial response exceeded its limit.");
                     provisional.Append(delta);
                     onText?.Invoke(provisional.ToString());
-                }, onRefusal: () => refused = true).ConfigureAwait(false);
+                }, onRefusal: () => refused = true, onCompleted: root =>
+                {
+                    if (root.TryGetProperty("response", out var envelope) && envelope.ValueKind == JsonValueKind.Object &&
+                        envelope.TryGetProperty("usage", out var usage))
+                        EditorialUsage.Capture(usage, false);
+                }).ConfigureAwait(false);
             }
             catch (ChatGptStreamLimitException)
             {

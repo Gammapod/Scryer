@@ -2,6 +2,21 @@ using System.Collections.Immutable;
 using Scryer;
 using Scryer.Editorial;
 
+var previousMetrics = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+try
+{
+    Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+    var metricsSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+        new EditorialRunner(new Sources(), new Generation()));
+    await metricsSession.SubmitEditorialTurnAsync("private metrics query");
+    using var lateMetricsView = metricsSession.Attach();
+    var metricsSnapshot = ((IEditorialMetricsSession)metricsSession).EditorialMetrics;
+    Check(metricsSnapshot.Enabled && metricsSnapshot.RecentCompletedTurns.Length == 1 &&
+        !System.Text.Json.JsonSerializer.Serialize(metricsSnapshot).Contains("private metrics query"),
+        "late attachment reads session-local metrics");
+}
+finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", previousMetrics); }
+
 var source = new Sources();
 var generation = new Generation();
 var runner = new EditorialRunner(source, generation);

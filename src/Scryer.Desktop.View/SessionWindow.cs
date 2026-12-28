@@ -97,6 +97,12 @@ public sealed class SessionWindow : Window
     private InquirySnapshot? latestSnapshot;
     private bool streamFailed;
     private ProviderSettingsWindow? settingsPanel;
+    private readonly Border metricsPanel = new() { IsVisible = false };
+    private readonly StackPanel metricsContent = new() { Spacing = 8 };
+    private readonly Button metricsClose = new() { Content = "CLOSE  [×]", HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Button metricsRefresh = new() { Content = "Refresh report" };
+    private readonly HashSet<EditorialTurnStage> chartStages = Enum.GetValues<EditorialTurnStage>().ToHashSet();
+    private (int Turn, EditorialTurnStage Stage)? selectedMetricPoint;
 
     // Observed only by the offline synthetic capture host.
     public long AppliedRevision { get; private set; } = -1;
@@ -161,6 +167,8 @@ public sealed class SessionWindow : Window
         var header = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 20) };
         heading.Text = "SCRYER / VERSION UNAVAILABLE"; heading.FontSize = 11;
         var headerRow = new DockPanel();
+        var metricsButton = new Button { Content = "Turn metrics" };
+        metricsButton.Click += (_, _) => { RefreshMetrics(); metricsPanel.IsVisible = true; };
         if (session is IProviderSettingsSession providerSession)
         {
             DockPanel.SetDock(providerSettings, Dock.Right);
@@ -202,6 +210,7 @@ public sealed class SessionWindow : Window
         debugHeading.Children.Add(new TextBlock { Text = "DEBUG CONTROLS", Foreground = InterfaceThemes.DebugAccent, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(themePicker);
+        debugHeading.Children.Add(metricsButton);
         var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
         var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
             BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0), Child = debugContent };
@@ -273,6 +282,21 @@ public sealed class SessionWindow : Window
         var layers = new Grid();
         layers.Children.Add(top);
         layers.Children.Add(documentPanel);
+        metricsClose.Click += (_, _) => metricsPanel.IsVisible = false;
+        metricsRefresh.Click += (_, _) => RefreshMetrics();
+        var metricsHeader = new StackPanel { Spacing = 8, Children = {
+            metricsClose, new TextBlock { Text = "EDITORIAL TURN METRICS / RECENT WINDOW", FontWeight = FontWeight.Bold },
+            metricsRefresh } };
+        var metricsLayout = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(metricsHeader, Dock.Top);
+        metricsLayout.Children.Add(metricsHeader);
+        metricsLayout.Children.Add(new ScrollViewer { Content = metricsContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto });
+        metricsPanel.BorderThickness = new Thickness(1);
+        metricsPanel.Padding = new Thickness(24);
+        metricsPanel.Margin = new Thickness(100, 65, 100, 65);
+        metricsPanel.Child = metricsLayout;
+        layers.Children.Add(metricsPanel);
         Content = layers;
         themePicker.SelectionChanged += (_, _) =>
         {
@@ -454,6 +478,7 @@ public sealed class SessionWindow : Window
         {
             editorialSubmitting = false;
             UpdateEditorialInputState();
+            if (metricsPanel.IsVisible) RefreshMetrics();
         }
     }
 
@@ -514,6 +539,7 @@ public sealed class SessionWindow : Window
         var followState = stateScroll.Extent.Height <= stateScroll.Viewport.Height ||
             stateScroll.Offset.Y + stateScroll.Viewport.Height >= stateScroll.Extent.Height - 24;
         latestSnapshot = snapshot;
+        if (metricsPanel.IsVisible) RefreshMetrics();
         var turnIds = snapshot.Transcript.Select(line => line.TurnId);
         if (snapshot.EditorialTurn is { } currentTurn) turnIds = turnIds.Append(currentTurn.Turn);
         var latestTurn = turnIds.Select(turn => (long?)turn).Max();
@@ -858,6 +884,9 @@ public sealed class SessionWindow : Window
         turnHeading.Foreground = documentSubtitle.Foreground = theme.Muted;
         offerStatus.Foreground = theme.Muted;
         documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
+        metricsPanel.Background = theme.Document; metricsPanel.BorderBrush = theme.Accent;
+        metricsClose.Foreground = metricsRefresh.Foreground = theme.Text;
+        metricsClose.Background = metricsRefresh.Background = theme.Button;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
     }
 
@@ -932,6 +961,102 @@ public sealed class SessionWindow : Window
     {
         documentBody.Text = body;
         documentPanel.IsVisible = true;
+    }
+
+    private void RefreshMetrics()
+    {
+        EditorialMetricsSnapshot? snapshot = null;
+        var supported = session is IEditorialMetricsSession;
+        try { if (session is IEditorialMetricsSession metrics) snapshot = metrics.EditorialMetrics; }
+        catch { /* A report failure must not affect the session. */ }
+        var inProgress = editorialSubmitting || latestSnapshot?.Activity == InquiryActivity.EditorialTurn;
+        metricsContent.Children.Clear();
+        var report = EditorialMetricsPresentation.Build(snapshot, supported, inProgress);
+        foreach (var line in report.Introduction)
+            metricsContent.Children.Add(new SelectableTextBlock { Text = line, Foreground = Ink, TextWrapping = TextWrapping.Wrap });
+        if (report.TurnHistory.Count > 0)
+        {
+            if (snapshot is not null)
+            {
+                var detail = new StackPanel { Spacing = 4 };
+                void RenderDetail()
+                {
+                    detail.Children.Clear();
+                    var lines = selectedMetricPoint is { } selected
+                        ? EditorialStageDetail.Lines(snapshot, selected.Turn, selected.Stage)
+                        : ["Select a chart point or a value in Stage values (text) to inspect it."];
+                    foreach (var line in lines)
+                        detail.Children.Add(new SelectableTextBlock { Text = line, Foreground = Ink, TextWrapping = TextWrapping.Wrap });
+                }
+                metricsContent.Children.Add(EditorialStageChart.Create(snapshot.RecentTurns, Ink, chartStages,
+                    (turn, stage) => { selectedMetricPoint = (turn, stage); RenderDetail(); }));
+                RenderDetail();
+                metricsContent.Children.Add(new Border { BorderBrush = Accent, BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10), Child = detail });
+            }
+            var totalChart = new StackPanel { Spacing = 6 };
+            totalChart.Children.Add(new TextBlock
+            {
+                Text = "TURN DURATION / RECENT ENDED TURNS",
+                Foreground = Ink, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 8, 0, 0)
+            });
+            totalChart.Children.Add(new TextBlock
+            {
+                Text = "Bars start at zero; height is relative to the longest shown. Duration is runner time, not screen rendering. Incomplete turns are labeled.",
+                Foreground = Ink, TextWrapping = TextWrapping.Wrap
+            });
+            var chart = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            foreach (var point in report.TurnHistory)
+            {
+                var barArea = new Grid { Height = 120 };
+                var bar = new Border
+                {
+                    Width = 38, Height = 120 * point.RelativeHeight,
+                    Background = point.IsComplete ? Accent : Muted,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                barArea.Children.Add(bar);
+                var column = new StackPanel { Width = 84, Spacing = 3 };
+                column.Children.Add(new TextBlock { Text = point.DurationLabel, Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center });
+                column.Children.Add(barArea);
+                column.Children.Add(new TextBlock { Text = $"Turn {point.Turn}", Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center });
+                column.Children.Add(new TextBlock { Text = point.Outcome, Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+                chart.Children.Add(column);
+            }
+            totalChart.Children.Add(new ScrollViewer { Content = chart,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            metricsContent.Children.Add(new Expander { Header = "Total turn duration", Content = totalChart });
+        }
+        if (report.Rows.Count > 0)
+        {
+            var table = new Grid { ColumnDefinitions = new ColumnDefinitions("110,100,120,120,140,210"), MinWidth = 800 };
+            void AddCell(string text, int row, int column, bool heading = false)
+            {
+                var cell = new SelectableTextBlock { Text = text, Foreground = Ink, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(4, 5), FontWeight = heading ? FontWeight.Bold : FontWeight.Normal };
+                Grid.SetRow(cell, row); Grid.SetColumn(cell, column); table.Children.Add(cell);
+            }
+            table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var headers = new[] { "STAGE", "STATUS", "STAGE TIME", "CALL TIME", "FIRST FRAGMENT", "TOKENS IN / OUT" };
+            for (var c = 0; c < headers.Length; c++) AddCell(headers[c], 0, c, true);
+            for (var i = 0; i < report.Rows.Count; i++)
+            {
+                table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                var item = report.Rows[i];
+                var values = new[] { item.Stage, item.Status, item.StageTime, item.CallTime, item.FirstFragment, item.Tokens };
+                for (var c = 0; c < values.Length; c++) AddCell(values[c], i + 1, c);
+            }
+            metricsContent.Children.Add(table);
+        }
+        if (report.Details.Count > 0)
+        {
+            var content = new StackPanel { Spacing = 4 };
+            foreach (var line in report.Details)
+                content.Children.Add(new SelectableTextBlock { Text = line, Foreground = Ink, TextWrapping = TextWrapping.Wrap });
+            metricsContent.Children.Add(new Expander { Header = "Recent turns and call details", Content = content });
+        }
     }
 
     private async Task Select(Func<Task<bool>> operation)

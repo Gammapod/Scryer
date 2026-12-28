@@ -46,6 +46,39 @@ including failures and skips. Where available, the provider settings panel
 offers account and model operations with separate approvals; editorial identity
 changes require explicit context-transfer confirmation.
 
+The experimental Turn metrics button in Debug opens a read-only, session-local
+report of up to ten finalized or interrupted editorial turns. Set
+`SCRYER_EDITORIAL_METRICS=1` before launch to collect metrics; collection is
+independent of stderr logging. The stage table compares the latest ended turn
+with host-calculated medians from up to nine preceding ended turns, excluding
+the latest; medians include sample counts and available failed or interrupted
+observations. It presents stage and call durations, input/output tokens and
+call-start-to-first-safe-provisional timing, with selected provider/model where
+available. Missing samples are unavailable, not zero; multiple latest calls in
+a stage are directed to the details rather than collapsed into one value.
+An experimental stage-duration line graph uses the host's same bounded ten-ended-turn
+snapshot, with one series per stage. Stage toggles rescale the shared y axis;
+skipped or unavailable measurements are gaps, not zero. Measured observations
+from failed and interrupted turns remain visible. Point buttons and a selectable
+text list select a turn and stage; hovering a point also shows a tooltip. Details
+show the observed stage status and duration and, for each call, its outcome,
+provider, model, input, output, reasoning and cached tokens, and first safe
+provisional interval. Unknown values remain unavailable, not zero. The details
+also show the host-provided recent baseline medians and sample counts: these
+cover preceding ended turns excluding the latest, so a historical selected turn
+can itself be included. Stage duration samples can include skipped or failed
+stages when a duration was observed. A selected point can expire as the bounded
+snapshot rolls forward. An expandable secondary bar chart shows total
+durations and outcome text for recent ended turns; bars start at zero and scale
+relative to the longest shown. Duration measures runner time, not rendering.
+Expandable recent-turn details include failed and interrupted
+turns, stages and calls. There is no export or new provider call. The report
+contains no transcript or source content and refreshes after editorial submissions and offer selections, on
+opening, or by manual refresh. In-progress turns are excluded; timing and model
+identity can reveal activity and configuration. Disabled collection and snapshot
+failure are not distinguished. First safe provisional timing is not turn-entry
+fragment timing, screen rendering or provider TTFT.
+
 ## Integration and UX boundaries
 
 The view consumes the typed experimental `IInquirySession` contract in
@@ -95,7 +128,11 @@ Packages and retained record bodies are not confidentiality guarantees.
 
 `tests/FrontendBoundaryChecks` exercises contract and presentation behavior,
 including link identity, enabled-state logic and prompt-history draft behavior,
-with offline fixtures; synthetic host checks cover parts of startup and
+and comparison metrics report state and value presentation with offline fixtures.
+Its synthetic `CONTRACT turn duration chart presentation passed` and
+`CONTRACT stage duration line chart points passed` and
+`CONTRACT selected stage point details passed` checks exercise chart and selection
+presentation data, not native interaction, rendering or accessibility; synthetic host checks cover parts of startup and
 handoff. They do not establish native input, rendered pixels, accessibility,
 production shutdown, published packaging, live provider compatibility,
 grounding or disclosure safety. Use synthetic fixtures for routine checks;

@@ -28,6 +28,22 @@ if (args.Length == 1)
 var checks = new (string Name, Func<Task> Run)[]
 {
     ("six stages execute in fixed order", Checks.Order),
+    ("TIMING fixed events and first fragment", Checks.TimingEvents),
+    ("TIMING skipped and cancelled stages", Checks.TimingSkippedCancelled),
+    ("TIMING sink failure is nonfatal", Checks.TimingFailure),
+    ("TIMING opt-in stderr schema", Checks.TimingOptIn),
+    ("TIMING model cancellation outcome", Checks.TimingModelCancellation),
+    ("USAGE opt-in call schema failure and cancellation", Checks.UsageCalls),
+    ("USAGE selected adapter identity and unsafe model", Checks.UsageIdentity),
+    ("METRICS rolling snapshot and privacy", Checks.MetricsRolling),
+    ("METRICS failure cancellation and disabled", Checks.MetricsFailures),
+    ("METRICS selected identity without stderr", Checks.MetricsIdentity),
+    ("METRICS optional usage is per call", Checks.MetricsUsage),
+    ("USAGE invalid diagnostic element is nonfatal", Checks.UsageInvalidElement),
+    ("METRICS aggregate window statistics", Checks.MetricsAggregates),
+    ("METRICS interrupted runner is not completed", Checks.MetricsInterrupted),
+    ("METRICS aggregate partial usage and overflow", Checks.MetricsAggregatePartial),
+    ("METRICS latest versus preceding baseline", Checks.MetricsComparison),
     ("no evidence and empty selection skip generation", Checks.Empty),
     ("strict tri-state decisions and invalid enum rejection", Checks.Judgments),
     ("selection handles must be offered unique and bounded", Checks.Selections),
@@ -75,6 +91,452 @@ return failures == 0 ? 0 : 1;
 
 static class Checks
 {
+    internal static Task MetricsComparison()
+    {
+        var collector = new EditorialMetricsCollector();
+        var empty = collector.Snapshot().Comparison!;
+        True(empty.Latest is null && empty.BaselineTurnCount == 0 && empty.BaselineCalls.Duration is null);
+        for (var i = 1; i <= 12; i++)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            collector.Begin(i, start);
+            collector.Event(new("stage_start", EditorialStage.Scry, StageStatus.Running, 0));
+            var scope = new EditorialUsage.Scope(i, 1, EditorialStage.Scry, start, false)
+                { Input = i % 2 == 0 ? i : null, Output = 0, Provider = "chatgpt", Model = "fixture/model" };
+            var fragment = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            collector.Event(new("first_displayable_fragment", EditorialStage.Scry, null, fragment));
+            collector.Call(scope, i == 11 ? StageStatus.Failed : StageStatus.Succeeded);
+            if (i != 11) collector.Event(new("stage_end", EditorialStage.Scry, StageStatus.Succeeded, i));
+            collector.End(i == 11 ? null : EditorialTurnStatus.Completed);
+        }
+        var comparison = collector.Snapshot().Comparison!;
+        Equal(12, comparison.Latest!.Turn);
+        Equal("fixture/model", comparison.Latest.Calls.Single().Model!);
+        True(comparison.Latest.Calls.Single().FirstSafeProvisionalFromCallStartMilliseconds >= 0);
+        Equal(9, comparison.BaselineTurnCount);
+        Equal(9, comparison.BaselineCalls.Count);
+        Equal(4, comparison.BaselineCalls.InputTokens!.Samples);
+        Equal(7m, comparison.BaselineCalls.InputTokens.Median);
+        Equal(9, comparison.BaselineCalls.OutputTokens!.Samples);
+        Equal(9, comparison.BaselineCalls.FirstSafeProvisionalFromCallStart!.Samples);
+        Equal(1, comparison.BaselineCalls.Outcomes.Single(x => x.Status == EditorialTurnStageStatus.Failed).Count);
+        Equal(8, comparison.BaselineStages.Single().Duration!.Samples);
+        Equal(6.5d, comparison.BaselineStages.Single().Duration!.MedianMilliseconds);
+        var another = new EditorialMetricsCollector();
+        var t = System.Diagnostics.Stopwatch.GetTimestamp();
+        another.Begin(1, t);
+        var a = new EditorialUsage.Scope(1, 1, EditorialStage.Scry, t, false);
+        another.Event(new("first_displayable_fragment", EditorialStage.Scry, null,
+            System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds));
+        another.Call(a, StageStatus.Failed);
+        another.Call(new EditorialUsage.Scope(1, 2, EditorialStage.Scry, t, false), StageStatus.Cancelled);
+        another.End(null);
+        True(another.Snapshot().Comparison!.Latest!.Calls.All(c => c.FirstSafeProvisionalFromCallStartMilliseconds is null));
+        return Task.CompletedTask;
+    }
+
+    internal static Task MetricsAggregatePartial()
+    {
+        var collector = new EditorialMetricsCollector();
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        collector.Begin(1, start);
+        collector.Event(new("stage_start", EditorialStage.Scry, StageStatus.Running, 10));
+        collector.Event(new("first_displayable_fragment", EditorialStage.Scry, null, 15));
+        collector.Call(new EditorialUsage.Scope(1, 1, EditorialStage.Scry, start, false)
+            { Input = 7, Cost = decimal.MaxValue }, StageStatus.Failed);
+        collector.Call(new EditorialUsage.Scope(1, 2, EditorialStage.Scry, start, false)
+            { Cost = 1 }, StageStatus.Cancelled);
+        collector.End(null);
+        var snapshot = collector.Snapshot();
+        var stage = snapshot.StageSummaries.Single();
+        Equal(EditorialTurnStageStatus.Running, stage.Outcomes.Single().Status);
+        True(stage.Duration is null);
+        Equal(15d, stage.FirstProvisional!.MedianMilliseconds);
+        Equal(2, stage.Calls.Count);
+        Equal(1, stage.Calls.InputTokens.Samples);
+        Equal(7m, stage.Calls.InputTokens.Total!.Value);
+        Equal(2, stage.Calls.ReportedCost.Samples);
+        True(stage.Calls.ReportedCost.Total is null);
+        Equal(1, stage.Calls.Outcomes.Single(o => o.Status == EditorialTurnStageStatus.Failed).Count);
+        Equal(1, stage.Calls.Outcomes.Single(o => o.Status == EditorialTurnStageStatus.Cancelled).Count);
+        True(snapshot.RecentCompletedTurns.IsEmpty && snapshot.RecentTurns.Single().Outcome is null);
+        collector.Begin(2, start);
+        collector.End(EditorialTurnStatus.Failed);
+        Equal(1, snapshot.RecentTurns.Length);
+        Equal(EditorialTurnStatus.Failed, collector.Snapshot().RecentTurns[^1].Outcome!.Value);
+        return Task.CompletedTask;
+    }
+
+    internal static Task MetricsAggregates()
+    {
+        var collector = new EditorialMetricsCollector();
+        for (var i = 1; i <= 12; i++)
+        {
+            var start = System.Diagnostics.Stopwatch.GetTimestamp();
+            collector.Begin(i, start);
+            collector.Event(new("stage_start", EditorialStage.Augury, StageStatus.Running, 1));
+            collector.Event(new("stage_end", EditorialStage.Augury, i % 2 == 0 ? StageStatus.Succeeded : StageStatus.Failed, 1 + i));
+            collector.Event(new("stage_end", EditorialStage.Scry, StageStatus.Skipped, 1 + i));
+            var scope = new EditorialUsage.Scope(i, 1, EditorialStage.Augury, start, false)
+            {
+                Input = i % 2 == 0 ? i : null,
+                Output = 0
+            };
+            collector.Call(scope, i % 2 == 0 ? StageStatus.Succeeded : StageStatus.Failed);
+            collector.End(EditorialTurnStatus.Completed);
+        }
+        var snapshot = collector.Snapshot();
+        Equal(10, snapshot.RecentTurns.Length);
+        var augury = snapshot.StageSummaries.Single(s => s.Stage == EditorialTurnStage.Augury);
+        Equal(10, augury.Observations);
+        Equal(10, augury.Duration!.Samples);
+        Equal(7.5, augury.Duration.MedianMilliseconds);
+        Equal(3d, augury.Duration.MinimumMilliseconds);
+        Equal(12d, augury.Duration.MaximumMilliseconds);
+        Equal(5, augury.Outcomes.Single(o => o.Status == EditorialTurnStageStatus.Failed).Count);
+        var scry = snapshot.StageSummaries.Single(s => s.Stage == EditorialTurnStage.Scry);
+        True(scry.Duration is null);
+        Equal(10, scry.Outcomes.Single(o => o.Status == EditorialTurnStageStatus.Skipped).Count);
+        var calls = augury.Calls;
+        Equal(10, calls.Count);
+        Equal(5, calls.InputTokens.Samples);
+        Equal(40m, calls.InputTokens.Total!.Value);
+        Equal(10, calls.OutputTokens.Samples);
+        Equal(0m, calls.OutputTokens.Total!.Value);
+        Equal(0, calls.CachedTokens.Samples);
+        True(calls.CachedTokens.Total is null);
+        Equal(10, snapshot.CallSummary.Count);
+        return Task.CompletedTask;
+    }
+
+    internal static async Task MetricsInterrupted()
+    {
+        var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+        try
+        {
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+            var runner = new EditorialRunner(Fixtures.Basic(), new Generator());
+            runner.PacketUpdated += _ => throw new InvalidOperationException("private exception");
+            try { await runner.RunAsync("private query"); throw new Exception("expected failure"); }
+            catch (InvalidOperationException) { }
+            var snapshot = runner.Metrics;
+            True(snapshot.RecentCompletedTurns.IsEmpty);
+            var interrupted = snapshot.RecentTurns.Single();
+            Equal(EditorialMetricTurnCompletion.Interrupted, interrupted.Completion);
+            True(interrupted.Outcome is null && snapshot.TurnDuration is null);
+            True(!JsonSerializer.Serialize(snapshot).Contains("private"));
+        }
+        finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", prior); }
+    }
+
+    internal static async Task MetricsUsage()
+    {
+        var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+        try
+        {
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+            var runner = new EditorialRunner(Fixtures.Basic(), new Generator
+            {
+                Select = (_, _) =>
+                {
+                    using var json = JsonDocument.Parse("""{"prompt_tokens":23,"completion_tokens":4,"cost":0.25}""");
+                    EditorialUsage.Capture(json.RootElement, true);
+                    return Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
+                }
+            });
+            await runner.RunAsync("fixture");
+            var call = runner.Metrics.RecentCompletedTurns.Single().Calls.Single();
+            Equal(23L, call.InputTokens!.Value);
+            Equal(4L, call.OutputTokens!.Value);
+            Equal(0.25m, call.ReportedCost!.Value);
+            True(call.CachedTokens is null && call.ReasoningTokens is null);
+        }
+        finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", prior); }
+    }
+
+    internal static async Task UsageInvalidElement()
+    {
+        var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+        try
+        {
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+            var runner = new EditorialRunner(Fixtures.Basic(), new Generator
+            {
+                Select = (_, _) =>
+                {
+                    var json = JsonDocument.Parse("""{"prompt_tokens":23}""");
+                    var disposed = json.RootElement;
+                    json.Dispose();
+                    EditorialUsage.Capture(disposed, true);
+                    return Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
+                }
+            });
+            await runner.RunAsync("fixture");
+            var call = runner.Metrics.RecentCompletedTurns.Single().Calls.Single();
+            Equal(EditorialTurnStageStatus.Succeeded, call.Outcome);
+            True(call.InputTokens is null);
+        }
+        finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", prior); }
+    }
+
+    internal static async Task MetricsIdentity()
+    {
+        var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+        var usage = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_USAGE");
+        var error = Console.Error;
+        using var capture = new StringWriter();
+        using var handler = new RejectingHandler();
+        using var client = new HttpClient(handler);
+        try
+        {
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", null);
+            Console.SetError(capture);
+            var provider = new OpenRouterEditorialProvider(client, "synthetic-key", "vendor/fixture");
+            var runner = new EditorialRunner(Fixtures.Basic(), new EditorialGuardedGeneration(() => provider, () => { }));
+            await runner.RunAsync("private query");
+            var call = runner.Metrics.RecentCompletedTurns.Single().Calls.Single();
+            Equal("openrouter", call.Provider);
+            Equal("vendor/fixture", call.Model);
+            True(call.InputTokens is null && call.ReportedCost is null);
+            Equal("", capture.ToString());
+            True(!JsonSerializer.Serialize(runner.Metrics).Contains("synthetic-key"));
+        }
+        finally
+        {
+            Console.SetError(error);
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", usage);
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", prior);
+        }
+    }
+
+    internal static async Task MetricsRolling()
+    {
+        var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+        try
+        {
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+            var runner = new EditorialRunner(Fixtures.Basic(), new IncrementalGenerator());
+            for (var i = 0; i < 12; i++) await runner.RunAsync("private synthetic query");
+            var snapshot = runner.Metrics;
+            True(snapshot.Enabled);
+            Equal(10, snapshot.RecentCompletedTurns.Length);
+            Equal(3, snapshot.RecentCompletedTurns[0].Turn);
+            Equal(12, snapshot.RecentCompletedTurns[^1].Turn);
+            Equal(10, snapshot.TurnDuration!.Samples);
+            True(snapshot.TurnDuration.MinimumMilliseconds <= snapshot.TurnDuration.MedianMilliseconds &&
+                 snapshot.TurnDuration.MedianMilliseconds <= snapshot.TurnDuration.MaximumMilliseconds);
+            True(snapshot.FirstProvisional is { Samples: > 0 });
+            True(snapshot.RecentCompletedTurns.All(t => t.Stages.Length == 6 && t.Calls.Length > 0));
+            True(snapshot.RecentCompletedTurns.SelectMany(t => t.Calls).All(c => c.InputTokens is null && c.Provider is null));
+            True(!JsonSerializer.Serialize(snapshot).Contains("private synthetic query"));
+            var old = snapshot;
+            await runner.RunAsync("another private query");
+            Equal(3, old.RecentCompletedTurns[0].Turn);
+            Equal(4, runner.Metrics.RecentCompletedTurns[0].Turn);
+        }
+        finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", prior); }
+    }
+
+    internal static async Task MetricsFailures()
+    {
+        var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+        try
+        {
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", null);
+            var disabled = new EditorialRunner(Fixtures.Basic(), new Generator());
+            await disabled.RunAsync("private");
+            True(!disabled.Metrics.Enabled && disabled.Metrics.RecentCompletedTurns.IsEmpty);
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+            var failed = new EditorialRunner(Fixtures.Basic(), new Generator
+            {
+                Select = (_, _) => Task.FromException<SelectionProposal>(new Exception("SECRET"))
+            });
+            await failed.RunAsync("private");
+            var turn = failed.Metrics.RecentCompletedTurns.Single();
+            Equal(EditorialTurnStageStatus.Failed, turn.Calls.Single().Outcome);
+            True(turn.Stages.Any(s => s.Status == EditorialTurnStageStatus.Skipped));
+            True(!JsonSerializer.Serialize(turn).Contains("SECRET"));
+            using var cts = new CancellationTokenSource();
+            var cancelled = new EditorialRunner(Fixtures.Basic(), new Generator
+            {
+                Select = (_, token) => { cts.Cancel(); return Task.FromCanceled<SelectionProposal>(token); }
+            });
+            await cancelled.RunAsync("private", cts.Token);
+            turn = cancelled.Metrics.RecentCompletedTurns.Single();
+            Equal(EditorialTurnStageStatus.Cancelled, turn.Calls.Single().Outcome);
+            True(turn.Stages.Any(s => s.Status == EditorialTurnStageStatus.Cancelled));
+        }
+        finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", prior); }
+    }
+
+    internal static async Task UsageIdentity()
+    {
+        var previous = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_USAGE");
+        var error = Console.Error;
+        using var capture = new StringWriter();
+        using var handler = new RejectingHandler();
+        using var client = new HttpClient(handler);
+        try
+        {
+            Console.SetError(capture);
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", "1");
+            IEditorialJsonProvider[] providers =
+            [
+                new ChatGptEditorialProvider(client, "synthetic-token", "fixture-model"),
+                new OpenRouterEditorialProvider(client, "synthetic-key", "vendor/fixture-v2"),
+                new OpenRouterEditorialProvider(client, "synthetic-key", "unsafe?model")
+            ];
+            foreach (var provider in providers)
+            {
+                var runner = new EditorialRunner(Fixtures.Basic(),
+                    new EditorialGuardedGeneration(() => provider, () => { }));
+                await runner.RunAsync("private synthetic query");
+            }
+            var lines = capture.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Equal(3, lines.Length);
+            string?[] expectedProvider = ["chatgpt", "openrouter", "openrouter"];
+            string?[] expectedModel = ["fixture-model", "vendor/fixture-v2", null];
+            for (var i = 0; i < lines.Length; i++)
+            {
+                using var json = JsonDocument.Parse(lines[i]["[editorial-usage] ".Length..]);
+                Equal(expectedProvider[i], json.RootElement.GetProperty("Provider").GetString());
+                Equal(expectedModel[i], json.RootElement.GetProperty("Model").GetString());
+                Equal((int)StageStatus.Failed, json.RootElement.GetProperty("Outcome").GetInt32());
+            }
+            Equal(3, handler.Calls);
+            True(!capture.ToString().Contains("synthetic-token") && !capture.ToString().Contains("synthetic-key") &&
+                !capture.ToString().Contains("private synthetic query") && !capture.ToString().Contains("unsafe?model"));
+        }
+        finally { Console.SetError(error); Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", previous); }
+    }
+
+    internal static async Task UsageCalls()
+    {
+        var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_USAGE");
+        var error = Console.Error;
+        using var capture = new StringWriter();
+        try
+        {
+            Console.SetError(capture);
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", null);
+            await new EditorialRunner(Fixtures.Basic(), new Generator()).RunAsync("private query");
+            Equal("", capture.ToString());
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", "1");
+            var failed = new Generator { Select = (_, _) => Task.FromException<SelectionProposal>(new Exception("SECRET")) };
+            await new EditorialRunner(Fixtures.Basic(), failed).RunAsync("private query");
+            using var cts = new CancellationTokenSource();
+            var cancelled = new Generator { Select = (_, token) =>
+            {
+                cts.Cancel();
+                return Task.FromCanceled<SelectionProposal>(token);
+            }};
+            await new EditorialRunner(Fixtures.Basic(), cancelled).RunAsync("private query", cts.Token);
+            var lines = capture.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            Equal(2, lines.Length);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                True(lines[i].StartsWith("[editorial-usage] "));
+                using var json = JsonDocument.Parse(lines[i]["[editorial-usage] ".Length..]);
+                var root = json.RootElement;
+                Equal(1, root.GetProperty("Turn").GetInt32());
+                Equal(1, root.GetProperty("Call").GetInt32());
+                Equal((int)EditorialStage.Augury, root.GetProperty("Stage").GetInt32());
+                Equal((int)(i == 0 ? StageStatus.Failed : StageStatus.Cancelled), root.GetProperty("Outcome").GetInt32());
+                True(root.GetProperty("InputTokens").ValueKind == JsonValueKind.Null);
+                True(root.GetProperty("Provider").ValueKind == JsonValueKind.Null);
+                True(root.GetProperty("Model").ValueKind == JsonValueKind.Null);
+                True(root.GetProperty("DurationMilliseconds").GetDouble() >= 0);
+            }
+            True(!capture.ToString().Contains("private query") && !capture.ToString().Contains("SECRET"));
+        }
+        finally { Console.SetError(error); Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", prior); }
+    }
+
+    internal static async Task TimingEvents()
+    {
+        var events = new List<EditorialTimingEvent>();
+        var packet = await new EditorialRunner(Fixtures.Basic(), new IncrementalGenerator(), timing: events.Add)
+            .RunAsync("private synthetic query");
+        Equal(TurnStatus.Completed, packet.Status);
+        Equal(6, events.Count(e => e.Event == "stage_start"));
+        Equal(6, events.Count(e => e.Event == "stage_end"));
+        True(events.Any(e => e.Event == "model_start" && e.Stage == EditorialStage.Augury));
+        True(events.Any(e => e.Event == "model_end" && e.Outcome == StageStatus.Succeeded));
+        Equal(1, events.Count(e => e.Event == "first_displayable_fragment" && e.Stage == EditorialStage.Scry));
+        True(events.All(e => e.ElapsedMilliseconds >= 0));
+        True(!JsonSerializer.Serialize(events).Contains("private synthetic query"));
+    }
+
+    internal static async Task TimingSkippedCancelled()
+    {
+        var events = new List<EditorialTimingEvent>();
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [];
+        await new EditorialRunner(source, new Generator(), timing: events.Add).RunAsync("fixture");
+        True(events.Any(e => e.Event == "stage_end" && e.Outcome == StageStatus.Skipped));
+        True(!events.Any(e => e.Event == "model_start"));
+        events.Clear();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await new EditorialRunner(Fixtures.Basic(), new Generator(), timing: events.Add).RunAsync("fixture", cts.Token);
+        Equal(6, events.Count(e => e.Event == "stage_end" && e.Outcome == StageStatus.Cancelled));
+        True(!events.Any(e => e.Event == "stage_start" || e.Event == "model_start"));
+    }
+
+    internal static async Task TimingFailure()
+    {
+        var packet = await new EditorialRunner(Fixtures.Basic(), new Generator(),
+            timing: _ => throw new InvalidOperationException()).RunAsync("fixture");
+        Equal(TurnStatus.Completed, packet.Status);
+    }
+
+    internal static async Task TimingOptIn()
+    {
+        var previous = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_TIMING");
+        var error = Console.Error;
+        using var capture = new StringWriter();
+        try
+        {
+            Console.SetError(capture);
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_TIMING", null);
+            await new EditorialRunner(Fixtures.Basic(), new Generator()).RunAsync("private fixture");
+            Equal("", capture.ToString());
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_TIMING", "1");
+            await new EditorialRunner(Fixtures.Basic(), new Generator()).RunAsync("private fixture");
+            var lines = capture.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+            True(lines.Length > 0);
+            foreach (var line in lines)
+            {
+                True(line.StartsWith("[editorial-timing] "));
+                using var json = JsonDocument.Parse(line["[editorial-timing] ".Length..]);
+                Sequence(new[] { "Event", "Stage", "Outcome", "ElapsedMilliseconds" },
+                    json.RootElement.EnumerateObject().Select(p => p.Name));
+            }
+            True(!capture.ToString().Contains("private fixture"));
+        }
+        finally
+        {
+            Console.SetError(error);
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_TIMING", previous);
+        }
+    }
+
+    internal static async Task TimingModelCancellation()
+    {
+        var events = new List<EditorialTimingEvent>();
+        using var cts = new CancellationTokenSource();
+        var generator = new Generator { Select = (_, token) =>
+        {
+            cts.Cancel();
+            return Task.FromCanceled<SelectionProposal>(token);
+        }};
+        var packet = await new EditorialRunner(Fixtures.Basic(), generator, timing: events.Add).RunAsync("fixture", cts.Token);
+        Equal(TurnStatus.Cancelled, packet.Status);
+        True(events.Any(e => e.Event == "model_end" && e.Stage == EditorialStage.Augury && e.Outcome == StageStatus.Cancelled));
+        True(events.Any(e => e.Event == "stage_end" && e.Stage == EditorialStage.Scry && e.Outcome == StageStatus.Cancelled));
+    }
+
     internal static async Task Order()
     {
         var source = Fixtures.Basic();
@@ -1004,6 +1466,31 @@ sealed class Generator : IEditorialGeneration
         Calls.Add((stage, request));
         Before?.Invoke(stage);
         return Compose(stage, request, cancellationToken);
+    }
+}
+
+sealed class RejectingHandler : HttpMessageHandler
+{
+    public int Calls { get; private set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        Calls++;
+        throw new HttpRequestException("synthetic transport failure");
+    }
+}
+
+sealed class IncrementalGenerator : IIncrementalEditorialGeneration
+{
+    private readonly Generator inner = new();
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken token) => inner.SelectAsync(request, token);
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken token) =>
+        inner.ComposeAsync(stage, request, token);
+    public Task<AnswerProposal> ComposeIncrementallyAsync(EditorialStage stage, EditorialRequest request,
+        Action<string> onText, CancellationToken token)
+    {
+        onText("Synthetic ");
+        onText("fragment");
+        return inner.ComposeAsync(stage, request, token);
     }
 }
 

@@ -6,7 +6,7 @@ namespace Scryer;
 
 // The factory supplies a fresh, exclusively owned shell with this session's sink.
 // The host still owns provider choice, authorization and any package lifetime.
-public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySession
+public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySession, IEditorialMetricsSession
 {
     private readonly object gate = new();
     private readonly Shell shell;
@@ -18,6 +18,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
     private bool draining;
     private TaskCompletionSource? activeCommand;
     private readonly EditorialRunner? editorialRunner;
+    public EditorialMetricsSnapshot EditorialMetrics => editorialRunner?.Metrics ?? EditorialMetricsCollector.Disabled;
     private EditorialContextTransfer? pendingEditorialTransfer;
     private string? pendingEditorialQuestion;
     private ImmutableArray<EditorialOffer> offers = [];

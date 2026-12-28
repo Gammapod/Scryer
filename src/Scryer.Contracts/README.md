@@ -129,3 +129,28 @@ lifecycle details.
 Detailed host integration behavior and limitations are in
 [`docs/editorial-workflow.md`](../../docs/editorial-workflow.md); invariant-to-test traces are in
 [`docs/invariants.md`](../../docs/invariants.md).
+
+## Optional editorial metrics
+
+When the session implements `IEditorialMetricsSession`, read its
+`EditorialMetrics` property to pull a detached, session-local snapshot after
+attachment or later. It does not publish notifications; refresh explicitly,
+including after awaited editorial actions. Collection is disabled by default:
+set `SCRYER_EDITORIAL_METRICS=1` before constructing the editorial runner.
+Disabled or failed snapshots report `Enabled == false`.
+
+The bounded window contains up to ten ended runner turns, including failed,
+cancelled and interrupted turns; in-progress and pre-packet rejections are not
+included. `RecentCompletedTurns` contains finalized entries in that window.
+The comparison's baseline consists of preceding ended turns, excluding the
+latest, and can include failures and interruptions. Its medians carry sample
+counts; unavailable values are null, not zero. A disabled snapshot has no
+comparison; an enabled empty snapshot has no latest turn and an empty baseline.
+Reported cost is optional provider metadata, not verified billing.
+
+The snapshot is in-memory, not persisted by the application, and requires no
+additional provider request. It intentionally omits questions, responses,
+sources, credentials, paths and exception details, but timings, usage and
+selected model identifiers reveal activity and configuration. This is not a
+privacy guarantee. See [EDITORIAL-METRICS](../../docs/invariants.md#editorial-metrics--optional-session-local-recent-turn-report)
+for collection details, identity filtering, limitations and test traces.

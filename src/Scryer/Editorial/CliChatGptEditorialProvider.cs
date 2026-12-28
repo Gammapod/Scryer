@@ -23,6 +23,7 @@ public sealed class CliChatGptEditorialProvider(
     private async Task<string> GenerateCoreAsync(EditorialWireRequest request, Action<string>? onText,
         CancellationToken cancellationToken)
     {
+        EditorialUsage.Selected("chatgpt", model);
         try
         {
             var current = await ChatGptTokenRefresh.EnsureFreshAsync(credentials, configuration,

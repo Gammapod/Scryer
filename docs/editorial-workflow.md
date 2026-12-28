@@ -7,6 +7,14 @@ when_to_update: "When editorial behavior, integration, or verification changes."
 
 # Editorial workflow
 
+For the optional local stderr timing experiment, activation and limitations,
+see [EDITORIAL-TIMING](invariants.md#editorial-timing--opt-in-local-structured-timing-experiment).
+The independent opt-in [usage experiment](invariants.md#editorial-usage--opt-in-local-provider-usage-experiment)
+includes the selected adapter and exact configured model when safely representable.
+Identifiers can reveal configuration or sensitive misconfigured text: review stderr
+before sharing. Timing and usage lines cannot reliably be joined across concurrent
+runners, and neither establishes live provider billing or visible rendering time.
+
 This is the current reference for the experimental C# editorial workflow. The
 [invariants and test trace](invariants.md) record detailed guarantees and gaps.
 The older [protocol](archive/editorial-protocol.md) and

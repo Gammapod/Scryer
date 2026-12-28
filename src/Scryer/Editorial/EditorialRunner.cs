@@ -3,8 +3,7 @@ using Scryer;
 
 namespace Scryer.Editorial;
 
-// Experimental orchestration only: does not call Shell, SessionContext, color,
-// provider settings or logging. The host owns injected adapter lifetimes.
+// Experimental orchestration; the host owns injected adapter lifetimes.
 public sealed class EditorialRunner
 {
     private readonly IEditorialSources sources;
@@ -12,14 +11,22 @@ public sealed class EditorialRunner
     private readonly SourceGraph graph;
     private readonly EditorialPolicy policy;
     private readonly EditorialProjectionBuilder projectionBuilder;
+    private readonly Action<EditorialTimingEvent>? timing;
+    private readonly EditorialMetricsCollector? metrics;
+    private long timingStart;
+    private int usageCall;
     private ImmutableList<EditorialPacket> packets = [];
     private int busy;
     private int recovery;
 
-    public EditorialRunner(IEditorialSources sources, IEditorialGeneration generation, EditorialPolicy? policy = null)
+    public EditorialRunner(IEditorialSources sources, IEditorialGeneration generation, EditorialPolicy? policy = null,
+        Action<EditorialTimingEvent>? timing = null)
     {
         this.sources = sources ?? throw new ArgumentNullException(nameof(sources));
         this.generation = generation ?? throw new ArgumentNullException(nameof(generation));
+        this.timing = timing ?? EditorialTiming.FromEnvironment();
+        if (Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS") == "1")
+            metrics = new EditorialMetricsCollector();
         this.policy = policy ?? new();
         this.policy.Validate();
         graph = sources.Graph;
@@ -28,6 +35,14 @@ public sealed class EditorialRunner
     }
 
     public ImmutableArray<EditorialPacket> Packets => Volatile.Read(ref packets).ToImmutableArray();
+    public EditorialMetricsSnapshot Metrics
+    {
+        get
+        {
+            try { return metrics?.Snapshot() ?? EditorialMetricsCollector.Disabled; }
+            catch { return EditorialMetricsCollector.Disabled; }
+        }
+    }
     internal SourceGraph SourceGraph => graph;
     public ImmutableArray<EditorialPacket> Recent => Packets.TakeLast(policy.RecentPackets).ToImmutableArray();
     public ImmutableArray<EditorialChat> Chat => Recent.Select(p => new EditorialChat(p.Turn, p.Query, p.Responses)).ToImmutableArray();
@@ -57,9 +72,39 @@ public sealed class EditorialRunner
         Volatile.Write(ref packets, packets.SetItem(packets.Count - 1, packet));
         PacketUpdated?.Invoke(packet);
     }
-    private void Stage(EditorialStage stage, StageStatus status, string reason, string? diagnosticReference = null) =>
+    private void Stage(EditorialStage stage, StageStatus status, string reason, string? diagnosticReference = null)
+    {
         Save(Current with { Stages = Current.Stages.Select(s => s.Stage == stage
             ? new StageOutcome(stage, status, reason, diagnosticReference) : s).ToImmutableArray() });
+        Trace(status == StageStatus.Running ? "stage_start" : "stage_end", stage, status);
+    }
+
+    private void Trace(string name, EditorialStage stage, StageStatus? outcome = null)
+    {
+        if (timing is null && metrics is null) return;
+        try
+        {
+            var value = new EditorialTimingEvent(name, stage, outcome, System.Diagnostics.Stopwatch.GetElapsedTime(timingStart).TotalMilliseconds);
+            try { metrics?.Event(value); } catch { }
+            timing?.Invoke(value);
+        }
+        catch { /* Diagnostics must not affect the turn. */ }
+    }
+
+    private async Task<T> ModelCall<T>(EditorialStage stage, Func<Task<T>> call)
+    {
+        Trace("model_start", stage);
+        var usage = EditorialUsage.Begin(Current.Turn, ++usageCall, stage, timingStart, metrics is not null);
+        StageStatus outcome = StageStatus.Failed;
+        try
+        {
+            var result = await call().ConfigureAwait(false);
+            outcome = StageStatus.Succeeded;
+            return result;
+        }
+        catch (OperationCanceledException) { outcome = StageStatus.Cancelled; throw; }
+        finally { EditorialUsage.End(usage, outcome, metrics is null ? null : metrics.Call); Trace("model_end", stage, outcome); }
+    }
 
     public Task<EditorialPacket> RunAsync(string query, CancellationToken cancellationToken = default,
         bool confirmContextTransfer = false) =>
@@ -76,6 +121,9 @@ public sealed class EditorialRunner
     {
         ValidateQuestion(query);
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) throw new InvalidOperationException("Editorial runner is busy.");
+        timingStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        usageCall = 0;
+        EditorialTurnStatus? metricOutcome = null;
         try
         {
             var identity = (generation as IEditorialSelectionIdentity)?.SelectionIdentity;
@@ -104,6 +152,7 @@ public sealed class EditorialRunner
                 ContextTransferConfirmed = !transferFrom.IsEmpty && confirmContextTransfer,
                 ContextTransferFrom = transferFrom
             }));
+            try { metrics?.Begin(Current.Turn, timingStart); } catch { }
             PacketUpdated?.Invoke(Current);
             var halted = RecoveryRequired;
             var cancelled = cancellationToken.IsCancellationRequested;
@@ -162,9 +211,10 @@ public sealed class EditorialRunner
                 Current.Responses.IsEmpty ? TurnStatus.Failed : TurnStatus.Partial :
                 cancelled ? TurnStatus.Cancelled :
                 failed ? Current.Responses.IsEmpty ? TurnStatus.Failed : TurnStatus.Partial : TurnStatus.Completed });
+            metricOutcome = (EditorialTurnStatus)Current.Status;
             return Current;
         }
-        finally { Volatile.Write(ref busy, 0); }
+        finally { try { metrics?.End(metricOutcome); } catch { } Volatile.Write(ref busy, 0); }
     }
 
     private string Skip(EditorialStage stage, string reason) { Stage(stage, StageStatus.Skipped, reason); return reason; }
@@ -192,7 +242,8 @@ public sealed class EditorialRunner
         if (generation is IIncrementalEditorialGeneration incremental)
         {
             var accumulated = new System.Text.StringBuilder();
-            answer = await incremental.ComposeIncrementallyAsync(stage, projection.Request, fragment =>
+            var first = 0;
+            answer = await ModelCall(stage, () => incremental.ComposeIncrementallyAsync(stage, projection.Request, fragment =>
             {
                 if (string.IsNullOrEmpty(fragment)) return;
                 string snapshot;
@@ -203,10 +254,13 @@ public sealed class EditorialRunner
                     snapshot = accumulated.ToString();
                 }
                 if (EditorialText.Safe(snapshot, policy.MaxResponse))
+                {
+                    if (Interlocked.Exchange(ref first, 1) == 0) Trace("first_displayable_fragment", stage);
                     ResponseProgress?.Invoke(stage, snapshot);
-            }, token).ConfigureAwait(false);
+                }
+            }, token)).ConfigureAwait(false);
         }
-        else answer = await generation.ComposeAsync(stage, projection.Request, token).ConfigureAwait(false);
+        else answer = await ModelCall(stage, () => generation.ComposeAsync(stage, projection.Request, token)).ConfigureAwait(false);
         Guard(token); // A late cancellation never accepts generated output.
         EditorialProjectionBuilder.ValidateAnswer(answer, projection, policy);
         Save(Current with
@@ -238,7 +292,7 @@ public sealed class EditorialRunner
                 var projection = Project(stage, p.Offers, token);
                 if (projection.Sources.IsEmpty) return Skip(stage, "no_fitting_offers");
                 Guard(token);
-                var selection = await generation.SelectAsync(projection.Request, token).ConfigureAwait(false);
+                var selection = await ModelCall(stage, () => generation.SelectAsync(projection.Request, token)).ConfigureAwait(false);
                 Guard(token);
                 EditorialProjectionBuilder.ValidateSelection(selection, projection, policy);
                 var selected = selection.Handles.Select(h => projection.Sources.Single(e => e.Handle == h).Source).ToImmutableArray();

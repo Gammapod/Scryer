@@ -37,6 +37,7 @@ public sealed class OpenRouterEditorialProvider : IIncrementalEditorialJsonProvi
     private async Task<string> GenerateCoreAsync(EditorialWireRequest request, Action<string>? onText,
         CancellationToken cancellationToken)
     {
+        EditorialUsage.Selected("openrouter", model);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -136,8 +137,14 @@ public sealed class OpenRouterEditorialProvider : IIncrementalEditorialJsonProvi
             var root = doc.RootElement;
             Object(root);
             if (Present(root, "error")) throw new EditorialException(EditorialFailure.Provider, "openrouter_api_error");
+            if (root.TryGetProperty("usage", out var usage)) EditorialUsage.Capture(usage, true);
             if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
-                choices.GetArrayLength() != 1) throw Invalid();
+                choices.GetArrayLength() > 1) throw Invalid();
+            if (choices.GetArrayLength() == 0)
+            {
+                if (!root.TryGetProperty("usage", out _)) throw Invalid();
+                continue;
+            }
             var choice = choices[0];
             Object(choice);
             if (Present(choice, "finish_reason"))

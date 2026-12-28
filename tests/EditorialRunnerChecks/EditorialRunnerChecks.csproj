@@ -8,6 +8,11 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Scryer.Contracts/Scryer.Contracts.csproj" />
     <Compile Include="../../src/Scryer/ArticleEditorialMetadata.cs" Link="Editorial/ArticleEditorialMetadata.cs" />
+    <Compile Include="../../src/Scryer/ScryException.cs" Link="ScryException.cs" />
+    <Compile Include="../../src/Scryer/ChatGptProviderErrors.cs" Link="ChatGptProviderErrors.cs" />
+    <Compile Include="../../src/Scryer/ChatGptResponseStream.cs" Link="ChatGptResponseStream.cs" />
+    <Compile Include="../../src/Scryer/Editorial/ChatGptEditorialProvider.cs" Link="ChatGptEditorialProvider.cs" />
+    <Compile Include="../../src/Scryer/Editorial/OpenRouterEditorialProvider.cs" Link="OpenRouterEditorialProvider.cs" />
     <Compile Include="../../src/Scryer/Editorial/Editorial*.cs" Link="Editorial/%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../src/Scryer/prompts/editorial/*.md" LogicalName="Scryer.EditorialPrompts.%(Filename)%(Extension)" />
     <Compile Include="../../src/Scryer/Editorial/CliEditorialTurnCommand.cs" Link="Editorial/CliEditorialTurnCommand.cs" />

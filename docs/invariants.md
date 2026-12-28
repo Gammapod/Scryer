@@ -40,6 +40,184 @@ this trace remains authoritative for named invariants and verification scope.
 
 ## Commands and session
 
+### EDITORIAL-METRICS — Optional session-local recent-turn report
+
+Set `SCRYER_EDITORIAL_METRICS=1` before constructing the editorial runner to
+collect a read-only in-memory snapshot independently of both stderr experiments.
+It is disabled by default. `IEditorialMetricsSession.EditorialMetrics` on the
+desktop session and its settings coordinator returns a detached snapshot; callers
+can read it after attaching or later, but it does not publish change notifications.
+It retains at most ten ended runner turns, including failed and cancelled
+turns and unexpectedly interrupted turns; pre-packet rejection and in-progress turns
+are excluded. `RecentTurns` exposes that window with `Completion` and nullable
+final `Outcome`. An exception escaping after packet creation marks the entry
+`Interrupted`, even if the packet had just been updated; no exception details are
+stored. `RecentCompletedTurns` contains only finalized entries in that same
+window. The report has
+per-stage status and monotonic start/end and first safe provisional-fragment
+times, and entered generation calls with outcomes, duration, selected adapter/model
+and nullable allowlisted usage. A skipped stage has no call. Call success does
+not imply response validation. Model identity has the same filtering and privacy
+caveats as EDITORIAL-USAGE. No extra provider request is made.
+
+The original turn duration and first provisional ranges cover finalized entries
+in the window, with at most one earliest fragment per turn. `StageSummaries`
+and `CallSummary` cover observed stages and calls across all entries in the
+window, including interrupted turns: they report status counts, per-stage and
+per-call duration sample count/median/minimum/maximum, and per-stage first
+provisional timing from turn entry. Stage duration requires both start and end;
+a skipped-before-entry or interrupted stage without both contributes no duration.
+Each stage summary includes call counts, outcomes and duration as well as
+per-field input, output, cached and reasoning token and reported-cost totals;
+the overall call summary has the same measures. Every total has a sample count,
+and excludes unknown values rather than treating them as zero. A total is null
+when there are no known samples or decimal addition overflows. Reported cost is
+provider-reported, may be incomplete, and is not a verified billing figure.
+Stages with no observation are omitted. These do not measure
+rendering or isolate network latency. No question, response, source, exception,
+credential or path is intentionally retained; timing, usage and selected model
+still reveal activity and configuration, and this is not a privacy guarantee.
+The report lives only as long as the session/runner and is not persisted by the
+application. Collection and snapshot failures are nonfatal; a failed snapshot
+returns disabled. The experimental desktop Turn metrics button in Debug opens a
+panel that pulls this contract on opening and refresh, and after awaited editorial
+submissions and offer selections. Its stage table compares the latest ended turn
+against host-computed prior baseline medians with sample counts for stage/call
+duration, input/output tokens and call-start-to-first-safe-provisional timing;
+selected provider/model is shown where available. An experimental stage-duration
+line graph uses the same bounded ten-ended-turn snapshot, with one series per
+stage and toggles that rescale the shared y axis. Skipped or unavailable values
+are gaps; measured observations from failed and interrupted turns remain visible.
+Points have hover tooltips and point buttons; a selectable text list is also
+available. Selection shows the chosen turn and stage's observed status and
+duration and each call's outcome, provider, model, input, output, reasoning and
+cached tokens, and first safe provisional interval. Unknown values remain null,
+not zero. Details show host-provided recent baseline medians with sample counts:
+the preceding ended turns exclude the latest, so the baseline can include a
+historical selected turn. Stage duration samples may include skipped or failed
+stages with observed durations. Selection can expire as the bounded snapshot
+rolls forward. An expandable secondary total
+duration bar chart presents recent ended turns with durations and outcome text;
+bars start at zero and scale to the longest shown.
+Expandable recent-turn details include failed and interrupted turns. There is no
+export or new provider call. No automatic
+notification is supplied for changes from another attachment. It is not telemetry.
+
+The optional `Comparison` provides the latest ended turn and a baseline of
+the preceding zero to nine ended turns, excluding the latest. Interrupted and
+failed entries remain visible. Baseline stages and calls include outcome counts
+and sample-counted medians for durations and input/output tokens; absent
+observations have null ranges/medians, not zero. The latest turn retains its
+per-call selected identity subject to the existing identity filter.
+Each call additionally has a nullable first-safe-provisional interval measured
+from call entry, only when exactly one call was observed in that stage and the
+stage's first fragment falls within that call. Ambiguous or absent fragments are
+unknown. Baseline call summaries include sample-counted medians of those intervals.
+This is not the existing turn-entry fragment time, screen time, or provider TTFT.
+Disabled snapshots have null `Comparison`; enabled empty snapshots have a null
+latest and an empty baseline.
+
+**Tests:** `tests/EditorialRunnerChecks` checks `METRICS rolling snapshot and
+privacy`, `METRICS failure cancellation and disabled`, `METRICS optional usage
+is per call`, and `METRICS selected identity without stderr`;
+`tests/EditorialDesktopChecks` checks `late attachment
+reads session-local metrics`. These are synthetic or mocked checks, not live
+usage availability, billing accuracy, rendering or a confidentiality audit.
+`tests/EditorialRunnerChecks` also checks `METRICS aggregate window statistics`,
+`METRICS aggregate partial usage and overflow`, and `METRICS interrupted runner
+is not completed`; these cover deterministic aggregation, eviction, incomplete
+usage, overflow, immutable snapshots and a synthetic escaped observer exception.
+`tests/FrontendBoundaryChecks` checks `CONTRACT editorial metrics report states
+and values passed` using synthetic presentation fixtures. It does not exercise
+native window interaction, rendering, or mixed collector-produced data end to end.
+The synthetic `CONTRACT turn duration chart presentation passed` and
+`CONTRACT stage duration line chart points passed` checks cover chart presentation
+data, not native rendering, input, accessibility or live provider behavior.
+`CONTRACT selected stage point details passed` covers selected-point presentation
+with synthetic fixtures, not native interaction, rendering or accessibility.
+`CONTRACT stage chart decoration preserves point selection passed` checks synthetic
+chart decoration hit-test settings, not native input, rendering or contrast.
+`tests/EditorialRunnerChecks` checks `METRICS latest versus preceding baseline`
+with synthetic timestamps, partial usage, eviction, failures, interruption and
+ambiguous multiple calls; it does not establish live fragment timing or rendering.
+
+### EDITORIAL-TIMING — Opt-in local structured timing experiment
+
+Set `SCRYER_EDITORIAL_TIMING=1` in the CLI or desktop process environment before
+constructing its editorial runner to write `[editorial-timing]` JSON lines to
+standard error. It is off by default. Each line contains only a fixed event name,
+numeric stage and optional numeric status, and monotonic milliseconds since runner
+turn entry. Running stages emit start and terminal events; stages skipped or
+cancelled before entry emit terminal events only. Model start/end brackets the
+runner's generation interface, not necessarily a single transport request; its
+end outcome describes the call, not subsequent validation. Incremental answers
+emit the first safe provisional fragment event per stage, if available; buffered
+generation and unsupported streams do not. This is before any UI rendering and
+does not establish time to visible pixels. Pre-packet rejection has no events.
+
+No content, paths, identities, credentials, usage, diagnostic details or network
+operations are added. Timing and stages reveal activity patterns. There is no
+application-managed file or retention; stderr may be absent in desktop launches
+or redirected and retained by the user or host. Synchronous output may add latency
+or block on an unresponsive destination; exceptions are swallowed. Concurrent
+process output may interleave, and no cross-process correlation is provided. This
+is an experiment, not a privacy guarantee or production telemetry system.
+
+**Tests:** `tests/EditorialRunnerChecks` checks `TIMING fixed events and first
+fragment`, `TIMING skipped and cancelled stages`, `TIMING sink failure is
+nonfatal`, `TIMING opt-in stderr schema`, and `TIMING model cancellation outcome`
+with synthetic sources and generators. They do not test native desktop stderr,
+live providers, actual rendering, hostile sinks or arbitrary output redirection.
+
+### EDITORIAL-USAGE — Opt-in local provider usage experiment
+
+Set `SCRYER_EDITORIAL_USAGE=1` in the CLI or desktop process environment to emit
+`[editorial-usage]` JSON lines to stderr for runner generation calls. It is off
+by default and independent of `SCRYER_EDITORIAL_TIMING`. Each line has runner-local
+turn and per-turn call numbers, numeric stage and call outcome, start milliseconds
+from turn entry and call duration; these bracket the generation interface, not
+necessarily a single HTTP request or validation. ChatGPT Responses completed
+events and OpenRouter streaming usage (including empty-choice usage events) supply
+allowlisted nonnegative input, output, cached and reasoning token counts, and
+OpenRouter's reported cost when present. Null means unknown, not zero. Cost is
+provider-reported, not an independently verified price or billing total. No
+extra request or provider selection change is made. Direct adapter calls outside
+a runner scope do not produce lines; unsupported transports have unknown values.
+Failures and cancellations emit a line when the runner call was entered, potentially
+with partial usage. Optional metadata is not required for success. Each usage line
+also contains `Provider` and `Model`: the fixed provider name and exact configured
+model captured at the application-owned selected adapter, not a provider response.
+Both are null if no supported adapter was reached; the provider can be known while
+the model is null if its identifier is empty, over 256 characters, or contains
+characters outside ASCII letters, digits, `-`, `_`, `.`, `/` and `:`. An unknown
+model is not truncated or replaced with a different selection. The CLI ChatGPT
+adapter captures its configured choice before refresh/catalog; actual inference may
+not occur. These fields do not drive selection, validation or retries.
+
+The output contains no response contents, request identifiers, paths or credential
+fields. Model identifiers themselves can reveal configuration and may contain
+sensitive text if misconfigured; inspect logs before sharing. Turn numbers are runner-local and not globally unique;
+concurrent output can interleave. Token counts, cost, stage and timing reveal
+activity patterns. Stderr can be unavailable or redirected and retained externally;
+there is no application-managed retention. Synchronous writes can block or add
+latency; write exceptions are swallowed. This is not a privacy guarantee.
+
+**Tests:** `tests/EditorialChatGptChecks` checks `CHATGPT optional streaming usage
+is bounded and nonintrusive`; `tests/EditorialOpenRouterChecks` checks
+`OPENROUTER optional streaming usage and empty choices`, with mocked HTTP and
+synthetic valid, malformed and null metadata. The same projects check `CHATGPT
+usage remains unknown on failure and cancellation` and `OPENROUTER usage remains
+optional on failure and cancellation`, using failed streams and pre-cancelled
+calls. `tests/EditorialRunnerChecks`
+checks `USAGE opt-in call schema failure and cancellation` and `USAGE selected
+adapter identity and unsafe model`, and `USAGE invalid diagnostic element is
+nonfatal` using synthetic generators and failing mocked
+HTTP. Timing events do not carry identity or correlation IDs; simultaneous
+timing/usage streams cannot be reliably joined across concurrent runners. These
+checks do not establish live usage availability, billing accuracy,
+native desktop stderr, arbitrary redirection, or end-to-end runner/provider
+failure and in-flight cancellation usage capture.
+
 ### PROVIDER-COORDINATION — Provider-capable entry points
 CLI interactive sessions hold the exclusive lease through their lifetime and guard
 each selected provider action against recovery. `--chatgpt-models` holds it through
@@ -58,7 +236,7 @@ and plain offline resolve without startup`, `CLI unknown command blocked;
 synthetic offline command remains`, `QUARANTINE CLI version remains
 local`.
 These checks use synthetic arguments and local processes, not providers.
-The broader `tests/Scryer.Tests` passes 526 checks with a test-only executable
+The broader `tests/Scryer.Tests` passes 529 checks with a test-only executable
 compiled from production CLI startup source. Its CLI subprocess checks use fresh
 synthetic settings roots, disable system credentials and deny provider HTTP.
 This is not a test of production user-directory resolution, live provider behavior,

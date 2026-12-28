@@ -90,7 +90,7 @@ public interface IPreparedProvider : IDisposable
 // All access to the enclosed session and backend must go through this wrapper.
 // Calls are rejected while another action/settings operation is in progress.
 public sealed class ProviderSettingsCoordinator(IInquirySession session, IProviderSettingsBackend backend, TimeSpan? proposalLifetime = null)
-    : IInquirySession, IEditorialInquirySession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
+    : IInquirySession, IEditorialInquirySession, IEditorialMetricsSession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly object sync = new();
@@ -113,6 +113,8 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
             () => new SavedProviderCapabilities(this, OperatingSystem.IsWindows()));
 
     public InquiryView Attach() => session.Attach();
+    public EditorialMetricsSnapshot EditorialMetrics =>
+        session is IEditorialMetricsSession metrics ? metrics.EditorialMetrics : new(false, 0, [], null, null);
     public ProviderSettingsSnapshot Snapshot() => backend.Snapshot();
     public bool SupportsRemoval => backend is IProviderRemovalBackend { SupportsRemoval: true };
     public bool SupportsNewAccount => backend is IProviderSetupBackend { SupportsNewAccount: true };

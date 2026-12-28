@@ -33,6 +33,58 @@ string Envelope(string content)
 HttpResponseMessage Response(string json, HttpStatusCode code = HttpStatusCode.OK) =>
     new(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
+await Test("OPENROUTER optional streaming usage and empty choices", async () =>
+{
+    var previous = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_USAGE");
+    Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", "1");
+    try
+    {
+        foreach (var metadata in new[]
+        {
+            """{"prompt_tokens":12,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":4},"completion_tokens_details":{"reasoning_tokens":2},"cost":0.125}""",
+            """{"prompt_tokens":-1,"completion_tokens":"SECRET","prompt_tokens_details":[],"completion_tokens_details":{"reasoning_tokens":1.5},"cost":-1}""",
+            "null"
+        })
+        {
+            var scope = EditorialUsage.Begin(1, 1, EditorialStage.Augury, System.Diagnostics.Stopwatch.GetTimestamp())!;
+            var body = Envelope(Selection).Replace("data: [DONE]", "data: {\"choices\":[],\"usage\":" + metadata + "}\n\ndata: [DONE]");
+            using var handler = new Handler((_, _) => Task.FromResult(Response(body)));
+            using var client = new HttpClient(handler);
+            var result = await new OpenRouterEditorialProvider(client, "fixture-key", "fixture/model").GenerateAsync(wire, default);
+            Assert(result == Selection && handler.Calls == 1);
+            if (metadata.StartsWith("{\"prompt_tokens\":12"))
+                Assert(scope.Input == 12 && scope.Output == 3 && scope.Cached == 4 && scope.Reasoning == 2 && scope.Cost == 0.125m);
+            else Assert(scope.Input is null && scope.Output is null && scope.Cached is null && scope.Reasoning is null && scope.Cost is null);
+            EditorialUsage.End(scope, StageStatus.Succeeded);
+        }
+    }
+    finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", previous); }
+});
+
+await Test("OPENROUTER usage remains optional on failure and cancellation", async () =>
+{
+    var previous = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_USAGE");
+    Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", "1");
+    try
+    {
+        var scope = EditorialUsage.Begin(1, 1, EditorialStage.Augury, System.Diagnostics.Stopwatch.GetTimestamp())!;
+        using var handler = new Handler((_, _) => Task.FromResult(Response(
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":7}}\n\ndata: {\"error\":{}}\n\n")));
+        using var client = new HttpClient(handler);
+        await Reject(() => new OpenRouterEditorialProvider(client, "fixture-key", "fixture/model").GenerateAsync(wire, default), EditorialFailure.Provider);
+        Assert(scope.Input == 7 && scope.Output is null && handler.Calls == 1);
+        EditorialUsage.End(scope, StageStatus.Failed);
+        scope = EditorialUsage.Begin(1, 2, EditorialStage.Augury, System.Diagnostics.Stopwatch.GetTimestamp())!;
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        try { await new OpenRouterEditorialProvider(client, "fixture-key", "fixture/model").GenerateAsync(wire, cts.Token); throw new Exception("Expected cancellation."); }
+        catch (OperationCanceledException) { }
+        Assert(scope.Input is null && handler.Calls == 1);
+        EditorialUsage.End(scope, StageStatus.Cancelled);
+    }
+    finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", previous); }
+});
+
 await Test("OPENROUTER exact model schema endpoint and no fallback", async () =>
 {
     using var handler = new Handler(async (message, token) =>

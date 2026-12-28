@@ -16,7 +16,7 @@ public static class ChatGptResponseStream
     public static string Read(TextReader reader) => ReadAsync(reader, CancellationToken.None).GetAwaiter().GetResult();
 
     public static async Task<string> ReadAsync(TextReader reader, CancellationToken cancellationToken, string? requestId = null,
-        Action<string>? onDelta = null, Action? onRefusal = null)
+        Action<string>? onDelta = null, Action? onRefusal = null, Action<JsonElement>? onCompleted = null)
     {
         var line = new StringBuilder();
         var data = new StringBuilder();
@@ -49,6 +49,7 @@ public static class ChatGptResponseStream
                     if (type == "response.completed")
                     {
                         if (ContainsRefusal(root)) onRefusal?.Invoke();
+                        onCompleted?.Invoke(root);
                         return output.ToString();
                     }
                     if (type == "response.failed" &&

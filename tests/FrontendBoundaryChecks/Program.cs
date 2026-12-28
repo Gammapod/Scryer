@@ -160,3 +160,98 @@ var recoverableSaved = capability with { SavedConfiguration = new("chatgpt", "ex
 if (ProviderMenuPresentation.CanSwitch(recoverableSaved, false))
     throw new Exception("A provider requiring recovery must not offer switching.");
 Console.WriteLine("CONTRACT credential-only and recovery presentation passed");
+
+var metrics = new EditorialMetricsSnapshot(true, 10,
+    [new(7, 123.5,
+        [new(EditorialTurnStage.Augury, EditorialTurnStageStatus.Failed, 1, 99, null),
+         new(EditorialTurnStage.Scry, EditorialTurnStageStatus.Skipped, null, null, null)],
+        [new(1, EditorialTurnStage.Augury, EditorialTurnStageStatus.Failed, 2, 80,
+            "example", "model/example", 42, null, 0, null, null)])],
+    new(1, 123.5, 123.5, 123.5), null);
+var latestMetrics = metrics.RecentCompletedTurns[0] with { Outcome = EditorialTurnStatus.Failed };
+var priorCalls = new EditorialMetricComparisonCalls(1, [new(EditorialTurnStageStatus.Succeeded, 1)],
+    new(1, 50, 50, 50), new(1, 30), null, null);
+metrics = metrics with
+{
+    RecentTurns = [new EditorialMetricTurn(6, 20, [], []) { Completion = EditorialMetricTurnCompletion.Interrupted }, latestMetrics],
+    Comparison = new(latestMetrics, 1, [new(EditorialTurnStage.Augury, 1,
+        [new(EditorialTurnStageStatus.Succeeded, 1)], new(1, 60, 60, 60), priorCalls)], priorCalls)
+};
+var report = EditorialMetricsPresentation.Build(metrics, true, true);
+var metricsText = string.Join("\n", report.Introduction.Concat(report.Details));
+var augury = report.Rows.Single(r => r.Stage == "Augury");
+var scry = report.Rows.Single(r => r.Stage == "Scry");
+if (!metricsText.Contains("excluding latest") || !metricsText.Contains("in progress") ||
+    !metricsText.Contains("Turn 6 · Interrupted") || !metricsText.Contains("model/example") ||
+    augury.Status != "Failed" || !augury.StageTime.Contains("n=1") ||
+    !augury.Tokens.Contains("42 / Unavailable") || !augury.Tokens.Contains("30 (n=1)") ||
+    !augury.FirstFragment.Contains("Unavailable") || scry.Status != "Skipped" ||
+    !scry.StageTime.Contains("Skipped"))
+    throw new Exception("Comparison must preserve latest outcomes, previous sample counts, missing and skipped values.");
+if (!string.Join("\n", EditorialMetricsPresentation.Build(null, false, false).Introduction).Contains("unsupported") ||
+    !string.Join("\n", EditorialMetricsPresentation.Build(null, true, false).Introduction).Contains("snapshot unavailable") ||
+    !string.Join("\n", EditorialMetricsPresentation.Build(metrics with { Enabled = false }, true, false).Introduction).Contains("disabled or unavailable") ||
+    !string.Join("\n", EditorialMetricsPresentation.Build(metrics with { Comparison = metrics.Comparison! with { Latest = null } }, true, false).Introduction).Contains("No ended"))
+    throw new Exception("Metrics availability and empty states must be explicit.");
+Console.WriteLine("CONTRACT editorial metrics report states and values passed");
+
+var graphTurns = new[]
+{
+    new EditorialMetricTurn(3, 1000, [], []) { Outcome = EditorialTurnStatus.Completed },
+    new EditorialMetricTurn(4, 2000, [], []) { Completion = EditorialMetricTurnCompletion.Interrupted },
+    new EditorialMetricTurn(5, 0, [], []) { Outcome = EditorialTurnStatus.Failed }
+};
+var graph = EditorialMetricsPresentation.TurnHistory(graphTurns);
+if (graph.Count != 3 || graph[0].Turn != 3 || graph[0].RelativeHeight != 0.5 ||
+    graph[1].RelativeHeight != 1 || graph[1].Outcome != "Interrupted" || graph[1].IsComplete ||
+    graph[2].RelativeHeight != 0 || graph[2].Outcome != "Failed" ||
+    EditorialMetricsPresentation.TurnHistory([]).Count != 0 ||
+    EditorialMetricsPresentation.TurnHistory([graphTurns[2]])[0].RelativeHeight != 0)
+    throw new Exception("Turn chart must preserve order, zero baseline and distinct incomplete outcomes.");
+Console.WriteLine("CONTRACT turn duration chart presentation passed");
+
+var lineTurns = new[]
+{
+    new EditorialMetricTurn(10, 1000, [new(EditorialTurnStage.Scry, EditorialTurnStageStatus.Succeeded, 100, 600, null)], []),
+    new EditorialMetricTurn(11, 1000, [new(EditorialTurnStage.Scry, EditorialTurnStageStatus.Skipped, 100, 101, null)], []),
+    new EditorialMetricTurn(12, 1000, [new(EditorialTurnStage.Scry, EditorialTurnStageStatus.Failed, 100, 800, null)], [])
+        { Completion = EditorialMetricTurnCompletion.Interrupted },
+    new EditorialMetricTurn(13, 1000, [], [])
+};
+var stagePoints = EditorialStageChart.Points(lineTurns, EditorialTurnStage.Scry);
+if (stagePoints.Count != 4 || stagePoints[0].Milliseconds != 500 ||
+    stagePoints[1].Milliseconds is not null || stagePoints[1].Outcome != "Skipped" ||
+    stagePoints[2].Milliseconds != 700 || stagePoints[2].Outcome != "Failed" || !stagePoints[2].TurnInterrupted ||
+    stagePoints[3].Milliseconds is not null || stagePoints[3].Outcome != "Not observed")
+    throw new Exception("Stage chart must preserve turn order and gaps, and identify failed/interrupted observations.");
+Console.WriteLine("CONTRACT stage duration line chart points passed");
+
+var selectedDetail = string.Join("\n", EditorialStageDetail.Lines(metrics, 7, EditorialTurnStage.Augury));
+if (!selectedDetail.Contains("Turn 7 · Augury · Failed") ||
+    !selectedDetail.Contains("42") || !selectedDetail.Contains("Output: Unavailable") ||
+    !selectedDetail.Contains("Reasoning: Unavailable") || !selectedDetail.Contains("model/example") ||
+    !selectedDetail.Contains("excluding the latest turn") || !selectedDetail.Contains("n=1") ||
+    !selectedDetail.Contains("can include the selected turn") ||
+    !string.Join("\n", EditorialStageDetail.Lines(metrics, 6, EditorialTurnStage.Scry)).Contains("No generation call") ||
+    !string.Join("\n", EditorialStageDetail.Lines(metrics, 123, EditorialTurnStage.Scry)).Contains("no longer"))
+    throw new Exception("Selected point must preserve stage identity, sample coverage, missing usage and expired selection.");
+Console.WriteLine("CONTRACT selected stage point details passed");
+
+var chartTurns = new[]
+{
+    new EditorialMetricTurn(1, 1000, [new(EditorialTurnStage.Scry, EditorialTurnStageStatus.Succeeded, 0, 500, null)], []),
+    new EditorialMetricTurn(2, 1000, [new(EditorialTurnStage.Scry, EditorialTurnStageStatus.Succeeded, 0, 700, null)], [])
+};
+(int Turn, EditorialTurnStage Stage)? chartSelection = null;
+var chartControl = (StackPanel)EditorialStageChart.Create(chartTurns, Brushes.White,
+    new HashSet<EditorialTurnStage> { EditorialTurnStage.Scry }, (turn, stage) => chartSelection = (turn, stage));
+var chartScroll = chartControl.Children.OfType<ScrollViewer>().Single();
+var chartCanvas = (Canvas)chartScroll.Content!;
+var drawnLines = chartCanvas.Children.OfType<Avalonia.Controls.Shapes.Line>().ToArray();
+var chartPoints = chartCanvas.Children.OfType<Button>().ToArray();
+if (drawnLines.Length == 0 || drawnLines.Any(line => line.IsHitTestVisible) || chartPoints.Length != 2)
+    throw new Exception("Chart decoration must not intercept point input.");
+chartPoints[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+if (chartSelection != (2, EditorialTurnStage.Scry))
+    throw new Exception("Selecting a point must retain its exact turn and stage.");
+Console.WriteLine("CONTRACT stage chart decoration preserves point selection passed");

@@ -14,9 +14,63 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `5b3f02d` — documentation cleanup.
+**Latest existing commit:** `b117604` — Clickable oracle results.
 
 ## Now
+
+### Editorial timing experiment
+
+- An opt-in in-memory recent-turn metrics snapshot is available through
+  `IEditorialMetricsSession` independently of stderr; see `EDITORIAL-METRICS`
+  for its ten-turn window, backend-calculated stage/call aggregates, interrupted
+  turn status, pull interface, test trace and limitations. The desktop Debug
+  Turn metrics view presents the latest ended turn against preceding baseline
+  medians with sample counts, an experimental stage-duration line graph, an
+  expandable secondary zero-baseline total-duration bar chart, and expandable
+  recent-turn details. The line graph uses one series per stage; toggles rescale
+  its shared y axis, skipped or unavailable observations are gaps, and measured
+  failed or interrupted observations remain. Point buttons and a selectable text
+  list open turn/stage details, including observed status and duration, each call's
+  outcome, provider/model, input/output/reasoning/cached tokens and first safe
+  provisional interval. Unknown values are not zero. The host-provided recent
+  baseline medians have sample counts and exclude the latest ended turn; they can
+  include a historical selection, and stage durations can include observed skipped
+  or failed stages. A selection may expire as the window rolls forward. Points
+  also have hover tooltips. The charts use the existing bounded ten-ended-turn snapshot,
+  make no new provider calls, and have no export. The view refreshes after editorial actions; synthetic
+  `FrontendBoundaryChecks` includes `CONTRACT turn duration chart presentation
+  passed`, `CONTRACT stage duration line chart points passed`, and
+  `CONTRACT selected stage point details passed`.
+  `CONTRACT stage chart decoration preserves point selection passed` checks
+  synthetic decoration hit-test settings; native input, rendering and contrast
+  remain unverified.
+  Accessibility, interaction, live provider behavior and
+  collector-to-view mixed interruption behavior remain unverified. Do not imply
+  complete usage or billing accuracy.
+- Backend comparison snapshots separate the latest ended turn from the
+  preceding bounded baseline and include sample-counted call, stage and safe
+  fragment timing medians. `EditorialRunnerChecks` passes 44 and
+  `FrontendBoundaryChecks` passes offline synthetic checks; no live provider,
+  vault, native interaction or rendering evaluation was performed.
+  Sequential offline `EditorialDesktopChecks`, `DesktopHostChecks`,
+  `ProviderCoordinatorChecks`, both editorial adapter checks, `Scryer.Tests`
+  (529 checks) and `TwoCallChecks` also passed. Existing NU1903, CS9113 and
+  test-host CS0162 warnings remain.
+- An opt-in, content-free stderr timing experiment now covers runner stages,
+  generation calls and the first eligible provisional fragment. See
+  `EDITORIAL-TIMING` in [invariants](invariants.md) for activation, actual named
+  synthetic checks and limitations. Assess usefulness and desktop stderr
+  accessibility before considering a persistent or richer diagnostic facility;
+  timing reveals activity and is not evidence of rendering or provider latency.
+- A separate opt-in stderr usage experiment captures allowlisted optional
+  streaming metadata from both editorial adapters and associates it with runner
+  calls. Its existing call lines now include safe bounded selected adapter/model
+  identifiers where available; timing lines remain separate and cannot reliably
+  be joined across concurrent runners. See `EDITORIAL-USAGE` for activation,
+  privacy caveats, named synthetic checks, null semantics and operational limitations. Evaluate usefulness, stderr access,
+  real provider shapes and billing accuracy separately before expanding it.
+- Provider caching remains unevaluated; review semantic, safety and
+  provider-specific implications before proposing a production change.
 
 ### Documentation migration
 

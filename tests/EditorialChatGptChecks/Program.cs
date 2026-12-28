@@ -27,6 +27,58 @@ string Stream(string content, string terminal = "response.completed") =>
 HttpResponseMessage StreamResponse(string content) =>
     new(HttpStatusCode.OK) { Content = new StringContent(content, Encoding.UTF8, "text/event-stream") };
 
+await Test("CHATGPT optional streaming usage is bounded and nonintrusive", async () =>
+{
+    var previous = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_USAGE");
+    Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", "1");
+    try
+    {
+        foreach (var metadata in new[]
+        {
+            """{"input_tokens":12,"output_tokens":3,"input_tokens_details":{"cached_tokens":4},"output_tokens_details":{"reasoning_tokens":2}}""",
+            """{"input_tokens":-1,"output_tokens":"SECRET","input_tokens_details":[],"output_tokens_details":{"reasoning_tokens":1.5}}""",
+            "null"
+        })
+        {
+            var scope = EditorialUsage.Begin(1, 1, EditorialStage.Augury, System.Diagnostics.Stopwatch.GetTimestamp())!;
+            var body = Event(new { type = "response.output_text.delta", delta = Selection }) +
+                EventJson("""{"type":"response.completed","response":{"usage":""" + metadata + "}}");
+            using var handler = new Handler((_, _) => Task.FromResult(StreamResponse(body)));
+            using var client = new HttpClient(handler);
+            var result = await new ChatGptEditorialProvider(client, "synthetic-access-token", "fixture/model").GenerateAsync(wire, default);
+            Assert(result == Selection && handler.Calls == 1);
+            if (metadata.StartsWith("{\"input_tokens\":12"))
+                Assert(scope.Input == 12 && scope.Output == 3 && scope.Cached == 4 && scope.Reasoning == 2);
+            else Assert(scope.Input is null && scope.Output is null && scope.Cached is null && scope.Reasoning is null);
+            EditorialUsage.End(scope, StageStatus.Succeeded);
+        }
+    }
+    finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", previous); }
+});
+
+await Test("CHATGPT usage remains unknown on failure and cancellation", async () =>
+{
+    var previous = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_USAGE");
+    Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", "1");
+    try
+    {
+        var scope = EditorialUsage.Begin(1, 1, EditorialStage.Augury, System.Diagnostics.Stopwatch.GetTimestamp())!;
+        using var handler = new Handler((_, _) => Task.FromResult(StreamResponse(Event(new { type = "response.failed" }))));
+        using var client = new HttpClient(handler);
+        await Reject(() => new ChatGptEditorialProvider(client, "synthetic-access-token", "fixture/model").GenerateAsync(wire, default), EditorialFailure.Provider);
+        Assert(scope.Input is null && scope.Output is null && handler.Calls == 1);
+        EditorialUsage.End(scope, StageStatus.Failed);
+        scope = EditorialUsage.Begin(1, 2, EditorialStage.Augury, System.Diagnostics.Stopwatch.GetTimestamp())!;
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        try { await new ChatGptEditorialProvider(client, "synthetic-access-token", "fixture/model").GenerateAsync(wire, cts.Token); throw new Exception("Expected cancellation."); }
+        catch (OperationCanceledException) { }
+        Assert(scope.Input is null && handler.Calls == 1);
+        EditorialUsage.End(scope, StageStatus.Cancelled);
+    }
+    finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_USAGE", previous); }
+});
+
 await Test("CHATGPT exact Responses API model uses buffered streaming and no storage", async () =>
 {
     using var handler = new Handler(async (message, token) =>
