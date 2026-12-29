@@ -14,13 +14,13 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `7141d6c` — Add opt-in editorial turn metrics experiment.
+**Latest existing commit:** `d4fdd76` — fixed build warnings and updated version.
 
 ## Now
 
 ### Version and build maintenance
 
-- The working tree updates the CLI and desktop versions to 0.6.0, YamlDotNet
+- The latest commit updates the CLI and desktop versions to 0.6.0, YamlDotNet
   to 18.1.2 for GHSA-r5w3-c3gf-w53h and the desktop's transitive
   Tmds.DBus.Protocol to 0.21.3 for GHSA-xrw6-gwf8-vvr9. CLI, desktop and
   offline test builds cleared the observed warnings. `Scryer.Tests` (529
@@ -93,10 +93,23 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   Verification: 25 `EditorialRunnerChecks` pass offline; active documentation
   links and anchors and the archive inventory were checked. No live provider
   or vault evaluation was performed.
-- Once documentation cleanup is complete, plan deprecation and removal of the
-  old scry commands and routing rules in favor of the editorial workflow. They
-  remain implemented until separately changed and verified. Preserve explicit
-  command semantics, consent, recovery and evidence boundaries during migration.
+- CLI migration in the working tree routes inquiries to editorial, retains local
+  scour/read, and retires other legacy CLI commands. Desktop and headless legacy
+  paths remain; review their eventual removal separately, preserving consent,
+  recovery and evidence boundaries. Offline `EditorialCliRoutingChecks`,
+  `EditorialRunnerChecks` (44), `Scryer.Tests` (530), and `TwoCallChecks` pass.
+  These do not establish live provider compatibility or native behavior.
+  Documentation migration review remains open.
+- Desktop debug controls now offer Scour and Editorial, not legacy inquiry modes.
+  `FrontendBoundaryChecks` and the desktop view build pass offline; native input
+  and rendering of the changed controls are unverified. Legacy session contracts
+  and engine paths still exist, including direct headless access. Remove those in
+  a separate tested slice while retaining record search/selection, editorial offers,
+  session lifecycle, provider coordination and shared response presentation.
+- CLI editorial approval is now session-scoped per exact provider/model rather
+  than per turn; transfer of prior packet context still needs separate approval.
+  `EditorialRunnerChecks` (44) and `EditorialCliRoutingChecks` pass offline with
+  synthetic providers and fixtures; live behavior remains untested.
 
 ### Editorial opening turn
 

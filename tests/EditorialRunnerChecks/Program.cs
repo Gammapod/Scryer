@@ -66,7 +66,7 @@ var checks = new (string Name, Func<Task> Run)[]
     ("invalid source graph and search results fail closed", Checks.Sources),
     ("provider/model changes require explicit packet-context transfer confirmation", Checks.ContextTransfer),
     ("bound transfer checks exact prior and destination identities at runner start", Checks.BoundTransfer),
-    ("CLI editorial command requires provider disclosure and confirmed context transfer", Checks.CliConsent),
+    ("CLI editorial session approval and confirmed context transfer", Checks.CliConsent),
     ("CLI editorial failures expose only safe provider codes and validated request references", Checks.CliDiagnostic),
     ("editorial topic labels resolve exact stage-local identities", Checks.TopicLabels),
     ("CLI shows resolved editorial citations and Oracle topics", Checks.CliTopics),
@@ -1205,7 +1205,7 @@ static class Checks
         selected.Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"is_followup":false,"hypothetical":null}"""); };
         var commandOutput = new StringWriter();
         var command = new CliEditorialTurnCommand(() => { sourceCreates++; return Fixtures.Basic(); }, () => selected, () => { },
-            new StringReader("n\ny\ny\nn\ny\ny\n"), commandOutput);
+            new StringReader("n\ny\ny\nn\ny\n"), commandOutput);
         command.Execute("synthetic question");
         Equal(0, calls);
         Equal(0, sourceCreates);
@@ -1213,15 +1213,17 @@ static class Checks
         Equal(1, calls);
         Equal(1, sourceCreates);
         True(commandOutput.ToString().Contains("bounded selected package excerpts"));
+        command.Execute("another synthetic question");
+        Equal(2, calls);
 
         selected = new WireProvider("chatgpt:fixture-b")
         {
             Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"is_followup":false,"hypothetical":null}"""); }
         };
         command.Execute("next synthetic question");
-        Equal(1, calls);
-        command.Execute("next synthetic question");
         Equal(2, calls);
+        command.Execute("next synthetic question");
+        Equal(3, calls);
         True(commandOutput.ToString().Contains("Recent packet chat context will also be sent"));
         return Task.CompletedTask;
     }

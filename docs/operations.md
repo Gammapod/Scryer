@@ -27,23 +27,22 @@ with `--vault`. Bundled feedback builds use their embedded package by default.
 `--version` exits independently; its revision does not prove a clean working tree
 or identify bundled content. Aethernet is fictional interface framing.
 
-At the prompt, `help`, `connect`, `exit` and
-`editorial_turn <question>` are available. The editorial command runs the
+At the prompt, ordinary input or `editorial_scry <question>` runs the editorial
+workflow; `editorial_turn` remains an alias. `help`, `connect`, `disconnect`,
+`scour`, `read` and `exit` are also available. The editorial command runs the
 experimental packet workflow with bounded excerpts and a separate in-memory
-history. It asks before each turn and again before transferring prior packet
-context to a different provider/model; it may make multiple calls, does not
+history. It asks once per provider/model per session before sending editorial
+content and separately before transferring prior packet context to a different
+provider/model; it may make multiple calls, does not
 retry or fall back, and loses history on exit. Broad live provider/schema
 compatibility is not established. After a turn it shows read-only resolved
 citation labels and Oracle topic labels when available; they are not selectable
 yet. See the [editorial workflow](editorial-workflow.md)
 and [invariants](invariants.md).
 
-Legacy `scry`, `scour`, `read`, `speculate`, `apocrypha`, `oracle`, and
-`preview-oracle` commands remain implemented but are intended for deprecation;
-do not assume they are the future workflow. Unrecognized ordinary input defaults
-to a scry unless the optional Ollama decision parser is enabled. `help`, `scour`,
-`read`, `scry --help`, `preview-oracle`, and `exit` do not call a model.
-Some legacy flows can trigger additional automatic provider calls.
+Legacy CLI `scry`, `speculate`, `apocrypha`, `oracle`, and `preview-oracle`
+return local retirement guidance; they do not run a turn. `scour` and `read`
+remain local record commands. Legacy paths remain in use by other hosts.
 
 The experimental desktop host can be launched from the workspace root with:
 
@@ -111,9 +110,8 @@ ChatGPT model settings disable its legacy provisional display, use default
 reasoning and refuse changes. Investigate and repair the relevant settings file
 independently; this is not permission to remove a credential recovery marker.
 
-`--ollama-decision <local-model>` enables an experimental local intent parser at
-`127.0.0.1:11434`; `:cloud` models are rejected. It can misclassify input and
-does not change the answer provider. See historical provider details below for
+`--ollama-decision` is rejected; CLI routing does not use an intent parser.
+See historical provider details below for
 platform, per-model reasoning, and streaming settings.
 
 ## Disclosure and local data

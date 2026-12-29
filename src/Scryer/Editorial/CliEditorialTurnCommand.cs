@@ -1,6 +1,6 @@
 namespace Scryer.Editorial;
 
-/// <summary>Explicit CLI opt-in for one packet turn; runner history is session-local.</summary>
+/// <summary>CLI provider approval and packet history are session-local.</summary>
 public sealed class CliEditorialTurnCommand(
     Func<IEditorialSources> createSources,
     Func<IEditorialJsonProvider?> selectedProvider,
@@ -9,6 +9,8 @@ public sealed class CliEditorialTurnCommand(
     TextWriter output)
 {
     private EditorialRunner? runner;
+    private readonly HashSet<string> approvedSelections = new(StringComparer.Ordinal);
+    private IEditorialJsonProvider? approvedTurnProvider;
 
     public void Execute(string query)
     {
@@ -30,8 +32,12 @@ public sealed class CliEditorialTurnCommand(
             return;
         }
 
-        output.WriteLine($"This turn sends the question, bounded selected package excerpts, and recent editorial chat to {identity}.");
-        if (!Confirm("Send this editorial turn? [y/N] ")) return;
+        if (!approvedSelections.Contains(identity))
+        {
+            output.WriteLine($"Editorial turns in this session send questions, bounded selected package excerpts, and recent editorial chat to {identity}.");
+            if (!Confirm("Allow editorial turns to this provider/model for this session? [y/N] ")) return;
+            approvedSelections.Add(identity);
+        }
 
         var prior = runner is null || runner.Packets.IsEmpty
             ? null : runner.Packets[^1].ProviderSelection ?? "unbound";
@@ -45,8 +51,13 @@ public sealed class CliEditorialTurnCommand(
         EditorialPacket packet;
         try
         {
+            approvedTurnProvider = provider;
             runner ??= new EditorialRunner(createSources(),
-                new EditorialGuardedGeneration(selectedProvider, ensureHealthy));
+                new EditorialGuardedGeneration(() =>
+                {
+                    var current = selectedProvider();
+                    return ReferenceEquals(current, approvedTurnProvider) ? current : null;
+                }, ensureHealthy));
             packet = runner.RunAsync(query, confirmContextTransfer: transfer).GetAwaiter().GetResult();
         }
         catch (EditorialException e)
@@ -68,6 +79,10 @@ public sealed class CliEditorialTurnCommand(
         {
             output.WriteLine("Editorial turn stopped safely; package or host state is unavailable.");
             return;
+        }
+        finally
+        {
+            approvedTurnProvider = null;
         }
 
         output.WriteLine($"Editorial turn {packet.Turn}: {packet.Status}");

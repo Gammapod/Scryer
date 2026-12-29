@@ -159,6 +159,12 @@ if (args.Length > 0 && args[0] == "--experiment-chatgpt-decision")
 }
 
 // Interactive sessions can connect later, even when initially offline.
+if (args.Contains("--ollama-decision", StringComparer.Ordinal))
+{
+    Console.Error.WriteLine("--ollama-decision is retired; CLI inquiries use editorial_scry without an intent parser.");
+    Environment.ExitCode = 1;
+    return;
+}
 var providerCapable = args.Length == 0 || args[0] is not (
     "--export-mermaid" or "--experiment-oracle-packet" or "--preview-snippets" or
     "--experiment-decision" or "--experiment-package-navigation" or "--experiment-navigation" or
@@ -211,7 +217,6 @@ var vaultSelected = false;
 var logEnabled = false;
 var researchTraceEnabled = false;
 var timingTraceEnabled = false;
-string? ollamaDecisionModel = null;
 string? chatGptModel = null;
 string? openRouterModel = null;
 var allowPaid = false;
@@ -230,10 +235,6 @@ for (var i = 0; i < args.Length; i++)
         researchTraceEnabled = true;
     else if (args[i] == "--dev-selection-timing" && !timingTraceEnabled)
         timingTraceEnabled = true;
-    else if (args[i] == "--ollama-decision" && i + 1 < args.Length && ollamaDecisionModel is null &&
-             !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-') &&
-             !args[i + 1].EndsWith(":cloud", StringComparison.OrdinalIgnoreCase))
-        ollamaDecisionModel = args[++i];
     else if (args[i] == "--chatgpt-model" && i + 1 < args.Length && chatGptModel is null &&
              !string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith('-'))
         chatGptModel = args[++i];
@@ -244,7 +245,7 @@ for (var i = 0; i < args.Length; i++)
         allowPaid = true;
     else
     {
-        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--ollama-decision <local-model>] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
+        Console.Error.WriteLine("Usage: [--knowledge <sqlite-package-path> | --vault <vault-directory>] [--session-log] [--dev-research-trace] [--dev-selection-timing] [--chatgpt-model <model> | --openrouter-model <model> [--allow-paid]]");
         Environment.ExitCode = 1;
         return;
     }
@@ -310,8 +311,6 @@ try
     if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
     using var client = ProviderClient(true);
     client.Timeout = TimeSpan.FromSeconds(30);
-    using var decisionClient = ProviderClient(true);
-    decisionClient.Timeout = TimeSpan.FromMinutes(3);
     using var chatGptClient = ProviderClient(false);
     var key = systemCredentialsEnabled ? Environment.GetEnvironmentVariable("OPENROUTER_API_KEY") : null;
     var localRoot = LocalDataRoot();
@@ -359,13 +358,6 @@ try
     var diagnostics = Environment.GetEnvironmentVariable("SCRYER_DIAGNOSTICS") == "1" ? Console.Error : null;
     if (diagnostics is not null)
         diagnostics.WriteLine("WARNING: composition diagnostics may expose model output and sensitive setting data.");
-    IIntentParser? intentParser = ollamaDecisionModel is null
-        ? null
-        : new OllamaDecisionParser(decisionClient, ollamaDecisionModel);
-    if (ollamaDecisionModel is not null)
-        output.WriteLine(selection.Provider == "openrouter"
-            ? $"Intent parser: local Ollama ({ollamaDecisionModel}); scry composition still uses OpenRouter."
-            : $"Intent parser: local Ollama ({ollamaDecisionModel}).");
     var reasoningSettings = ProviderReasoningSettings.Load(!string.IsNullOrWhiteSpace(localRoot)
         ? Path.Combine(localRoot, "Scryer") : null);
     if (!reasoningSettings.Available)
@@ -526,10 +518,10 @@ try
             return "OpenRouter connected using OPENROUTER_API_KEY; it takes precedence over the saved key.";
         return result;
     }
-    var shell = PackageWorkflow.CreateShell(package.Path, output, intentParser, selectedComposer, records,
+    var shell = PackageWorkflow.CreateShell(package.Path, output, null, selectedComposer, records,
         ManageProvider, researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
         timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null, provisionalDisplay,
-        editorialTurn: editorialCommand.Execute);
+        editorialTurn: editorialCommand.Execute, editorialCli: true);
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);

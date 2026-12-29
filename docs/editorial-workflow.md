@@ -24,8 +24,10 @@ superseded by the implementation and invariants.
 
 ## Entry points and ownership
 
-- CLI: explicit `editorial_turn <question>`; this is not model-directed command
-  routing. The command asks for permission to send content each turn. It shows
+- CLI: ordinary input or `editorial_scry <question>`; `editorial_turn` is an
+  alias. This is not model-directed command routing. The command asks for
+  permission once per exact provider/model per session, and separately for
+  transferring prior packet context to a different selection. It shows
   read-only Oracle topic labels and citation labels resolved from the accepted
   response's own stage projection. Duplicate labels do not establish identity;
   unavailable or ambiguous mappings are labeled `Source unavailable`.

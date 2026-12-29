@@ -20,8 +20,9 @@ offers are distinct from historical output.
 
 The prompt submits an editorial turn when the optional capability is available.
 Up/Down navigate prompt history and restore an unfinished draft. Debug controls
-offer Scry, Oracle, Speculation, Apocrypha, Scour and Editorial modes and a theme
-picker; these controls are not the settled player-facing action interface.
+offer Scour and Editorial modes and a theme picker; legacy inquiry modes are no
+longer offered there. These controls are not the settled player-facing action
+interface. The debug mode selection change has not been checked with native input.
 Record results remain in transcript order; active rows can be selected and
 previously opened documents reopened in an overlay. Related-topic buttons
 represent current offers.

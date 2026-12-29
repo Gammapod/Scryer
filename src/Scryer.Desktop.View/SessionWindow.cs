@@ -46,7 +46,7 @@ public sealed class SessionWindow : Window
     private readonly TextBlock terminalPrompt = new() { Text = ">", FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     private readonly ComboBox mode = new()
     {
-        ItemsSource = new[] { "Scry", "Oracle", "Speculation", "Apocrypha", "Scour", "Editorial turn" }, SelectedIndex = 0
+        ItemsSource = new[] { "Scour", "Editorial turn" }, SelectedIndex = 0
     };
     private readonly Button send = new() { Content = "Submit" };
     private readonly Button providerSettings = new() { Content = "Provider settings" };
@@ -377,17 +377,17 @@ public sealed class SessionWindow : Window
 
     private async Task Submit()
     {
-        if (mode.SelectedIndex == 5)
+        if (mode.SelectedIndex == 1)
         {
             await SubmitEditorialTurn(input.Text ?? string.Empty);
             return;
         }
-        var kind = mode.SelectedIndex switch
+        if (mode.SelectedIndex != 0)
         {
-            1 => InquiryActionKind.Oracle, 2 => InquiryActionKind.Speculation,
-            3 => InquiryActionKind.Apocrypha, 4 => InquiryActionKind.Scour, _ => InquiryActionKind.Scry
-        };
-        try { await session.SubmitActionAsync(new(kind, input.Text ?? string.Empty)); }
+            status.Text = "Choose a debug action.";
+            return;
+        }
+        try { await session.SubmitActionAsync(new(InquiryActionKind.Scour, input.Text ?? string.Empty)); }
         catch (Exception) { status.Text = "Action failed; see session state. No automatic retry."; }
     }
 

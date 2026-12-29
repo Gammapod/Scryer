@@ -2034,19 +2034,22 @@ try
         interactiveCli.Output.Contains("Scryer v") && interactiveCli.Output.Contains(" online") &&
         interactiveCli.Output.Contains("Awaiting query") && interactiveCli.Output.EndsWith("> "),
         "CLI-05 interactive options still start the shell with a compiled vault");
+    var routedCli = CliProcess.RunWithInput("help\nscry legacy question\nexit\n", "--vault", cliVault);
+    Check(routedCli.ExitCode == 0 && routedCli.Output.Contains("editorial_scry") &&
+        routedCli.Output.Contains("legacy command is retired"),
+        "CLI-05 editorial routing is wired into the interactive host");
     var localCli = CliProcess.Run("--vault", cliVault, "--ollama-decision", "tev1:0.8b", "--openrouter-model", "openrouter/free");
-    Check(localCli.ExitCode == 0 && localCli.Output.Contains("Intent parser: local Ollama (tev1:0.8b)") &&
-        localCli.Output.Contains("scry composition still uses OpenRouter"),
-        "CLI-07 Ollama selection is explicit and independent of composition");
+    Check(localCli.ExitCode != 0 && localCli.Error.Contains("retired") && !localCli.Output.Contains("Scryer v"),
+        "CLI-07 retired Ollama option is rejected before startup");
     var cloudCli = CliProcess.Run("--ollama-decision", "clef:cloud");
     Check(cloudCli.ExitCode != 0 && !cloudCli.Output.Contains("Scryer v"),
         "CLI-08 local decision option rejects Ollama cloud models");
     var invalidLoginCli = CliProcess.Run("--chatgpt-login", "unexpected");
     Check(invalidLoginCli.ExitCode != 0 && invalidLoginCli.Error.Contains("Usage: --chatgpt-login") && !invalidLoginCli.Output.Contains("Scryer v"),
         "CLI-09 ChatGPT login rejects extra arguments without starting shell");
-    var chatGptCli = CliProcess.Run("--vault", cliVault, "--ollama-decision", "tev1:0.8b", "--chatgpt-model", "example-model");
-    Check(chatGptCli.ExitCode == 0 && chatGptCli.Output.Contains("ChatGPT composition: example-model") &&
-        chatGptCli.Output.Contains("local Ollama"), "CLI-10 ChatGPT composition is independently selected");
+    var chatGptCli = CliProcess.Run("--vault", cliVault, "--chatgpt-model", "example-model");
+    Check(chatGptCli.ExitCode == 0 && chatGptCli.Output.Contains("ChatGPT composition: example-model"),
+        "CLI-10 ChatGPT composition is independently selected");
     var invalidModelsCli = CliProcess.Run("--chatgpt-models", "unexpected");
     Check(invalidModelsCli.ExitCode != 0 && invalidModelsCli.Error.Contains("Usage: --chatgpt-models"),
         "CLI-11 ChatGPT model listing rejects extra arguments");
@@ -3636,7 +3639,10 @@ sealed class OpenRouterExchangeHandler : HttpMessageHandler
 
 static class CliProcess
 {
-    public static (int ExitCode, string Output, string Error) Run(params string[] arguments)
+    public static (int ExitCode, string Output, string Error) Run(params string[] arguments) =>
+        RunWithInput("", arguments);
+
+    public static (int ExitCode, string Output, string Error) RunWithInput(string input, params string[] arguments)
     {
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp", "opencode",
             "cli-characterization-" + Guid.NewGuid().ToString("N"));
@@ -3659,6 +3665,7 @@ static class CliProcess
         info.ArgumentList.Add(root);
         foreach (var argument in arguments) info.ArgumentList.Add(argument);
         using var process = System.Diagnostics.Process.Start(info)!;
+        process.StandardInput.Write(input);
         process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();

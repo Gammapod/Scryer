@@ -12,7 +12,7 @@ public static class PackageWorkflow
         Func<string, string, bool, string>? providerConnection = null,
         Action<string>? researchTrace = null, Action<string>? timingTrace = null,
         ProvisionalDisplay? provisionalDisplay = null, Action<HandoffUpdate>? handoffUpdate = null,
-        Action<string>? editorialTurn = null)
+        Action<string>? editorialTurn = null, bool editorialCli = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
         ArgumentNullException.ThrowIfNull(output);
@@ -31,7 +31,8 @@ public static class PackageWorkflow
             oracleGraph: (query, evidence) => OracleGraphProjection.FromPackage(packagePath, query, evidence,
                 records?.OpenedRecords().Select(r => new OracleGraphProjection.OpenRecord(
                     r.Descriptor.Id, r.Descriptor.Name, r.Descriptor.Type, r.Descriptor.Sender)).ToArray() ?? []),
-            provisionalDisplay: provisionalDisplay, handoffUpdate: handoffUpdate, editorialTurn: editorialTurn);
+            provisionalDisplay: provisionalDisplay, handoffUpdate: handoffUpdate, editorialTurn: editorialTurn,
+            editorialCli: editorialCli);
     }
 
     // Keep the SQLite relationship graph when the search source is decorated.

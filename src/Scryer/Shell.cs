@@ -50,7 +50,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     ScourStore.RecordSession? records = null,
     Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null,
     ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null,
-    Action<HandoffUpdate>? handoffUpdate = null, Action<string>? editorialTurn = null)
+    Action<HandoffUpdate>? handoffUpdate = null, Action<string>? editorialTurn = null, bool editorialCli = false)
 {
     private readonly HandoffPresentation handoff = new(output, handoffUpdate);
     private long turnId;
@@ -81,7 +81,7 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             }
             return Run(new("read", recordOptions[choice - 1]), 0);
         }
-        if (options.Length > 0 && input.Length > 0 && input.All(c => c is >= '0' and <= '9'))
+        if (!editorialCli && options.Length > 0 && input.Length > 0 && input.All(c => c is >= '0' and <= '9'))
         {
             if (!int.TryParse(input, out var choice) || choice < 1 || choice > options.Length)
             {
@@ -95,6 +95,17 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
             if (char.IsWhiteSpace(input[i])) { split = i; break; }
         var name = (split < 0 ? input : input[..split]).ToLowerInvariant();
         var args = split < 0 ? "" : input[(split + 1)..].Trim();
+        if (editorialCli)
+        {
+            if (name is "scry" or "speculate" or "apocrypha" or "oracle" or "preview-oracle")
+            {
+                output.WriteLine("This legacy command is retired in the CLI. Use editorial_scry <question> or enter a question.");
+                return true;
+            }
+            if (name is "help" or "scour" or "read" or "exit" or "connect" or "disconnect" or "editorial_scry" or "editorial_turn")
+                return Run(new(name, args), 0);
+            return Run(new("editorial_scry", input), 0);
+        }
         if (name is "help" or "scry" or "scour" or "read" or "speculate" or "apocrypha" or "oracle" or "exit" or "connect" or "disconnect" or "preview-oracle" or "editorial_turn")
             return Run(new(name, args), 0);
 
@@ -278,13 +289,16 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
                 break;
             case "help":
                 if (argument.Length != 0) { output.WriteLine("Usage: help"); break; }
-                output.WriteLine("Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], editorial_turn <question>, preview-oracle, connect, exit");
+                output.WriteLine(editorialCli
+                    ? "Commands: help, editorial_scry <question>, scour <query>, read <id> [--decrypt <key>], connect, disconnect, exit. Ordinary input is an editorial question."
+                    : "Commands: help, scour <query>, read <id> [--decrypt <key>], scry [--snippets] [--alias] <inquiry>, scry --help, speculate [question] [--start-label <label>], apocrypha [question] [--start-label <label>], oracle [query], editorial_turn <question>, preview-oracle, connect, exit");
                 break;
+            case "editorial_scry":
             case "editorial_turn":
                 if (argument.Length == 0 || argument.Length > 500 ||
                     argument.Any(c => char.IsControl(c) && c is not '\t'))
                 {
-                    output.WriteLine("Usage: editorial_turn <question>");
+                    output.WriteLine(editorialCli ? "Usage: editorial_scry <question>" : "Usage: editorial_turn <question>");
                     break;
                 }
                 if (editorialTurn is null)

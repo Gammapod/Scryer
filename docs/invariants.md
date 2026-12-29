@@ -1015,6 +1015,9 @@ The interactive boot is bounded by box-drawing lines, the input prompt uses
 use an indented bullet. Generated responses are unprefixed and separated by
 blank lines. Presentation does not change command or workflow decisions.
 Unicode rendering depends on the terminal.
+The desktop debug action selector offers Scour and Editorial, not legacy inquiry
+modes. This selector's native interaction and its exact options are untested;
+the existing frontend boundary checks do not exercise the native control.
 
 **Tests:** `UI workflow labels and trace differ from input prompt`;
 `HOST-01 interactive host routes explicit commands and stops at exit`;
@@ -1022,7 +1025,7 @@ Unicode rendering depends on the terminal.
 Boot framing and response spacing have no dedicated direct test.
 
 ### CMD-01 — Explicit commands bypass semantic parsing
-Recognized shell commands execute through the dispatcher without a model parse.
+In the retained legacy shell mode, recognized commands execute through the dispatcher without a model parse.
 Invalid explicit options are not reinterpreted as natural language.
 Without an opt-in parser, other nonempty input is a literal scry inquiry; it
 cannot inject scry options.
@@ -1539,12 +1542,16 @@ services before each protocol call while the session lease is held. Live API
 schema/model compatibility and plan entitlement remain unverified; Desktop is
 unchanged.
 
-### EDITORIAL-CLI-OPTIN — Explicit, separately consented CLI packet turns
-Only the literal `editorial_turn <question>` command enters the packet workflow;
-it bypasses semantic parsing and does not change ordinary command history. Each
-invocation first identifies the selected exact provider/model and asks for consent
-to send the question, bounded selected package excerpts and recent packet chat.
-No provider call occurs after denial. If the provider/model identity differs from
+### EDITORIAL-CLI-OPTIN — Separately consented CLI packet turns
+The interactive CLI routes ordinary input and `editorial_scry <question>` to the
+packet workflow; `editorial_turn` remains an alias. Retired legacy command names
+produce local guidance, while `scour` and `read` remain local. The CLI does not
+use semantic parsing and rejects `--ollama-decision`. Other shell consumers retain
+their existing routing. The CLI asks once per exact provider/model per session for
+consent to send questions, bounded selected package excerpts and recent packet
+chat. Denial sends nothing and grants no approval; subsequent turns to an
+approved selection need no repeated prompt. The provider instance is bound for
+the duration of each turn. If the provider/model identity differs from
 the previous packet turn, a second confirmation is required before that chat
 context is sent to the new target. The command uses the CLI's existing lease and
 health checks, has no provider fallback/retry, and keeps packet history in memory
@@ -1554,11 +1561,20 @@ separate from ordinary session history.
 `editorial_turn is explicit and bypasses semantic parsing`,
 `editorial_turn rejects an empty question without invoking its handler`, and
 `editorial_turn fails closed when host capability is absent`.
+`tests/EditorialCliRoutingChecks` checks `plain input, editorial_scry, and
+editorial_turn alias invoke editorial callback`, `editorial inquiries bypass
+parser and legacy lookup`, `invalid editorial inquiries do not invoke callback`,
+`missing editorial callback fails closed`, local record commands and numbered
+selection, retired-command guidance, help, exit, and opt-in compatibility for
+other shell consumers. `tests/Scryer.Tests` checks `CLI-07 retired Ollama option
+is rejected before startup` and `CLI-05 editorial routing is wired into the
+interactive host` (help and legacy-command guidance only).
 `tests/EditorialRunnerChecks` checks
-`CLI editorial command requires provider disclosure and confirmed context transfer`
-using a synthetic source and fake JSON provider: denial sends no request, ordinary
-consent allows a call, transfer denial sends no further call, and confirmed
-transfer permits the next call. These do not test the production CLI provider
+`CLI editorial session approval and confirmed context transfer`
+using a synthetic source and fake JSON provider: denial sends no request, session
+approval permits repeated calls, transfer denial sends no further call, and
+confirmed transfer permits the next call. Binding across an uncoordinated
+selection change during a CLI turn is untested. These do not test the production CLI provider
 factory or live provider compatibility. The 25 runner checks and 529 legacy
 `Scryer.Tests` checks pass; app build succeeds.
 
@@ -2856,21 +2872,22 @@ dispatch`; `DP-02 malformed decision response returns a safe parser error`;
 `DP-03 experimental decision adapter rejects paid models`. No live quality or
 provider-compatibility evaluation has been performed.
 
-### MOD-04 — Ollama decision parsing is explicit and local
-The opt-in parser selects among fixed intents through a loopback Ollama
+### MOD-04 — Retained Ollama decision adapter is local
+The retained adapter selects among fixed intents through a loopback Ollama
 endpoint. A scry preserves the input as its inquiry; an inquiry cannot become a
 shell option. Unsupported or refused choices do not dispatch, and an unavailable
 or malformed response returns control without a remote fallback. This does not
-assess model accuracy or change the OpenRouter composition provider.
+assess model accuracy or change the OpenRouter composition provider. The
+interactive CLI no longer enables it.
 
 **Tests:** `OL-01 local decision selects intent and preserves inquiry`;
 `OL-02 decision inquiry cannot become a shell option`; `OL-03 unsupported
 decision is not dispatched`; `OL-03 decision refusal is not dispatched`;
 `OL-04 malformed decision returns a safe error`; `OL-04 missing Ollama model or
 API returns actionable error`; `OL-04 unavailable Ollama
-returns control without remote fallback`; `CLI-07 Ollama selection is explicit
-and independent of composition`; `CLI-08 local decision option rejects Ollama
-cloud models`. Live model quality remains to be evaluated.
+returns control without remote fallback`; `CLI-07 retired Ollama option is
+rejected before startup`; `CLI-08 local decision option rejects Ollama cloud
+models`. Live model quality remains unevaluated.
 
 ### GPT-01 — ChatGPT stream reader fails closed
 The experimental stream reader accepts text deltas only when a completion
