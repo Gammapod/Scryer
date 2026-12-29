@@ -43,6 +43,12 @@ public sealed record EditorialPolicy
     public ImmutableArray<OracleSuggestion> RankOracle(SourceGraph packageGraph, EditorialResearch research)
     {
         var cores = research.DirectSections.Select(EditorialGraphs.Article).ToHashSet();
+        var directSections = research.DirectSections.ToHashSet();
+        var turns = research.Nodes.Where(n => directSections.Contains(n.Source))
+            .SelectMany(n => n.Contributions.Where(c => c.Role == "direct")
+                .Select(c => (c.Turn, Article: EditorialGraphs.Article(n.Source))))
+            .GroupBy(x => x.Turn)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.Article).ToHashSet());
         var neighbors = packageGraph.Nodes.Where(n => n.Key.Section is null)
             .ToDictionary(n => n.Key, _ => new HashSet<SourceKey>());
         foreach (var e in packageGraph.Edges.Where(e => !e.Membership && e.Subject != e.Object))
@@ -53,12 +59,16 @@ public sealed record EditorialPolicy
         var scored = research.Graph.Nodes.Where(n => n.Key.Section is null && !cores.Contains(n.Key))
             .Select(n =>
             {
-                var links = neighbors[n.Key].Intersect(cores).ToArray();
+                var matchingTurns = turns.Where(t => neighbors[n.Key].Overlaps(t.Value)).ToArray();
+                if (matchingTurns.Length == 0)
+                    return (n.Key, Turn: -1, Count: 0, Score: new Fraction(0, 1));
+                var latest = matchingTurns.MaxBy(t => t.Key);
+                var links = neighbors[n.Key].Intersect(latest.Value).ToArray();
                 var sum = new Fraction(0, 1);
                 foreach (var c in links) sum += new Fraction(1, Math.Max(1, neighbors[c].Count));
-                return (n.Key, Count: links.Length, Score: sum);
+                return (n.Key, Turn: latest.Key, Count: links.Length, Score: sum);
             }).Where(s => s.Count > 0)
-            .OrderByDescending(s => s.Count).ThenByDescending(s => s.Score)
+            .OrderByDescending(s => s.Turn).ThenByDescending(s => s.Count).ThenByDescending(s => s.Score)
             .ThenBy(s => s.Key.Article, StringComparer.Ordinal).Take(OracleLimit);
         return scored.Select(s => new OracleSuggestion(s.Key, s.Count, s.Score.ToString())).ToImmutableArray();
     }

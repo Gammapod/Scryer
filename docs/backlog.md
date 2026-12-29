@@ -18,6 +18,17 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Now
 
+### Oracle recency ranking
+
+- Editorial Oracle now prioritizes candidates adjacent to the most recent
+  directly selected research turn, with existing connectivity and inverse-degree
+  rules applied within each turn. Older candidates fill remaining slots; an
+  empty selection falls back to earlier research in the recent window. See
+  `EDITORIAL-CORE` for the rule and synthetic test trace. Evaluate actual
+  suggestion usefulness separately; no vault or live provider evaluation was
+  performed. Offline `EditorialRunnerChecks` (45), `EditorialDesktopChecks`,
+  `Scryer.Tests` (530) and `TwoCallChecks` pass.
+
 ### Version and build maintenance
 
 - The latest commit updates the CLI and desktop versions to 0.6.0, YamlDotNet

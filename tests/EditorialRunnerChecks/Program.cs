@@ -63,6 +63,7 @@ var checks = new (string Name, Func<Task> Run)[]
     ("recovery failure takes precedence over simultaneous cancellation", Checks.RecoveryCancellation),
     ("concurrent and reentrant runs are refused", Checks.Busy),
     ("oracle uses distinct degree exact fractions ties and top five", Checks.Oracle),
+    ("oracle prioritizes most recent selected research", Checks.OracleRecency),
     ("invalid source graph and search results fail closed", Checks.Sources),
     ("provider/model changes require explicit packet-context transfer confirmation", Checks.ContextTransfer),
     ("bound transfer checks exact prior and destination identities at runner start", Checks.BoundTransfer),
@@ -1099,7 +1100,10 @@ static class Checks
             ("AC-duplicate-relation", "C", "A", (string?)null), ("AA-self", "A", "A", (string?)null)
         };
         var source = Fixtures.Create(names.Select(n => (n, ApocryphaPermission.Allowed)), links);
-        var research = new EditorialResearch(source.Graph, [], [], [Fixtures.Key("A", 1), Fixtures.Key("B", 1)]);
+        var research = new EditorialResearch(source.Graph,
+            new[] { "A", "B" }.Select(n => new NodeProvenance(Fixtures.Key(n, 1),
+                [new ResearchContribution(1, "direct")])).ToImmutableArray(),
+            [], [Fixtures.Key("A", 1), Fixtures.Key("B", 1)]);
         var policy = new EditorialPolicy();
         var suggestions = policy.RankOracle(source.Graph, research);
         Sequence(new[] { "C", "I", "D", "E", "F" }, suggestions.Select(s => s.Article.Article));
@@ -1110,6 +1114,34 @@ static class Checks
         Equal(2, (policy with { OracleLimit = 2 }).RankOracle(source.Graph, research).Length);
         True(policy.RankOracle(source.Graph, research with { DirectSections = [] }).IsEmpty);
         return Task.CompletedTask;
+    }
+
+    internal static async Task OracleRecency()
+    {
+        var names = new[] { "A", "B", "C", "D", "New", "Shared", "Old", "Other" };
+        var links = new[]
+        {
+            ("a-old", "A", "Old", (string?)null), ("b-old", "B", "Old", (string?)null),
+            ("a-shared", "A", "Shared", (string?)null), ("c-shared", "C", "Shared", (string?)null),
+            ("c-new", "C", "New", (string?)null), ("d-new", "D", "New", (string?)null),
+            ("c-other", "C", "Other", (string?)null)
+        };
+        var source = Fixtures.Create(names.Select(n => (n, ApocryphaPermission.Allowed)), links);
+        source.Find = (query, _) => query switch
+        {
+            "old" => [Fixtures.Key("A", 1), Fixtures.Key("B", 1)],
+            "new" => [Fixtures.Key("C", 1), Fixtures.Key("D", 1)],
+            _ => []
+        };
+        var generator = new Generator { Select = (request, _) => Task.FromResult(
+            new SelectionProposal(request.Evidence.Select(e => e.Handle).ToImmutableArray(), Judgment.Unknown, Judgment.Unknown)) };
+        var runner = new EditorialRunner(source, generator);
+        await runner.RunAsync("old");
+        var latest = await runner.RunAsync("new");
+        Sequence(new[] { "New", "Other", "Shared", "Old" }, latest.Suggestions.Select(s => s.Article.Article));
+        Sequence(new[] { 2, 1, 1, 2 }, latest.Suggestions.Select(s => s.ConnectedCore));
+        var empty = await runner.RunAsync("empty");
+        Sequence(latest.Suggestions, empty.Suggestions);
     }
 
     internal static async Task Sources()

@@ -67,11 +67,15 @@ Skipped stages are not successful generated answers.
 | Scry | Model answers from selected direct evidence and reports sufficiency and interpretation. |
 | Apocrypha | Requires accepted sufficient Scry and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. This permission does not gate factual or Oracle use. |
 | Speculate | Requires recent direct research and a positive deterministic signal: insufficient and explicitly interpretable Scry, otherwise hypothetical true, otherwise follow-up true. Adjacent evidence is not silently promoted to direct research. |
-| Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the direct core, ranked by distinct core connections, inverse core degree, then stable article path. |
+| Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the recent direct core. Each candidate is assigned to the most recent turn whose directly selected articles connect to it. Newer turns rank first; within a turn, rank by distinct connections to that turn's core, inverse core degree, then stable article path. |
 
 Judgments are true, false or unknown; unknown is not false. A skipped Scry has
 effective false sufficiency for policy purposes without a model assessment.
 Policies and thresholds are experimental, not evidence of editorial quality.
+An empty selection contributes no newer core; older candidates can fill remaining
+places. All articles directly researched in the recent window remain excluded.
+Degree counts distinct article neighbors in the full package graph, regardless of
+relationship direction; repeated relationships and self-links do not add weight.
 Stage failure stops later generation, but local Oracle can still run; previously
 accepted output and validated selection remain. Cancellation discards late
 results and stops remaining stages. Recovery latches across turns and takes

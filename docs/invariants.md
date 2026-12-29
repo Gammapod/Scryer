@@ -1295,6 +1295,15 @@ real-package workflow hookup remains deferred. The independent section flag in
 this synthetic runner is not the article-frontmatter authoring schema.
 
 ### EDITORIAL-CORE — Isolated C# packet runner and package adapter
+
+Oracle excludes all articles directly selected in the recent packet window and
+assigns each remaining adjacent article to the latest turn with a connected
+directly selected article. Newer turns rank first, then the number of distinct
+connections to that turn's core, the sum of inverse full-package distinct core
+degrees, and ordinal article path. Each article appears at most once, with at
+most five results; an empty selection leaves earlier research eligible. Edges
+are undirected for this purpose; duplicate relationships and self-links do not
+increase degree. These are navigation heuristics, not relevance or factual claims.
 The C# runner visits six stages in order, records skip/failure reasons and keeps
 immutable running/terminal packets as its history. Recent/chat/research views are
 derived; response prefixes are context, not evidence. Deterministic policies and
@@ -1311,8 +1320,8 @@ only section-body resolution is bounded. Ordinary SQLite snapshot isolation does
 not protect against hostile file replacement. Dispose the adapter after the
 runner finishes; the runner does not own its adapters.
 
-**Verification:** `dotnet run --no-restore --project tests/EditorialRunnerChecks`
-passes 22 named checks. Key traces:
+**Verification:** `dotnet run --project tests/EditorialRunnerChecks`
+passes 45 named checks. Key traces:
 
 - Order and judgments: `six stages execute in fixed order`,
   `no evidence and empty selection skip generation`,
@@ -1327,7 +1336,10 @@ passes 22 named checks. Key traces:
 - Rules: `speculation is deterministic and requires positive signals`,
   `apocrypha filters article permissions and provenance edges`,
   `apocrypha requires true sufficiency and fitting connected bodies`,
-  `oracle uses distinct degree exact fractions ties and top five`.
+  `oracle uses distinct degree exact fractions ties and top five`, and
+  `oracle prioritizes most recent selected research`. The latter exercises
+  multi-turn ordering, shared neighbors, per-turn counts, older fill and an
+  empty subsequent selection with synthetic sources.
 - Recovery/cancellation: `provider safety adapter and recovery failures never retry`,
   `late answer cancellation preserves earlier accepted output`,
   `late selection and pre-cancelled turns accept no output`,
