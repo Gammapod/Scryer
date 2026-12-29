@@ -27,8 +27,6 @@ public static class PackageWorkflow
             new Apocrypha(search, composer),
             oraclePreview: (query, paths) => OfflineOraclePacket.FromPackage(packagePath, query, paths),
             oracle: composer,
-            trailPreview: (trail, omitted) => OracleTrailPreview.FromPackage(packagePath, trail, omitted),
-            improvePreview: packet => OfflineOraclePacket.ImprovePreviewFallback(packagePath, packet),
             records: records,
             oracleGraph: (query, evidence) => OracleGraphProjection.FromPackage(packagePath, query, evidence,
                 records?.OpenedRecords().Select(r => new OracleGraphProjection.OpenRecord(

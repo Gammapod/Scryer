@@ -47,8 +47,6 @@ public sealed class Shell(TextWriter output, IIntentParser? parser, ILookup look
     IApocrypha? apocrypha = null, Func<int>? colorRoll = null,
     Func<string, IReadOnlyList<string>, OfflineOraclePacket.Packet>? oraclePreview = null,
     IOracleComposer? oracle = null,
-    Func<IReadOnlyList<OracleTrailPreview.ScryRecord>, bool, OracleTrailPreview.Result>? trailPreview = null,
-    Func<OfflineOraclePacket.Packet, OfflineOraclePacket.Packet>? improvePreview = null,
     ScourStore.RecordSession? records = null,
     Func<string, IReadOnlyList<LocalEvidence>, OfflineOraclePacket.Packet>? oracleGraph = null,
     ScourDisplayPolicy? scourPolicy = null, ProvisionalDisplay? provisionalDisplay = null,

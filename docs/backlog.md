@@ -14,9 +14,20 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `b117604` — Clickable oracle results.
+**Latest existing commit:** `7141d6c` — Add opt-in editorial turn metrics experiment.
 
 ## Now
+
+### Version and build maintenance
+
+- The working tree updates the CLI and desktop versions to 0.6.0, YamlDotNet
+  to 18.1.2 for GHSA-r5w3-c3gf-w53h and the desktop's transitive
+  Tmds.DBus.Protocol to 0.21.3 for GHSA-xrw6-gwf8-vvr9. CLI, desktop and
+  offline test builds cleared the observed warnings. `Scryer.Tests` (529
+  checks), `TwoCallChecks`, `FrontendBoundaryChecks` and `DesktopHostChecks`
+  passed offline with synthetic fixtures. Linux native D-Bus and desktop
+  smoke testing remain outstanding; this does not establish release safety or
+  native/provider compatibility.
 
 ### Editorial timing experiment
 
@@ -54,8 +65,8 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   vault, native interaction or rendering evaluation was performed.
   Sequential offline `EditorialDesktopChecks`, `DesktopHostChecks`,
   `ProviderCoordinatorChecks`, both editorial adapter checks, `Scryer.Tests`
-  (529 checks) and `TwoCallChecks` also passed. Existing NU1903, CS9113 and
-  test-host CS0162 warnings remain.
+  (529 checks) and `TwoCallChecks` also passed. The NU1903, CS9113 and
+  test-host CS0162 warnings observed then are addressed in the working tree.
 - An opt-in, content-free stderr timing experiment now covers runner stages,
   generation calls and the first eligible provisional fragment. See
   `EDITORIAL-TIMING` in [invariants](invariants.md) for activation, actual named
@@ -124,7 +135,8 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   offline, including stage-local resolution, CLI output, session projection,
   late attachment, historical citations and presentation logic. The normal output-directory build
   was blocked by an already-running Scryer process; the desktop checks passed
-  using an isolated output directory. Existing NU1903 and CS9113 warnings remain.
+  using an isolated output directory. The NU1903 and CS9113 warnings observed
+  then are addressed in the working tree.
   No provider or vault was used. On this review, `DesktopHostChecks`,
   `ProviderCoordinatorChecks`, `FrontendBoundaryChecks` and
   `EditorialDesktopChecks` passed with isolated output directories; these do

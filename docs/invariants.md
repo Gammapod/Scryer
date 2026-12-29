@@ -3269,7 +3269,7 @@ direct references; the executable's separate fixture host references the engine.
 This project boundary is not an operating-system permission boundary.
 
 ### VERSION-01 — Application version identification
-The project declares application version `0.5.0`; the standalone `--version`
+The CLI and desktop projects declare application version `0.6.0`; the standalone `--version`
 command prints the full assembly informational version and exits before vault
 compilation or shell startup, rejecting extra arguments. The banner uses the
 same metadata without its `+` suffix. The SDK may include source revision
@@ -3279,7 +3279,7 @@ content. SQLite schema compatibility is versioned independently.
 **Tests:** `VERSION standalone command reports full application informational version`;
 `VERSION standalone command rejects extra arguments`;
 `VERSION startup banner displays application version without build metadata`.
-Published executable version identification has **no dedicated test**.
+Desktop assembly and published executable version identification have **no dedicated test**.
 
 ### HOST-01 — Interactive control returns to the shell
 The host dispatches commands until exit or end of input.

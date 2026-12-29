@@ -42,7 +42,7 @@ if (args.Length > 0 && args[0] == "--chatgpt-models")
     Console.Error.WriteLine("Model listing is disabled in the offline CLI test host.");
     Environment.ExitCode = 1;
     return;
-#endif
+#else
     if (!OperatingSystem.IsWindows())
     {
         Console.Error.WriteLine("ChatGPT credentials currently support Windows only.");
@@ -62,6 +62,7 @@ if (args.Length > 0 && args[0] == "--chatgpt-models")
         Environment.ExitCode = 1;
     }
     return;
+#endif
 }
 
 if (args.Length > 0 && CliStandaloneCredentials.IsCommand(args[0]))
@@ -76,7 +77,7 @@ if (args.Length > 0 && CliStandaloneCredentials.IsCommand(args[0]))
     Console.Error.WriteLine("Credential operations are disabled in the offline CLI test host.");
     Environment.ExitCode = 1;
     return;
-#endif
+#else
     if (args[0] == "--openrouter-login"
         ? !OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()
         : !OperatingSystem.IsWindows())
@@ -104,6 +105,7 @@ if (args.Length > 0 && CliStandaloneCredentials.IsCommand(args[0]))
         async () => await ChatGptLogoutCommand.RunAsync(Console.Out, Console.Error) == 0);
     Environment.ExitCode = await CliStandaloneCredentials.RunAsync(args, directory, operations, Console.Error);
     return;
+#endif
 }
 
 if (args.Length > 0 && args[0] == "--experiment-chatgpt-decision")

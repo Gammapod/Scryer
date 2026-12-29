@@ -268,9 +268,7 @@ var recordOracleShell = new Shell(new StringWriter(), null,
     new ScryLookup(new RecordOracleTestSearch(primarySection), new ExperimentalComposer { EmptyUnmatched = true }),
     oraclePreview: (q, paths) => OfflineOraclePacket.FromGraph(q, paths,
         [new("fallback", "galaxy.orr")], []),
-    oracle: recordOracle,
-    trailPreview: (trail, omitted) => OracleTrailPreview.BuildRecords(trail, omitted,
-        [new("fallback", "galaxy.orr")], []));
+    oracle: recordOracle);
 recordOracleShell.Execute("scry known");
 recordOracleShell.Execute("oracle private record title");
 Check(recordOracle.Packet?.Query == "private record title" &&
@@ -286,7 +284,7 @@ Check(recordOracle.Packet?.Query == "unmatched" &&
 var versionCli = CliProcess.Run("--version");
 var assemblyVersion = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().First().InformationalVersion;
-Check(assemblyVersion.Split('+')[0] == "0.5.0" && versionCli.ExitCode == 0 &&
+Check(assemblyVersion.Split('+')[0] == "0.6.0" && versionCli.ExitCode == 0 &&
     versionCli.Output.Trim() == $"Scryer {assemblyVersion}" &&
     !versionCli.Output.Contains("Compiled") && !versionCli.Output.Contains("Awaiting query"),
     "VERSION standalone command reports full application informational version");
@@ -848,8 +846,7 @@ var richJson = System.Text.Json.JsonSerializer.Serialize(rich);
  var reportShell = new Shell(new StringWriter(), null, new TrailOutcomeLookup(), new RecordingSpeculation(),
      colorRoll: () => 99, oraclePreview: (q, paths) => OfflineOraclePacket.AddPreviews(
          OfflineOraclePacket.FromGraph(q, paths, richDocs, richEdges), [new(new("", "", "source"), "private-a")]),
-     oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(shellHandler)) },
-     trailPreview: (items, omitted) => OracleTrailPreview.BuildRecords(items, omitted, richDocs, richEdges));
+      oracle: new SelectedComposer { Current = new OpenRouterComposer("key", new HttpClient(shellHandler)) });
  reportShell.Execute("scry one");
  Check(string.IsNullOrEmpty(shellHandler.Body), "ORACLE-REPORT scry does not automatically call oracle");
  reportShell.Execute("oracle explicit-current");
