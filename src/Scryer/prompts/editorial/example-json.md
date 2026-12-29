@@ -1,3 +1,10 @@
+# Proposed editorial JSON examples
+
+**Draft:** These examples show the proposed question-type and evidence-state
+workflow. They do not match the currently checked-out `EditorialJsonProtocol`,
+which still uses `is_followup`, `hypothetical`, `sufficient`, and
+`interpretation`. Do not treat this file as the implemented wire contract.
+
 # Important details:
 
 - Handles such as e1 are local to each call. The same handle does not necessarily identify the same source in another stage.
@@ -5,6 +12,8 @@
 - Previous response citations are omitted because their handles belonged to earlier projections.
 - Apocrypha and Speculate are conditional; they won’t necessarily both run. Dowsing and Oracle are local deterministic stages, not model calls.
 - The full internal packet can contain selections, graphs, stage outcomes, and provenance; those are not all sent to the model.
+- In this proposal, prior-research candidates appear in Augury with an empty `text` field; a selected section can appear with its body in later stages.
+- Null Reading is deterministic application output, not a provider request or response.
 
 # Example json per state
 
@@ -39,7 +48,7 @@
       "handle": "e2",
       "title": "Workshop directions",
       "heading": "The building",
-      "text": "The workshop is a small building at the end of the path."
+      "text": ""
     },
     {
       "handle": "e3",
@@ -54,9 +63,16 @@
 
 {
   "handles": ["e1", "e2"],
-  "is_followup": true,
-  "hypothetical": true
+  "question_type": "{interpretive|determinate}"
 }
+
+If Augury selects no candidates, the proposed response is:
+
+```json
+{"handles": [], "question_type": null}
+```
+
+For a nonempty selection, `question_type` is `determinate` or `interpretive`.
 
 ## Scry
 
@@ -99,9 +115,12 @@
 {
   "text": "Yes. The marker stands beside the path leading to the workshop.",
   "citations": ["e1"],
-  "sufficient": true,
-  "interpretation": false
+  "evidence_state": "{strong|partial|weak|none}"
 }
+
+The proposed Scry evidence states are `weak`, `partial`, and `strong`.
+`none` is assigned locally when no evidence is selected, so it is not a Scry
+response value.
 
 ## Apocrypha
 

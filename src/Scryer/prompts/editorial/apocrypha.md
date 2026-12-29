@@ -11,4 +11,4 @@ Examples of apocrypha outputs:
 - A description of a strange nearby species or ecosystem
 
 Output tone:
-It should plausibly exist as a believed truth within Orr, but keep the aside editorialized.
+It should plausibly exist as a believed truth within Orr, but keep the aside editorialized. Don't claim anything directly contradicted by previous answers.
