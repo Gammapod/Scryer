@@ -28,6 +28,8 @@ if (args.Length == 1)
 var checks = new (string Name, Func<Task> Run)[]
 {
     ("six stages execute in fixed order", Checks.Order),
+    ("static opening uses package identities once without provider", Checks.Opening),
+    ("static opening is excluded from guarded history", Checks.OpeningGuardedHistory),
     ("TIMING fixed events and first fragment", Checks.TimingEvents),
     ("TIMING skipped and cancelled stages", Checks.TimingSkippedCancelled),
     ("TIMING sink failure is nonfatal", Checks.TimingFailure),
@@ -68,6 +70,8 @@ var checks = new (string Name, Func<Task> Run)[]
     ("provider/model changes require explicit packet-context transfer confirmation", Checks.ContextTransfer),
     ("bound transfer checks exact prior and destination identities at runner start", Checks.BoundTransfer),
     ("CLI editorial session approval and confirmed context transfer", Checks.CliConsent),
+    ("CLI static opening is provider independent and preserves first turn consent", Checks.CliOpening),
+    ("CLI opening rejects startup output beyond static opening limit", Checks.CliOpeningLimit),
     ("CLI editorial failures expose only safe provider codes and validated request references", Checks.CliDiagnostic),
     ("editorial topic labels resolve exact stage-local identities", Checks.TopicLabels),
     ("CLI shows resolved editorial citations and Oracle topics", Checks.CliTopics),
@@ -92,6 +96,108 @@ return failures == 0 ? 0 : 1;
 
 static class Checks
 {
+    internal static async Task OpeningGuardedHistory()
+    {
+        var source = Fixtures.Create(Enumerable.Range(0, 12)
+            .Select(i => ($"seed{i:D2}", ApocryphaPermission.Allowed)));
+        source.StartingResearch = source.Graph.Nodes.Where(n => n.Key.Section is null)
+            .Select(n => n.Key).Reverse().ToImmutableArray();
+        source.Find = (_, _) => [Fixtures.Key("seed00", 1)];
+        var wires = new List<EditorialWireRequest>();
+        var provider = new WireProvider("fixture:model")
+        {
+            Generate = (wire, _) =>
+            {
+                wires.Add(wire);
+                using var input = JsonDocument.Parse(wire.InputJson);
+                return Task.FromResult(input.RootElement.GetProperty("task").GetString() == "augury"
+                    ? """{"handles":["e1"],"is_followup":false,"hypothetical":false}"""
+                    : """{"text":"Synthetic guarded answer.","citations":["e1"],"sufficient":true,"interpretation":false}""");
+            }
+        };
+        var runner = new EditorialRunner(source, new EditorialGuardedGeneration(() => provider, () => { }));
+        var openingText = "Synthetic startup diagnostic " + new string('x', 1500);
+        var opening = runner.Initialize(openingText);
+        Equal(12, opening.Responses.Single().Citations.Length);
+        Equal(12, runner.Research.Nodes.Count(n => n.Source.Section is null &&
+            n.Contributions.Any(c => c.Turn == 0 && c.Role == "direct")));
+        var first = await runner.RunAsync("first question");
+        Equal(TurnStatus.Completed, first.Status);
+        True(wires.Count >= 2 && first.Turn == 1);
+        foreach (var wire in wires)
+        {
+            using var json = JsonDocument.Parse(wire.InputJson);
+            var history = json.RootElement.GetProperty("conversation_context");
+            Equal(0, history.GetArrayLength());
+            True(!wire.InputJson.Contains("Synthetic startup diagnostic", StringComparison.Ordinal));
+        }
+        Equal(12, runner.Packets[0].Responses.Single().Citations.Length);
+        True(runner.Chat[0].IsStaticOpening && runner.Chat[0].Responses.Single().Citations.Length == 12);
+        var projected = first.Projections.First().Request;
+        True(projected.History.IsEmpty);
+        var fakeOpening = new EditorialChat(0, opening.Query, opening.Responses) { IsStaticOpening = true };
+        var invalid = projected with { History = [fakeOpening] };
+        Throws<EditorialException>(() => EditorialJsonProtocol.CreateRequest(EditorialStage.Augury, invalid, new()));
+        invalid = projected with { History = [fakeOpening with { Turn = 1 }] };
+        Throws<EditorialException>(() => EditorialJsonProtocol.CreateRequest(EditorialStage.Augury, invalid, new()));
+        Throws<ArgumentException>(() => new EditorialRunner(Fixtures.Basic(), new Generator())
+            .Initialize(new string('x', EditorialRunner.MaxStaticOpening + 1)));
+        var maxOpening = new EditorialRunner(Fixtures.Basic(), new Generator(), new EditorialPolicy { MaxQuery = 5 });
+        Equal(EditorialRunner.MaxStaticOpening, maxOpening.Initialize(new string('x', EditorialRunner.MaxStaticOpening)).Responses.Single().Text.Length);
+
+        var second = await runner.RunAsync("second question");
+        Equal(TurnStatus.Completed, second.Status);
+        var secondHistory = second.Projections.First().Request.History;
+        Equal(1, secondHistory.Length);
+        True(!secondHistory[0].IsStaticOpening && secondHistory[0].Turn == 1 &&
+            secondHistory[0].Responses.Single().Citations.Length == 1);
+        True(!wires[^1].InputJson.Contains("Synthetic startup diagnostic", StringComparison.Ordinal));
+
+        var constrained = new EditorialPolicy { MaxContext = 5 };
+        var budgetRunner = new EditorialRunner(Fixtures.Basic(),
+            new EditorialGuardedGeneration(() => provider, () => { }, constrained), constrained);
+        budgetRunner.Initialize("Long static opening.");
+        var before = wires.Count;
+        var budgetTurn = await budgetRunner.RunAsync("question");
+        Equal("context_budget", Outcome(budgetTurn, EditorialStage.Augury).Reason);
+        Equal(before, wires.Count);
+        var oversizedProvider = new WireProvider("fixture:model")
+        {
+            Generate = (wire, _) => Task.FromResult(JsonDocument.Parse(wire.InputJson).RootElement.GetProperty("task").GetString() == "augury"
+                ? """{"handles":["e1"],"is_followup":false,"hypothetical":false}"""
+                : JsonSerializer.Serialize(new { text = new string('x', 1001), citations = new[] { "e1" }, sufficient = true, interpretation = false }))
+        };
+        var oversized = new EditorialRunner(Fixtures.Basic(), new EditorialGuardedGeneration(() => oversizedProvider, () => { }));
+        oversized.Initialize(openingText);
+        var rejected = await oversized.RunAsync("question");
+        True(Outcome(rejected, EditorialStage.Scry).Status == StageStatus.Failed && rejected.Responses.IsEmpty);
+    }
+    internal static async Task Opening()
+    {
+        var source = Fixtures.Basic();
+        source.StartingResearch = [Fixtures.Key("B"), Fixtures.Key("A")];
+        var generation = new SwitchableGeneration("provider/model");
+        var runner = new EditorialRunner(source, generation);
+        var opening = runner.Initialize("Synthetic compiled introduction.");
+        True(opening.Turn == 0 && opening.Query == "initialize scryer." && opening.IsStaticOpening);
+        True(opening.Projections.Single().Request.Query == "initialize scryer.");
+        Sequence(new[] { Fixtures.Key("A"), Fixtures.Key("B") }, opening.Selected);
+        True(opening.Suggestions.IsEmpty && opening.Stages.All(s => s.Status == StageStatus.Skipped));
+        True(opening.Responses.Single().Text == "Synthetic compiled introduction." && generation.Calls == 0);
+        Sequence(new[] { "Title A", "Title B" }, EditorialTopicDisplay.Citations(source.Graph, opening, opening.Responses.Single()));
+        True(ReferenceEquals(opening, runner.Initialize("Other text.")) && runner.Packets.Length == 1);
+        var turn = await runner.RunAsync("first question");
+        True(turn.Turn == 1 && generation.Calls > 0);
+        True(generation.HistoryRequests.All(h => h.All(c => c.Turn != 0)));
+        var empty = new EditorialRunner(Fixtures.Basic(), new Generator()).Initialize("Opening.");
+        True(empty.Selected.IsEmpty && empty.Responses.Single().Citations.IsEmpty);
+        var bad = Fixtures.Basic();
+        bad.StartingResearch = [Fixtures.Key("missing")];
+        Throws<EditorialException>(() => new EditorialRunner(bad, new Generator()).Initialize("Opening."));
+        var late = new EditorialRunner(Fixtures.Basic(), new Generator());
+        await late.RunAsync("first question");
+        Throws<InvalidOperationException>(() => late.Initialize("Opening."));
+    }
     internal static Task MetricsComparison()
     {
         var collector = new EditorialMetricsCollector();
@@ -1229,6 +1335,44 @@ static class Checks
         True(interrupted.Selected.IsEmpty && interrupted.Responses.IsEmpty);
     }
 
+    internal static Task CliOpeningLimit()
+    {
+        var output = new StringWriter();
+        var command = new CliEditorialTurnCommand(Fixtures.Basic, () => null, () => { },
+            new StringReader(""), output);
+        Throws<ArgumentException>(() => command.Initialize(new string('x', EditorialRunner.MaxStaticOpening + 1)));
+        Equal("", output.ToString());
+        return Task.CompletedTask;
+    }
+
+    internal static Task CliOpening()
+    {
+        var calls = 0;
+        var selections = 0;
+        var health = 0;
+        var provider = new WireProvider("openrouter:fixture-a")
+        {
+            Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"is_followup":false,"hypothetical":null}"""); }
+        };
+        var output = new StringWriter();
+        var command = new CliEditorialTurnCommand(Fixtures.Basic, () => { selections++; return provider; },
+            () => health++, new StringReader("y\n"), output);
+        var opening = $"Awaiting query{Environment.NewLine}What would you like to know?";
+        command.Initialize(opening);
+        True(output.ToString().Contains("Editorial turn 0: static opening"));
+        True(output.ToString().Contains(opening));
+        True(!output.ToString().Contains("static_opening"));
+        Equal(0, selections);
+        Equal(0, health);
+        Equal(0, calls);
+        command.Execute("first question");
+        Equal(1, calls);
+        True(output.ToString().Contains("Editorial turn 1:"));
+        True(output.ToString().Contains("Allow editorial turns to this provider/model"));
+        True(!output.ToString().Contains("Transfer that context?"));
+        return Task.CompletedTask;
+    }
+
     internal static Task CliConsent()
     {
         var selected = new WireProvider("openrouter:fixture-a");
@@ -1475,8 +1619,9 @@ static class Checks
     }
 }
 
-sealed class MemorySources(SourceGraph graph) : IEditorialSources
+sealed class MemorySources(SourceGraph graph) : IEditorialSources, IEditorialStartingResearch
 {
+    public ImmutableArray<SourceKey> StartingResearch { get; set; } = [];
     public string PackageId => "fixture-package";
     public SourceGraph Graph { get; set; } = graph;
     internal Func<string, int, ImmutableArray<SourceKey>> Find { get; set; } = (_, _) => [Fixtures.Key("A", 1)];

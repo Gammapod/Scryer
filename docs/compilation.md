@@ -88,6 +88,13 @@ article, not a matching title or graph score. This permission does not secure
 content or establish a narrative fact. The legacy apocrypha command does not
 use this editorial eligibility policy.
 
+`starting_research: true` marks a knowledge article for selection in the
+editorial opening turn. Only an explicit plain YAML boolean true qualifies;
+false, missing and invalid values do not. The marker does not inherit from a
+directory, link or section and does not apply to records. It is interpreted from
+the Markdown retained in a package, so rebuild the package after changing the
+vault. It is not an access-control rule or a statement of narrative truth.
+
 ## Links and relationships
 
 Wiki links resolve against paths, unique filenames or aliases, including unique

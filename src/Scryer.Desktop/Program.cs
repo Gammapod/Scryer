@@ -356,7 +356,8 @@ internal sealed class DesktopBackend(TextReader input, TextWriter output) : IHos
                 output.WriteLine("Compilation reported warnings; use the CLI --compile-vault command to inspect them.");
             var start = new DesktopInquiryStartRequest(lease.Path, request.Selection.Model);
             var host = PackageConfirmation.ApproveAndStart(start, input, output,
-                () => DesktopInquiryHost.Start(start, approved: true));
+                () => DesktopInquiryHost.Start(start, approved: true,
+                    new(DesktopPackageOrigin.Compiled, lease.DocumentCount, lease.SectionCount, lease.WarningCount)));
             return Task.FromResult<IHostedSession>(new DesktopHostedSession(host, lease));
         }
         catch

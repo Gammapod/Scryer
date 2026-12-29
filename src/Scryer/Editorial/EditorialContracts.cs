@@ -34,8 +34,17 @@ public interface IEditorialSources
     ResolvedSource Resolve(SourceKey section, int maxCharacters);
 }
 
+// Optional package-owned opening selection; identities are validated against Graph.
+public interface IEditorialStartingResearch
+{
+    ImmutableArray<SourceKey> StartingResearch { get; }
+}
+
 public sealed record EditorialResponse(EditorialStage Mode, string Text, ImmutableArray<string> Citations);
-public sealed record EditorialChat(int Turn, string Query, ImmutableArray<EditorialResponse> Responses);
+public sealed record EditorialChat(int Turn, string Query, ImmutableArray<EditorialResponse> Responses)
+{
+    public bool IsStaticOpening { get; init; }
+}
 public sealed record OfferedEvidence(string Handle, string Title, string Heading, string Text);
 // Data only. Provider adapters must label conversation/prefix as untrusted context,
 // not evidence; they must not serialize local Projection.Source/graph/metadata.
@@ -117,6 +126,7 @@ public sealed record EditorialPacket(int Turn, string Query, string Package, Edi
     public string? ProviderSelection { get; init; }
     public bool ContextTransferConfirmed { get; init; }
     public ImmutableArray<string> ContextTransferFrom { get; init; } = [];
+    public bool IsStaticOpening { get; init; }
 }
 public sealed record ResearchContribution(int Turn, string Role);
 public sealed record NodeProvenance(SourceKey Source, ImmutableArray<ResearchContribution> Contributions);

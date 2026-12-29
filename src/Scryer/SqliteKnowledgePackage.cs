@@ -40,7 +40,9 @@ public static class SqliteKnowledgePackage
                 var id = reader.GetString(1);
                 if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(id) || !paths.Add(source))
                     throw new ScryException("Editorial metadata has invalid or duplicate source identities.");
-                entries.Add(new(source, id, VaultCompiler.ReadApocryphaPermission(reader.GetString(2))));
+                var markdown = reader.GetString(2);
+                entries.Add(new(source, id, VaultCompiler.ReadApocryphaPermission(markdown))
+                    { StartingResearch = VaultCompiler.ReadStartingResearch(markdown) });
             }
             return entries.AsReadOnly();
         }

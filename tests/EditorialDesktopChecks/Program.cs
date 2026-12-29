@@ -25,6 +25,28 @@ var session = new RunningInquirySession(_ =>
 if (session is not IEditorialInquirySession editorial)
     throw new Exception("Desktop session does not expose the editorial capability.");
 
+var openingGeneration = new Generation();
+var openingRunner = new EditorialRunner(new Sources(), openingGeneration);
+var openingSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    openingRunner, "Synthetic opening.");
+using (var openingView = openingSession.Attach())
+{
+    var initial = openingView.Initial;
+    Check(initial.EditorialTurn is { Turn: 0, IsStaticOpening: true } &&
+        initial.EditorialTurn.Stages.All(stage => stage.Status == EditorialTurnStageStatus.Skipped) &&
+        initial.EditorialTurn.OracleOffers.IsEmpty &&
+        initial.Conversation.Count == 2 && initial.Conversation.All(line => line.IsStaticOpening) &&
+        initial.Conversation[0].Text == "initialize scryer." &&
+        initial.Conversation[1].Text == "Synthetic opening." &&
+        openingGeneration.SelectionCalls == 0 && openingGeneration.AnswerCalls == 0,
+        "initial attach receives static opening without generation");
+}
+await openingSession.SubmitEditorialTurnAsync("later question");
+using (var laterView = openingSession.Attach())
+    Check(laterView.Initial.Conversation.Count(line => line.IsStaticOpening) == 2 &&
+        laterView.Initial.EditorialTurn is { Turn: 1, IsStaticOpening: false },
+        "static transcript survives later editorial turn");
+
 var result = await editorial.SubmitEditorialTurnAsync("synthetic desktop question");
 Check(editorial.EditorialAvailability == EditorialCapabilityStatus.Available,
     "configured provider reports editorial capability");

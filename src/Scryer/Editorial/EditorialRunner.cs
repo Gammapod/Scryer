@@ -6,6 +6,7 @@ namespace Scryer.Editorial;
 // Experimental orchestration; the host owns injected adapter lifetimes.
 public sealed class EditorialRunner
 {
+    public const int MaxStaticOpening = 32 * 1024;
     private readonly IEditorialSources sources;
     private readonly IEditorialGeneration generation;
     private readonly SourceGraph graph;
@@ -45,7 +46,8 @@ public sealed class EditorialRunner
     }
     internal SourceGraph SourceGraph => graph;
     public ImmutableArray<EditorialPacket> Recent => Packets.TakeLast(policy.RecentPackets).ToImmutableArray();
-    public ImmutableArray<EditorialChat> Chat => Recent.Select(p => new EditorialChat(p.Turn, p.Query, p.Responses)).ToImmutableArray();
+    public ImmutableArray<EditorialChat> Chat => Recent.Select(p =>
+        new EditorialChat(p.Turn, p.Query, p.Responses) { IsStaticOpening = p.IsStaticOpening }).ToImmutableArray();
     public EditorialResearch Research => EditorialGraphs.Research(Recent);
     public bool RecoveryRequired => Volatile.Read(ref recovery) != 0;
     internal void ValidateQuestion(string query)
@@ -58,7 +60,7 @@ public sealed class EditorialRunner
     internal string? SelectionIdentity => (generation as IEditorialSelectionIdentity)?.SelectionIdentity;
     internal EditorialContextTransfer? RequiredContextTransfer()
     {
-        var recent = Recent;
+        var recent = Recent.Where(packet => !packet.IsStaticOpening).ToImmutableArray();
         if (recent.IsEmpty || !recent.Any(packet => packet.Query.Length > 0)) return null;
         var current = SelectionIdentity ?? "unbound";
         var previous = recent[^1].ProviderSelection ?? "unbound";
@@ -67,6 +69,47 @@ public sealed class EditorialRunner
             .Distinct(StringComparer.Ordinal).ToImmutableArray(), current);
     }
     private EditorialPacket Current => packets[^1];
+
+    // Host calls this once before accepting user turns. Repeated calls return the
+    // same packet; a late call is rejected rather than inserting history retroactively.
+    public EditorialPacket Initialize(string openingText)
+    {
+        if (!EditorialText.Safe(openingText, MaxStaticOpening))
+            throw new ArgumentException($"Static opening text must be safe, nonempty, and at most {MaxStaticOpening} characters.", nameof(openingText));
+        if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) throw new InvalidOperationException("Editorial runner is busy.");
+        try
+        {
+            if (packets.Count > 0)
+            {
+                if (packets[0].IsStaticOpening) return packets[0];
+                throw new InvalidOperationException("Editorial session has already started.");
+            }
+            var seeds = (sources as IEditorialStartingResearch)?.StartingResearch ?? [];
+            if (seeds.IsDefault || seeds.Distinct().Count() != seeds.Length ||
+                seeds.Any(key => key is null || key.Section is not null || !graph.Nodes.Any(n => n.Key == key)))
+                throw new EditorialException(EditorialFailure.MissingSource);
+            seeds = seeds.OrderBy(key => key.Article, StringComparer.Ordinal).ToImmutableArray();
+            var (direct, adjacent) = EditorialGraphs.Select(graph, seeds);
+            var projected = seeds.Select((key, index) => new ProjectedSource($"e{index + 1}", key, "", false)).ToImmutableArray();
+            var response = new EditorialResponse(EditorialStage.Scry, openingText,
+                projected.Select(source => source.Handle).ToImmutableArray());
+            var packet = new EditorialPacket(0, "initialize scryer.", sources.PackageId, policy)
+            {
+                IsStaticOpening = true,
+                Status = TurnStatus.Completed,
+                Stages = Enum.GetValues<EditorialStage>().Select(stage =>
+                    new StageOutcome(stage, StageStatus.Skipped, "static_opening")).ToImmutableArray(),
+                Selected = seeds, Direct = direct, Adjacent = adjacent,
+                Responses = [response],
+                Projections = [new EditorialProjection(EditorialStage.Scry,
+                    new EditorialRequest("initialize scryer.", [], [], []), projected, [])]
+            };
+            Volatile.Write(ref packets, packets.Add(packet));
+            PacketUpdated?.Invoke(packet);
+            return packet;
+        }
+        finally { Volatile.Write(ref busy, 0); }
+    }
     private void Save(EditorialPacket packet)
     {
         Volatile.Write(ref packets, packets.SetItem(packets.Count - 1, packet));
@@ -130,7 +173,7 @@ public sealed class EditorialRunner
             if (identity is { Length: > 512 } || (identity is not null &&
                 (!EditorialText.Safe(identity, 512) || identity.IndexOfAny(['\r', '\n', '\t']) >= 0)))
                 throw new EditorialException(EditorialFailure.Provider);
-            var recent = Recent;
+            var recent = Recent.Where(packet => !packet.IsStaticOpening).ToImmutableArray();
             var previousIdentity = recent.IsEmpty ? null : recent[^1].ProviderSelection ?? "unbound";
             var transferFrom = previousIdentity is not null && previousIdentity != (identity ?? "unbound")
                 ? recent.Select(p => p.ProviderSelection ?? "unbound").Distinct(StringComparer.Ordinal).ToImmutableArray()
@@ -146,7 +189,7 @@ public sealed class EditorialRunner
                 throw new EditorialException(EditorialFailure.ContextTransferRequired);
             if (confirmContextTransfer && transferFrom.IsEmpty)
                 throw new EditorialException(EditorialFailure.InvalidProposal);
-            Volatile.Write(ref packets, packets.Add(new EditorialPacket(packets.Count + 1, query, sources.PackageId, policy)
+            Volatile.Write(ref packets, packets.Add(new EditorialPacket(packets.Count(p => !p.IsStaticOpening) + 1, query, sources.PackageId, policy)
             {
                 ProviderSelection = identity,
                 ContextTransferConfirmed = !transferFrom.IsEmpty && confirmContextTransfer,
@@ -221,7 +264,10 @@ public sealed class EditorialRunner
 
     private EditorialProjection Project(EditorialStage stage, IEnumerable<SourceKey> keys, CancellationToken token)
     {
-        var history = Recent.SkipLast(1).Select(p => new EditorialChat(p.Turn, p.Query, p.Responses)).ToImmutableArray();
+        // Startup diagnostics and their local citation handles are display and
+        // research context only, never model-facing conversation history.
+        var history = Recent.SkipLast(1).Where(p => !p.IsStaticOpening)
+            .Select(p => new EditorialChat(p.Turn, p.Query, p.Responses)).ToImmutableArray();
         var projection = projectionBuilder.Build(stage, Current, history, keys, token);
         Save(Current with { Projections = Current.Projections.Add(projection) });
         return projection;

@@ -9,6 +9,7 @@ var passed = 0;
 try
 {
     Run("PACKAGE compiler permissions and article scope", Permissions);
+    Run("PACKAGE starting research explicit article boolean", StartingResearch);
     Run("PACKAGE integer IDs distinguish duplicate headings and bodies", Identities);
     Run("PACKAGE search matches existing ranking and deterministic limits", Search);
     Run("PACKAGE directed semantic edges membership and source provenance", Graph);
@@ -41,6 +42,7 @@ string Fixture(bool eligibleNeighbor = false)
         ---
         id: A
         apocrypha_allowed: true
+        starting_research: true
         discoverability: 5
         aliases: [lighthouse]
         ---
@@ -53,7 +55,7 @@ string Fixture(bool eligibleNeighbor = false)
         ## Unique
         A unique provenance paragraph. [[c]]
         """);
-    File.WriteAllText(Path.Combine(vault, "b.md"), "---\nid: B\napocrypha_allowed: false\n---\n# Beta\nBeacon second paragraph.\n");
+    File.WriteAllText(Path.Combine(vault, "b.md"), "---\nid: B\napocrypha_allowed: false\nstarting_research: \"true\"\n---\n# Beta\nBeacon second paragraph.\n");
     File.WriteAllText(Path.Combine(vault, "c.md"), "---\nid: C\n" +
         (eligibleNeighbor ? "apocrypha_allowed: true\n" : "") + "---\n# Gamma\nBeacon third paragraph.\n");
     File.WriteAllText(Path.Combine(vault, "d.md"), "---\nid: D\napocrypha_allowed: \"true\"\n---\n# Delta\nBeacon fourth paragraph.\n");
@@ -91,6 +93,18 @@ void Permissions()
     foreach (var node in source.Graph.Nodes)
         Check(node.Apocrypha == expected[node.Key.Article].Apocrypha);
     Check(source.Search("beacon", 100).Select(k => k.Article).Distinct().Count() == 4);
+}
+void StartingResearch()
+{
+    var path = Fixture();
+    var metadata = SqliteKnowledgePackage.ReadEditorialMetadata(path);
+    using var source = new SqliteEditorialSources(path);
+    var expected = metadata.Where(m => m.StartingResearch).Select(m => m.Path).ToArray();
+    Check(expected.Length == 1 && expected[0].EndsWith("a.md"));
+    Check(source.StartingResearch.Select(k => k.Article).SequenceEqual(expected));
+    Check(!VaultCompiler.ReadStartingResearch("---\nstarting_research: false\n---\nstarting_research: true"));
+    Check(!VaultCompiler.ReadStartingResearch("---\nstarting_research: [true]\n---\nbody"));
+    Check(!VaultCompiler.ReadStartingResearch("starting_research: true"));
 }
 void Identities()
 {

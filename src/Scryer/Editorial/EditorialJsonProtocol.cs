@@ -210,7 +210,7 @@ public static class EditorialJsonProtocol
         var previousTurn = 0;
         foreach (var h in request.History)
         {
-            if (h is null || h.Turn <= previousTurn) throw Invalid();
+            if (h is null || h.Turn <= previousTurn || h.IsStaticOpening) throw Invalid();
             previousTurn = h.Turn;
             Text(h.Query, policy.MaxQuery);
             Responses(h.Responses, false);

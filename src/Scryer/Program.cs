@@ -277,6 +277,25 @@ if (packagePath is not null && vaultSelected)
 StreamWriter? log = null;
 SessionLogWriter? sessionOutput = null;
 var terminal = Console.Out;
+TextWriter output = terminal;
+using var startup = new StringWriter();
+var startupRendered = false;
+void ShowUnrenderedStartup()
+{
+    if (startupRendered) return;
+    output.Write(startup.ToString());
+    startupRendered = true;
+}
+void StartupWarning(string message)
+{
+    // Warnings retain their original stderr delivery, and are also included in
+    // the opening response. A terminal combining streams will see both copies.
+    Console.Error.WriteLine(message);
+    startup.WriteLine(message);
+}
+static string DisplayStartupModel(string model) =>
+    model.Length <= 256 && model.All(c => char.IsAsciiLetterOrDigit(c) || c is '/' or '-' or '_' or '.' or ':')
+        ? model : "[invalid model]";
 KnowledgePackageLease? package = null;
 SqliteEditorialSources? editorialSources = null;
 HttpClient? editorialClient = null;
@@ -288,27 +307,27 @@ try
         log = new StreamWriter("scryer-session.log", append: false) { AutoFlush = true };
         sessionOutput = new SessionLogWriter(terminal, log);
     }
-    TextWriter output = sessionOutput ?? terminal;
+    output = sessionOutput ?? terminal;
     var version = ApplicationVersion().Split('+')[0];
-    output.WriteLine("╭─ SCRYER ─────────────────────╮");
-    output.WriteLine($"  Scryer v{version} online");
+    startup.WriteLine("╭─ SCRYER ─────────────────────╮");
+    startup.WriteLine($"  Scryer v{version} online");
     if (packagePath is null)
     {
         package = vaultSelected ? null : KnowledgePackageLease.UseBundled();
         if (package is null)
         {
             package = KnowledgePackageLease.Compile(vaultPath);
-            output.WriteLine($"Compiled {package.DocumentCount} Markdown files ({package.SectionCount} sections, {package.WarningCount} warnings).");
+            startup.WriteLine($"Compiled {package.DocumentCount} Markdown files ({package.SectionCount} sections, {package.WarningCount} warnings).");
             if (package.WarningCount > 0)
-                output.WriteLine("Use --compile-vault to inspect warnings.");
+                startup.WriteLine("Use --compile-vault to inspect warnings.");
         }
-        else output.WriteLine("Using bundled knowledge package.");
+        else startup.WriteLine("Using bundled knowledge package.");
     }
     else package = KnowledgePackageLease.UseExisting(packagePath);
     var catalog = VaultRecordCatalog.Load(package.Path);
     var records = catalog?.CreateSession();
-    if (logEnabled) output.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
-    if (researchTraceEnabled) Console.Error.WriteLine("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
+    if (logEnabled) startup.WriteLine("Session logging enabled: scryer-session.log (replaced on each logged launch).");
+    if (researchTraceEnabled) StartupWarning("WARNING: development research trace exposes inquiries, source text, paths and other sensitive setting data on standard error.");
     using var client = ProviderClient(true);
     client.Timeout = TimeSpan.FromSeconds(30);
     using var chatGptClient = ProviderClient(false);
@@ -317,7 +336,7 @@ try
     var chatSettings = ChatGptModelSettings.Load(!string.IsNullOrWhiteSpace(localRoot)
         ? Path.Combine(localRoot, "Scryer") : null);
     if (!chatSettings.Available)
-        output.WriteLine("ChatGPT model settings unavailable; streaming is off and reasoning uses provider default. Settings cannot be changed until the file is repaired.");
+        startup.WriteLine("ChatGPT model settings unavailable; streaming is off and reasoning uses provider default. Settings cannot be changed until the file is repaired.");
     ProviderSelectionStore? selectionStore = !string.IsNullOrWhiteSpace(localRoot)
         ? new ProviderSelectionStore(Path.Combine(localRoot, "Scryer")) : null;
     ProviderSelection selection;
@@ -325,7 +344,7 @@ try
     catch (Exception e) when (e is not ProviderRecoveryRequiredException &&
         (e is IOException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException))
     {
-        Console.Error.WriteLine("Could not read provider selection; no provider was selected.");
+        StartupWarning("Could not read provider selection; no provider was selected.");
         selection = new(null, null);
     }
     if (chatGptModel is not null) selection = new("chatgpt", chatGptModel);
@@ -340,6 +359,8 @@ try
             if (openRouterStore.HasKey) key = openRouterStore.Load();
             else if (selection.Provider == "openrouter" && !Console.IsInputRedirected)
             {
+                // Startup text is buffered, so this live prompt can precede the
+                // banner. Do not buffer the prompt, sign-in output, or input.
                 output.Write("No OpenRouter connection found. Connect in your browser? [y/N] ");
                 output.Flush();
                 if (string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
@@ -352,16 +373,16 @@ try
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or
             System.Security.Cryptography.CryptographicException or InvalidOperationException)
         {
-            Console.Error.WriteLine("Could not read the saved OpenRouter key. Check your account and credential store.");
+            StartupWarning("Could not read the saved OpenRouter key. Check your account and credential store.");
         }
     }
     var diagnostics = Environment.GetEnvironmentVariable("SCRYER_DIAGNOSTICS") == "1" ? Console.Error : null;
     if (diagnostics is not null)
-        diagnostics.WriteLine("WARNING: composition diagnostics may expose model output and sensitive setting data.");
+        StartupWarning("WARNING: composition diagnostics may expose model output and sensitive setting data.");
     var reasoningSettings = ProviderReasoningSettings.Load(!string.IsNullOrWhiteSpace(localRoot)
         ? Path.Combine(localRoot, "Scryer") : null);
     if (!reasoningSettings.Available)
-        output.WriteLine("OpenRouter model settings unavailable; requests are disabled until the settings file is repaired.");
+        startup.WriteLine("OpenRouter model settings unavailable; requests are disabled until the settings file is repaired.");
     var initialRouterModel = openRouterModel ?? "openrouter/free";
     var routerComposer = new OpenRouterComposer(key, client, diagnostics, initialRouterModel,
         () => reasoningSettings.IsLow(initialRouterModel));
@@ -371,22 +392,22 @@ try
         ? new ChatGptWindowsCredentialStore(Path.Combine(localRoot, "Scryer")) : null;
     if (selection.Provider == "openrouter") selectedComposer.Current = routerComposer;
     if (openRouterModel is not null)
-        output.WriteLine($"OpenRouter composition: {openRouterModel}" +
+        startup.WriteLine($"OpenRouter composition: {DisplayStartupModel(openRouterModel)}" +
             (allowPaid ? " (paid calls explicitly enabled; verify pricing and account limits)." : " (model selected; verify current pricing and account limits)."));
     if (selection.Provider == "chatgpt" && selection.ChatGptModel is not null)
     {
         if (chatStore is not null)
         {
-            output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (uses your ChatGPT plan; selected excerpts or article bodies are sent to OpenAI).");
+            startup.WriteLine($"ChatGPT composition: {DisplayStartupModel(selection.ChatGptModel)} (uses your ChatGPT plan; selected excerpts or article bodies are sent to OpenAI).");
             var initialChatModel = selection.ChatGptModel;
             selectedComposer.Current = new ChatGptSavedComposer(chatStore, chatGptClient, initialChatModel,
                 chunk => provisionalDisplay.Write(initialChatModel, chunk),
                 () => provisionalDisplay.IsEnabled(initialChatModel),
                 () => chatSettings.Get(initialChatModel).LowReasoning, providerConfiguration, providerLease);
         }
-        else output.WriteLine($"ChatGPT composition: {selection.ChatGptModel} (currently unavailable on this platform).");
+        else startup.WriteLine($"ChatGPT composition: {DisplayStartupModel(selection.ChatGptModel)} (currently unavailable on this platform).");
     }
-    output.WriteLine(selection.Provider switch
+    startup.WriteLine(selection.Provider switch
     {
         "openrouter" when !string.IsNullOrWhiteSpace(key) => "Aethernet: OpenRouter configured (connection not verified).",
         "openrouter" => "Aethernet: OpenRouter selected; no API key available. Set OPENROUTER_API_KEY or use connect.",
@@ -395,14 +416,14 @@ try
         "chatgpt" => "Aethernet: ChatGPT selected but unavailable or not configured. Use connect.",
         _ => "Aethernet: no provider selected. Use connect."
     });
-    output.WriteLine("Selected excerpts or full article bodies may be sent to the model provider.");
+    startup.WriteLine("Selected excerpts or full article bodies may be sent to the model provider.");
     if (selection.Provider == "chatgpt" && selection.ChatGptModel is { } activeChat && chatSettings.Get(activeChat).Streaming)
-        output.WriteLine("ChatGPT answer streaming is on: unvalidated text appears immediately and session logs record it.");
-    output.WriteLine("Type help for commands.");
-    output.WriteLine("╰──────────────────────────────╯");
-    output.WriteLine();
-    output.WriteLine("Awaiting query");
-    output.WriteLine(InterfaceContext.Greeting);
+        startup.WriteLine("ChatGPT answer streaming is on: unvalidated text appears immediately and session logs record it.");
+    startup.WriteLine("Type help for commands.");
+    startup.WriteLine("╰──────────────────────────────╯");
+    startup.WriteLine();
+    startup.WriteLine("Awaiting query");
+    startup.Write(InterfaceContext.Greeting);
     CliProviderSession? providerSession = null;
     IEntryComposer CreateRouter(string model) =>
         new OpenRouterComposer((selectedComposer.Current as OpenRouterComposer)?.ApiKey, client, diagnostics, model,
@@ -525,11 +546,26 @@ try
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);
+    editorialCommand.Initialize(startup.ToString());
+    startupRendered = true;
     new InteractiveSession(Console.In, output, shell, recordInput, protectedWrites!.EnsureHealthy).Run();
 }
 
+catch (EditorialException)
+{
+    ShowUnrenderedStartup();
+    Console.Error.WriteLine("Could not start Scryer: editorial opening or package state is unavailable.");
+    Environment.ExitCode = 1;
+}
+catch (ArgumentException)
+{
+    ShowUnrenderedStartup();
+    Console.Error.WriteLine("Could not start Scryer: startup state is invalid.");
+    Environment.ExitCode = 1;
+}
 catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or ScryException or CliProviderRecoveryException)
 {
+    ShowUnrenderedStartup();
     Console.Error.WriteLine($"Could not start Scryer: {e.Message}");
     Environment.ExitCode = 1;
 }

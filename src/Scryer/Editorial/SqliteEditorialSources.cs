@@ -12,7 +12,7 @@ namespace Scryer.Editorial;
 /// Dispose promptly: rollback-journal writers may be blocked and WAL files may grow.
 /// This is not protection against hostile file replacement or writes bypassing SQLite.
 /// </summary>
-public sealed class SqliteEditorialSources : IEditorialSources, IDisposable
+public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStartingResearch, IDisposable
 {
     private readonly object gate = new();
     private readonly SqliteConnection db;
@@ -20,10 +20,16 @@ public sealed class SqliteEditorialSources : IEditorialSources, IDisposable
     private readonly Dictionary<string, SourceNode> articles = new(StringComparer.Ordinal);
     private readonly Dictionary<long, SourceNode> sections = [];
     private readonly Dictionary<string, double> weights = new(StringComparer.Ordinal);
+    private readonly HashSet<string> startingResearch = new(StringComparer.Ordinal);
     private readonly SourceGraph graph;
     private bool disposed;
 
     public string PackageId { get; } = Guid.NewGuid().ToString("N");
+    public ImmutableArray<SourceKey> StartingResearch
+    {
+        get { lock (gate) { ThrowIfDisposed(); return startingResearch.OrderBy(p => p, StringComparer.Ordinal)
+            .Select(p => articles[p].Key).ToImmutableArray(); } }
+    }
     public SourceGraph Graph
     {
         get { lock (gate) { ThrowIfDisposed(); return graph; } }
@@ -87,6 +93,7 @@ public sealed class SqliteEditorialSources : IEditorialSources, IDisposable
                 if (!articles.TryAdd(path, new(key, id, Path.GetFileNameWithoutExtension(path), "",
                         VaultCompiler.ReadApocryphaPermission(markdown)))) throw Invalid();
                 weights.Add(path, 0.5 + VaultCompiler.Discoverability(markdown) / 6.0);
+                if (VaultCompiler.ReadStartingResearch(markdown)) startingResearch.Add(path);
             }
         var edges = ImmutableArray.CreateBuilder<SourceEdge>();
         using (var command = Command("SELECT id,source_path,record_id,title,heading FROM sections ORDER BY id"))

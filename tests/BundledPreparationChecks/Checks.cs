@@ -59,9 +59,29 @@ try
     {
         if (package.Path != validPath || !File.Exists(validPath))
             throw new Exception("Valid package was not retained.");
+        var offline = request with { Selection = new("offline", ""), EnableSavedSettings = false };
+        await using var session = await valid.StartAsync(offline, package);
+        using var view = session.Session.Attach();
+        if (!view.Initial.Conversation[1].Text.Contains("Using bundled knowledge package."))
+            throw new Exception("Bundled origin was not forwarded to opening.");
     }
     if (File.Exists(validPath)) throw new Exception("Valid package was not cleaned up.");
     Console.WriteLine("PASS BundledValidLeaseTransfersAndCleansUp");
+
+    var vault = Path.Combine(root, "vault");
+    Directory.CreateDirectory(vault);
+    File.WriteAllText(Path.Combine(vault, "Lantern.md"), "---\nid: lantern\n---\n# Lantern\nSynthetic text.\n");
+    var compiledRequest = new LaunchRequest(new("offline", ""), vault);
+    using (var package = await valid.CompileAsync(compiledRequest))
+    {
+        await using var session = await valid.StartAsync(compiledRequest, package);
+        using var view = session.Session.Attach();
+        var opening = view.Initial.Conversation[1].Text;
+        var expected = $"Compiled {package.DocumentCount} Markdown files ({package.SectionCount} sections, {package.WarningCount} warnings).";
+        if (!opening.Contains(expected) || opening.Contains("existing knowledge package"))
+            throw new Exception("Compilation counts were not forwarded to opening.");
+    }
+    Console.WriteLine("PASS OfflineCompiledOpeningUsesLeaseCounts");
 }
 finally
 {

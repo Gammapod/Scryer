@@ -250,6 +250,22 @@ public static class VaultCompiler
         }
     }
 
+    // Only an explicit plain YAML boolean in article frontmatter opts in.
+    public static bool ReadStartingResearch(string markdown)
+    {
+        var front = Regex.Match(markdown, FrontmatterPattern);
+        if (!front.Success) return false;
+        try
+        {
+            var map = ParseFrontmatter(front.Groups["yaml"].Value);
+            return map.Children.TryGetValue(new YamlScalarNode("starting_research"), out var node) &&
+                node is YamlScalarNode scalar && scalar.Style == ScalarStyle.Plain &&
+                (scalar.Tag.IsEmpty || scalar.Tag.Value == "tag:yaml.org,2002:bool") &&
+                scalar.Value is "true" or "True" or "TRUE";
+        }
+        catch (Exception e) when (e is YamlException or ArgumentException or ScryException) { return false; }
+    }
+
     private static bool ValidDiscoverability(YamlNode node, out int value)
     {
         value = 3;

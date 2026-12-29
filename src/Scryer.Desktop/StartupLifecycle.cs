@@ -208,12 +208,20 @@ internal sealed class DesktopStartupBackend : IStartupBackend
         Task.Run<IHostedSession>(() => new BackendSession(request.EnableSavedSettings
             && request.Snapshot is not null
             ? DesktopInquiryHost.StartWithApprovedConfiguration(package.Path, request.Snapshot.Configuration,
-                approved: true, SavedSettingsDirectory())
+                approved: true, SavedSettingsDirectory(), PackageDetails(request, package))
             : request.EnableSavedSettings
                 ? throw new InvalidOperationException("A complete approved configuration snapshot is required.")
             : request.Selection == new RequestedSelection("offline", "")
-                ? DesktopInquiryHost.StartOffline(package.Path, approved: true)
+                ? DesktopInquiryHost.StartOffline(package.Path, approved: true, PackageDetails(request, package))
                 : throw new InvalidOperationException("A saved provider requires coordinated settings.")));
+
+    private static DesktopPackageDetails PackageDetails(LaunchRequest request, IStartupPackage package)
+    {
+        if (request.Bundled) return new(DesktopPackageOrigin.Bundled);
+        return package.DocumentCount is not null && package.SectionCount is not null && package.WarningCount is not null
+            ? new(DesktopPackageOrigin.Compiled, package.DocumentCount, package.SectionCount, package.WarningCount)
+            : new(DesktopPackageOrigin.Compiled);
+    }
 
     private static string SavedSettingsDirectory()
     {

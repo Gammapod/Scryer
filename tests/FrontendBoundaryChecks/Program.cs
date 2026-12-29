@@ -35,6 +35,19 @@ if (!EditorialResponsePresentation.RepresentedByProjection(
     throw new Exception("Only the accepted response represented by the current projection is suppressed.");
 Console.WriteLine("CONTRACT editorial current response is displayed once passed");
 
+// STATIC-OPENING-PRESENTATION: opening copy uses ordinary response styling
+// both in the current projection and when retained as transcript history.
+var openingTurn = editorialTurn with { Turn = 0, IsStaticOpening = true };
+var openingLine = new InquiryLine(0, HandoffResponseId.Scry, "opening") { IsStaticOpening = true };
+if (!openingTurn.IsStaticOpening || !openingLine.IsStaticOpening ||
+    EditorialResponsePresentation.Label(openingTurn.Responses[0].Mode, openingTurn.Responses[0].Status) != "[SCRY]" ||
+    EditorialResponsePresentation.TranscriptLabel(openingLine.ResponseId!.Value, openingLine.Status, openingLine.IsError) != "[SCRY]" ||
+    !EditorialResponsePresentation.RepresentedByProjection(openingLine, openingTurn) ||
+    EditorialResponsePresentation.RepresentedByProjection(openingLine, editorialTurn) ||
+    EditorialResponsePresentation.TranscriptLabel(HandoffResponseId.Scry, InquiryResponseStatus.Accepted, false) != "[SCRY]")
+    throw new Exception("The static opening must display like an ordinary response in projection and history.");
+Console.WriteLine("CONTRACT static opening uses ordinary response presentation passed");
+
 // EDITORIAL-DESKTOP-SESSION: validated display labels remain read-only and
 // historical citations are not duplicated by the current response projection.
 var citedTurn = editorialTurn with

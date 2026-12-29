@@ -46,13 +46,32 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         }
     }
 
-    public RunningInquirySession(Func<Action<HandoffUpdate>, Shell> createShell, EditorialRunner? editorialRunner = null)
+    public RunningInquirySession(Func<Action<HandoffUpdate>, Shell> createShell, EditorialRunner? editorialRunner = null,
+        string? openingText = null)
     {
         ArgumentNullException.ThrowIfNull(createShell);
         shell = createShell(Observe);
         this.editorialRunner = editorialRunner;
         if (editorialRunner is not null)
         {
+            if (openingText is not null)
+            {
+                var opening = editorialRunner.Initialize(openingText);
+                var projection = ProjectEditorialTurn(opening).Turn;
+                var response = opening.Responses.Single();
+                state = state with
+                {
+                    EditorialTurn = projection,
+                    Conversation = state.Conversation
+                        .Add(new(0, null, opening.Query, Action: InquiryActionKind.EditorialTurn) { IsStaticOpening = true })
+                        .Add(new(0, HandoffResponseId.Scry, response.Text, Action: InquiryActionKind.EditorialTurn)
+                        {
+                            IsStaticOpening = true,
+                            Citations = EditorialTopicDisplay.Citations(editorialRunner.SourceGraph, opening, response),
+                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner.SourceGraph, opening, response)
+                        })
+                };
+            }
             editorialRunner.PacketUpdated += ObserveEditorialPacket;
             editorialRunner.ResponseProgress += ObserveEditorialResponse;
         }
@@ -377,7 +396,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             ? EditorialTopicDisplay.Suggestions(editorialRunner!.SourceGraph, packet) : [];
         return new(submissionStatus, new EditorialTurnView(packet.Turn, status, stages, responses)
         {
-            OracleTopics = topics
+            OracleTopics = topics,
+            IsStaticOpening = packet.IsStaticOpening
         });
     }
 

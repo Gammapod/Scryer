@@ -76,6 +76,60 @@ var legacy = new Shell(TextWriter.Null, null, legacyLookup, editorialTurn: legac
 legacy.Execute("legacy inquiry");
 Check(legacyLookup.Calls == 1 && legacyEditorial.Count == 0, "editorial routing is opt-in for existing Shell consumers");
 
+if (Environment.GetEnvironmentVariable("SCRYER_CLI_OFFLINE_HOST") is { Length: > 0 } host)
+{
+    var root = Path.Combine(Path.GetTempPath(), "scryer-cli-opening-" + Guid.NewGuid().ToString("N"));
+    var vault = Path.Combine(root, "vault");
+    Directory.CreateDirectory(vault);
+    File.WriteAllText(Path.Combine(vault, "Synthetic.md"), "# Synthetic\nTest content.\n");
+    var start = new System.Diagnostics.ProcessStartInfo("dotnet")
+    {
+        WorkingDirectory = root, RedirectStandardInput = true, RedirectStandardOutput = true,
+        RedirectStandardError = true, UseShellExecute = false
+    };
+    foreach (var arg in new[] { host, root, "--vault", vault, "--session-log", "--dev-research-trace" })
+        start.ArgumentList.Add(arg);
+    start.Environment["SCRYER_DIAGNOSTICS"] = "1";
+    using var process = System.Diagnostics.Process.Start(start) ?? throw new Exception("Could not start offline host.");
+    process.StandardInput.WriteLine("exit");
+    process.StandardInput.Close();
+    var stdout = process.StandardOutput.ReadToEndAsync();
+    var stderr = process.StandardError.ReadToEndAsync();
+    process.WaitForExit();
+    var text = stdout.GetAwaiter().GetResult();
+    var error = stderr.GetAwaiter().GetResult();
+    var log = File.ReadAllText(Path.Combine(root, "scryer-session.log"));
+    Check(process.ExitCode == 0 && !error.Contains("OFFLINE TEST FAILURE"), "offline opening requires no provider request");
+    foreach (var fragment in new[] { "Editorial turn 0: static opening", "[Scry]", "SCRYER",
+                 "Compiled 1 Markdown files", "Aethernet:", "WARNING: development research trace",
+                 "WARNING: composition diagnostics",
+                 "Session logging enabled", "Awaiting query", InterfaceContext.Greeting })
+        Check(text.Split(fragment, StringSplitOptions.None).Length == 2 && log.Contains(fragment),
+            $"offline opening and log contain {fragment} exactly once in output");
+    Check(text.IndexOf("[Scry]", StringComparison.Ordinal) < text.IndexOf("SCRYER", StringComparison.Ordinal)
+        && text.IndexOf("SCRYER", StringComparison.Ordinal) < text.IndexOf(InterfaceContext.Greeting, StringComparison.Ordinal),
+        "offline Scry contains the ordered full introduction");
+    foreach (var warning in new[] { "WARNING: development research trace", "WARNING: composition diagnostics" })
+        Check(error.Split(warning, StringSplitOptions.None).Length == 2,
+            $"redirected stderr contains {warning} exactly once");
+    var failedStart = new System.Diagnostics.ProcessStartInfo("dotnet")
+    {
+        WorkingDirectory = root, RedirectStandardInput = true, RedirectStandardOutput = true,
+        RedirectStandardError = true, UseShellExecute = false
+    };
+    foreach (var arg in new[] { host, root, "--vault", Path.Combine(root, "missing") })
+        failedStart.ArgumentList.Add(arg);
+    using var failed = System.Diagnostics.Process.Start(failedStart) ?? throw new Exception("Could not start offline host.");
+    failed.StandardInput.Close();
+    var failedOutput = failed.StandardOutput.ReadToEndAsync();
+    var failedError = failed.StandardError.ReadToEndAsync();
+    failed.WaitForExit();
+    Check(failed.ExitCode != 0 && failedOutput.GetAwaiter().GetResult().Contains("SCRYER") &&
+        !failedOutput.Result.Contains("Editorial turn 0:") &&
+        failedError.GetAwaiter().GetResult().Contains("Could not start Scryer:"),
+        "startup failure displays buffered progress and safe error without a completed opening");
+}
+
 sealed class RecordingParser : IIntentParser
 {
     public int Calls { get; private set; }

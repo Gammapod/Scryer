@@ -47,16 +47,41 @@ try
     var fixtureDir = Path.Combine(root, "fixture");
     Directory.CreateDirectory(fixtureDir);
     File.WriteAllText(Path.Combine(fixtureDir, "Lantern.md"),
-        "---\nid: lantern\n---\n# Lantern\nThe amber lantern illuminates the harbor.\n");
+        "---\nid: lantern\nstarting_research: true\n---\n# Lantern\nThe amber lantern illuminates the harbor.\n");
     using var package = KnowledgePackageLease.Compile(fixtureDir, root);
     Reject<InvalidOperationException>(() => DesktopInquiryHost.StartOffline(package.Path, false),
         "offline startup requires package approval");
     await using (var offline = DesktopInquiryHost.StartOffline(package.Path, true))
     {
         using var offlineView = offline.Session.Attach();
+        Check(offlineView.Initial.EditorialTurn is { Turn: 0, IsStaticOpening: true } opening &&
+            opening.OracleOffers.IsEmpty && opening.Responses.Single().EditorialCitations.Length == 1 &&
+            offlineView.Initial.Conversation[0].Text == "initialize scryer." &&
+            offlineView.Initial.Conversation[1].IsStaticOpening &&
+            offlineView.Initial.Conversation[1].EditorialCitations.Length == 1 &&
+            offlineView.Initial.Conversation[1].Text.Contains(InterfaceContext.Greeting) &&
+            offlineView.Initial.Conversation[1].Text.Contains("No provider selected."),
+            "offline initial attach includes static opening and starting citation");
         Check(await offline.Session.SubmitActionAsync(new(InquiryActionKind.Scour, "lantern")),
             "offline host accepts local record search without provider configuration");
+        using var later = offline.Session.Attach();
+        Check(later.Initial.Conversation.Count(line => line.IsStaticOpening) == 2,
+            "offline static opening retained after action");
     }
+    foreach (var (details, expected) in new[]
+    {
+        (new DesktopPackageDetails(DesktopPackageOrigin.Existing), "Using an existing knowledge package."),
+        (new DesktopPackageDetails(DesktopPackageOrigin.Compiled, 2, 3, 1), "Compiled 2 Markdown files (3 sections, 1 warnings).\nUse the CLI --compile-vault command to inspect warnings."),
+        (new DesktopPackageDetails(DesktopPackageOrigin.Compiled), "Using a compiled knowledge package; compilation counts are unavailable.")
+    })
+    {
+        await using var originHost = DesktopInquiryHost.StartOffline(package.Path, true, details);
+        using var originView = originHost.Session.Attach();
+        Check(originView.Initial.Conversation[1].Text.Replace("\r\n", "\n").Contains(expected),
+            "offline package origin and counts reach opening");
+    }
+    Reject<ArgumentException>(() => new DesktopPackageDetails(DesktopPackageOrigin.Bundled, 1, 2, 0),
+        "non-compiled origin cannot claim compilation counts");
     var settingsStore = new ProviderConfigurationStore(Path.Combine(root, "coordinated"));
     settingsStore.Save(new("offline", "synthetic-model", null));
     var coordinatedHandler = new NoNetworkHandler();
@@ -134,10 +159,14 @@ try
     var fullSnapshot = new DurableProviderConfiguration("chatgpt", "exact-model", "inactive");
     approvedStore.Save(fullSnapshot);
     await using (var snapshotHost = DesktopInquiryHost.StartApprovedConfigurationCore(package.Path,
-        fullSnapshot, approvedDirectory, ApprovedBackend, () => new HttpClient(new NoNetworkHandler())))
+        fullSnapshot, approvedDirectory, ApprovedBackend, () => new HttpClient(new NoNetworkHandler()),
+        new(DesktopPackageOrigin.Compiled, 4, 5, 0)))
     {
         Check(snapshotHost.Settings!.Snapshot().Active == new ProviderConfiguration("chatgpt", "exact-model") &&
             await ProbeLeaseAsync(approvedDirectory) == "busy", "full snapshot starts exact selection under retained lease");
+        using var snapshotView = snapshotHost.Session.Attach();
+        Check(snapshotView.Initial.Conversation[1].Text.Contains("Compiled 4 Markdown files (5 sections, 0 warnings)."),
+            "coordinated startup forwards compilation counts");
     }
     approvedStore.Save(fullSnapshot with { OpenRouterModel = "changed" });
     var backendInvoked = false;

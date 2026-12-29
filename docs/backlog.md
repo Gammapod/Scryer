@@ -14,7 +14,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `d4fdd76` — fixed build warnings and updated version.
+**Latest existing commit:** `aa96e51` — Oracle results prefer recency.
 
 ## Now
 
@@ -124,14 +124,23 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Editorial opening turn
 
-- Provisional `src/Scryer/prompts/editorial/turn_0.md` exists but is not loaded,
-  displayed or included in packet history. Implement a promptless turn-zero
-  packet with package-resolved seed evidence and authored Oracle suggestions,
-  then project it to the frontend. Preserve first-user-turn numbering and
-  distinguish static copy from validated model output and actual diagnostics.
-- Use synthetic checks for missing or ambiguous articles and
-  history/projection behavior; coordinate presentation with UX. Resolve seed
-  choices with the author; do not invent canon or modify vault articles.
+- Turn 0 is implemented in the working tree as a provider-independent static
+  packet with the query `initialize scryer.`, package articles marked
+  `starting_research: true`, matching Scry citations and no Oracle offers.
+  Startup text is kept out of model-facing chat history; the first user turn is
+  numbered 1. CLI and Desktop project the opening, including offline Desktop.
+  See [editorial workflow](editorial-workflow.md) for scope and limitations.
+- Native desktop rendering, live provider compatibility and real-vault
+  experience remain separately unverified. Do not modify canon or infer
+  narrative facts from the marker. `turn_0.md` remains unused provisional copy.
+- Offline Release checks passed: `EditorialRunnerChecks` (49),
+  `EditorialPackageChecks` (14), `EditorialGuardChecks` (11),
+  `EditorialCliRoutingChecks` (including the test-only subprocess host),
+  `EditorialDesktopChecks`, `DesktopHostChecks`, `FrontendBoundaryChecks`,
+  `BundledPreparationChecks`, `Scryer.Tests` (530), and `TwoCallChecks`.
+- Desktop now presents the opening with the ordinary Scry label while retaining
+  static provenance in the session contract. `FrontendBoundaryChecks` passes;
+  native rendering remains unverified.
 
 ### Editorial topic resolution (in progress)
 
@@ -160,7 +169,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   exact offer inquiry routing. `FrontendBoundaryChecks` passes its synthetic
   citation inquiry/hint and Oracle identity checks; native interaction,
   accessibility, rendering and grounding are unverified.
-  Turn-zero suggestions are separate because turn zero is not implemented.
+  The opening deliberately has no Oracle suggestions.
 - Verification: 27 runner checks, 13 editorial package checks, focused
   `EditorialDesktopChecks` and 11 `FrontendBoundaryChecks` pass
   offline, including stage-local resolution, CLI output, session projection,
@@ -206,8 +215,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 ### Selectable editorial Oracle follow-ups
 
 - Evaluate the implemented Oracle follow-up controls, especially accessibility,
-  disclosure, focus and real rendering; turn-zero suggestions remain
-  unimplemented.
+  disclosure, focus and real rendering; the opening has no Oracle suggestions.
   A selected topic is an ordinary inquiry, not a direct file lookup or a
   guaranteed evidence source. Evaluate ranking and usefulness separately.
 - Review stronger provider binding for uncoordinated direct callers and changes

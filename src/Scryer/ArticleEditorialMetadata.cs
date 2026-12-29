@@ -9,4 +9,5 @@ public enum ApocryphaPermission { Missing, Allowed, Denied, Invalid }
 public sealed record ArticleEditorialMetadata(string Path, string RecordId, ApocryphaPermission Apocrypha)
 {
     public bool ApocryphaAllowed => Apocrypha == ApocryphaPermission.Allowed;
+    public bool StartingResearch { get; init; }
 }

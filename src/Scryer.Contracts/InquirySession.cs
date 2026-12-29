@@ -26,6 +26,7 @@ public sealed record InquiryLine(long TurnId, HandoffResponseId? ResponseId, str
     ScryErrorKind? ScryError = null, InquiryResponseStatus Status = InquiryResponseStatus.Accepted,
     InquiryActionKind? Action = null, RecordSearchReport? RecordSearch = null)
 {
+    public bool IsStaticOpening { get; init; }
     public RecordSelectionReference? RecordSelection { get; init; }
     // Accepted editorial citation labels, retained with their transcript entry.
     public ImmutableArray<string> Citations { get; init; } = [];
@@ -95,6 +96,7 @@ public sealed record EditorialContextTransfer(Guid ConfirmationId, ImmutableArra
 public sealed record EditorialTurnView(long Turn, EditorialTurnStatus Status,
     ImmutableArray<EditorialTurnStageOutcome> Stages, ImmutableArray<EditorialTurnResponse> Responses)
 {
+    public bool IsStaticOpening { get; init; }
     // Display labels are not source identities or evidence.
     public ImmutableArray<string> OracleTopics { get; init; } = [];
     public ImmutableArray<EditorialOffer> OracleOffers { get; init; } = [];

@@ -183,16 +183,22 @@ They are embedded resources: rebuild after editing. Fixed protocol instructions,
 selection limits and validation remain application-owned; Dowsing and Oracle
 have no editorial model prompt.
 
-## Planned opening turn, not implemented
+## Opening turn
 
-`src/Scryer/prompts/editorial/turn_0.md` contains provisional opening copy,
-but is not loaded, displayed or added to history. The planned promptless
-turn-zero packet would use package-resolved seed evidence and authored Oracle
-suggestions, then project to the frontend. It must preserve first-user-turn
-numbering and distinguish static copy from validated model output and real
-diagnostics. Missing or ambiguous articles and history/projection behavior
-need synthetic checks; presentation requires UX coordination. This is a plan,
-not a current stage or authorization for provider calls or canon changes.
+The CLI and Desktop create one local static packet when a session opens. Its
+query is `initialize scryer.`; its Scry response contains startup information,
+and its citations identify the package's knowledge articles marked
+`starting_research: true`. Oracle offers are empty and model stages are skipped:
+the opening is application-authored, not a validated model answer. It makes no
+provider request. The first user inquiry is turn 1.
+
+The opening remains in local packet and transcript history and its selected
+articles contribute to the recent research graph. It does not add selected
+sections or automatically provide article bodies as evidence. Startup text is
+not sent in model-facing chat history; subsequent user turns follow the ordinary
+consent, context and provider-transfer rules. The opening counts toward the
+recent-packet research window. Its text has a separate 32,768-character bound.
+`src/Scryer/prompts/editorial/turn_0.md` remains unused provisional copy.
 
 ## Verification and limits
 

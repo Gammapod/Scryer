@@ -40,6 +40,47 @@ this trace remains authoritative for named invariants and verification scope.
 
 ## Commands and session
 
+### EDITORIAL-OPENING — Provider-independent turn zero
+
+At session startup the CLI and Desktop create one static editorial packet with
+query `initialize scryer.` and a Scry response containing startup information.
+The packet selects all package knowledge articles with an explicit top-level
+`starting_research: true` and cites those identities; Oracle suggestions are
+empty and stages are marked skipped, not model successes. Static provenance is
+retained in the session contract; Desktop displays the normal Scry label rather
+than a separate opening label. No provider call or transfer approval is needed to
+initialize it. The first user inquiry is turn 1. The opening survives Desktop
+reattachment and subsequent transcript entries, including offline startup.
+
+Opening text is bounded separately at 32,768 UTF-16 characters and excluded
+from model-facing chat history. Its marked articles contribute article-level
+direct research within the recent-packet window, not selected sections or
+automatically transmitted bodies. A package without matching articles produces
+an empty selection; invalid source identities fail closed. The CLI retains
+startup warnings on stderr as well as in the opening, so combined streams can
+show warnings twice. Live sign-in prompts and flow output remain outside the
+opening and can precede its buffered banner. Desktop reports compiled counts
+when supplied by its startup package; unknown details are not invented.
+
+**Tests:** `tests/EditorialRunnerChecks` checks `static opening uses package
+identities once without provider`, `static opening is excluded from guarded
+history`, `CLI static opening is provider independent and preserves first turn
+consent`, and `CLI opening rejects startup output beyond static opening limit`.
+`tests/EditorialPackageChecks` checks `PACKAGE starting research explicit
+article boolean`. `tests/EditorialDesktopChecks` checks `initial attach receives
+static opening without generation` and `static transcript survives later editorial
+turn`; `tests/DesktopHostChecks` checks `offline initial attach includes static
+opening and starting citation`, `offline static opening retained after action`,
+`offline package origin and counts reach opening`, and `coordinated startup
+forwards compilation counts`. `tests/BundledPreparationChecks` checks
+`OfflineCompiledOpeningUsesLeaseCounts`. `tests/FrontendBoundaryChecks` checks
+`CONTRACT static opening uses ordinary response presentation` and current-response
+deduplication. `tests/EditorialCliRoutingChecks` includes subprocess checks
+when `SCRYER_CLI_OFFLINE_HOST` points to the test-only offline host; those cover
+the ordered full intro, session logging, warnings and startup failure. These
+checks use synthetic sources, hosts and providers. They do not establish native
+rendering, live sign-in, live provider compatibility, grounding or secrecy.
+
 ### EDITORIAL-METRICS — Optional session-local recent-turn report
 
 Set `SCRYER_EDITORIAL_METRICS=1` before constructing the editorial runner to

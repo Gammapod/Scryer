@@ -12,6 +12,19 @@ public sealed class CliEditorialTurnCommand(
     private readonly HashSet<string> approvedSelections = new(StringComparer.Ordinal);
     private IEditorialJsonProvider? approvedTurnProvider;
 
+    private EditorialRunner GetRunner() => runner ??= new EditorialRunner(createSources(),
+        new EditorialGuardedGeneration(() =>
+        {
+            var current = selectedProvider();
+            return ReferenceEquals(current, approvedTurnProvider) ? current : null;
+        }, ensureHealthy));
+
+    public void Initialize(string openingText)
+    {
+        var packet = GetRunner().Initialize(openingText);
+        Render(packet);
+    }
+
     public void Execute(string query)
     {
         IEditorialJsonProvider? provider;
@@ -39,8 +52,8 @@ public sealed class CliEditorialTurnCommand(
             approvedSelections.Add(identity);
         }
 
-        var prior = runner is null || runner.Packets.IsEmpty
-            ? null : runner.Packets[^1].ProviderSelection ?? "unbound";
+        var priorPacket = runner?.Packets.LastOrDefault(packet => !packet.IsStaticOpening);
+        var prior = priorPacket is null ? null : priorPacket.ProviderSelection ?? "unbound";
         var transfer = prior is not null && prior != identity;
         if (transfer)
         {
@@ -52,13 +65,7 @@ public sealed class CliEditorialTurnCommand(
         try
         {
             approvedTurnProvider = provider;
-            runner ??= new EditorialRunner(createSources(),
-                new EditorialGuardedGeneration(() =>
-                {
-                    var current = selectedProvider();
-                    return ReferenceEquals(current, approvedTurnProvider) ? current : null;
-                }, ensureHealthy));
-            packet = runner.RunAsync(query, confirmContextTransfer: transfer).GetAwaiter().GetResult();
+            packet = GetRunner().RunAsync(query, confirmContextTransfer: transfer).GetAwaiter().GetResult();
         }
         catch (EditorialException e)
         {
@@ -85,8 +92,15 @@ public sealed class CliEditorialTurnCommand(
             approvedTurnProvider = null;
         }
 
-        output.WriteLine($"Editorial turn {packet.Turn}: {packet.Status}");
-        foreach (var stage in packet.Stages)
+        Render(packet);
+    }
+
+    private void Render(EditorialPacket packet)
+    {
+        output.WriteLine(packet.IsStaticOpening
+            ? "Editorial turn 0: static opening"
+            : $"Editorial turn {packet.Turn}: {packet.Status}");
+        foreach (var stage in packet.IsStaticOpening ? [] : packet.Stages)
         {
             var reference = stage.DiagnosticReference is null ? "" : $"; request_id={stage.DiagnosticReference}";
             output.WriteLine($"  {stage.Stage}: {stage.Status} ({stage.Reason}{reference})");
@@ -94,10 +108,10 @@ public sealed class CliEditorialTurnCommand(
         foreach (var response in packet.Responses)
         {
             output.WriteLine($"  [{response.Mode}] {response.Text}");
-            var citations = EditorialTopicDisplay.Citations(runner.SourceGraph, packet, response);
+            var citations = EditorialTopicDisplay.Citations(runner!.SourceGraph, packet, response);
             if (!citations.IsEmpty) output.WriteLine($"    Sources: {string.Join("; ", citations)}");
         }
-        var suggestions = EditorialTopicDisplay.Suggestions(runner.SourceGraph, packet);
+        var suggestions = EditorialTopicDisplay.Suggestions(runner!.SourceGraph, packet);
         if (!suggestions.IsEmpty)
         {
             output.WriteLine("  Oracle suggestions (read-only):");
