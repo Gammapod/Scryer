@@ -55,18 +55,19 @@ if (EditorialResponsePresentation.TranscriptCitations(historicalCitation, citedT
     throw new Exception("Only accepted citations should display, once, with their originating response.");
 Console.WriteLine("CONTRACT editorial citations preserve accepted history and projection identity passed");
 
-var firstOffer = new EditorialOffer(new EditorialOfferId(Guid.NewGuid()), "Example topic");
-var duplicateOffer = new EditorialOffer(new EditorialOfferId(Guid.NewGuid()), "Example topic");
+var firstOffer = new EditorialOffer(new EditorialOfferId(Guid.NewGuid()), "Example topic") { Inquiry = "Tell me about Example topic" };
+var duplicateOffer = new EditorialOffer(new EditorialOfferId(Guid.NewGuid()), "Example topic") { Inquiry = "Tell me about Example topic" };
 var activatedOffers = new List<EditorialOfferId>();
 Task ActivateOffer(EditorialOfferId id) { activatedOffers.Add(id); return Task.CompletedTask; }
-var oracleLink = EditorialResponsePresentation.OracleLink(firstOffer, 1, Brushes.White, true, ActivateOffer);
-var secondLink = EditorialResponsePresentation.OracleLink(duplicateOffer, 2, Brushes.White, true, ActivateOffer);
-var unavailableLink = EditorialResponsePresentation.OracleLink(firstOffer, 1, Brushes.White, false, ActivateOffer);
+var oracleLink = EditorialResponsePresentation.OracleLink(firstOffer, 1, InterfaceThemes.Player[0], true, ActivateOffer);
+var secondLink = EditorialResponsePresentation.OracleLink(duplicateOffer, 2, InterfaceThemes.Player[0], true, ActivateOffer);
+var unavailableLink = EditorialResponsePresentation.OracleLink(firstOffer, 1, InterfaceThemes.Player[0], false, ActivateOffer);
 oracleLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 secondLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 if (oracleLink.Content is not TextBlock { Text: "1. Example topic", TextDecorations: not null } ||
     secondLink.Content is not TextBlock { Text: "2. Example topic" } ||
     !oracleLink.IsEnabled || unavailableLink.IsEnabled || unavailableLink.Opacity >= oracleLink.Opacity ||
+    ToolTip.GetTip(oracleLink) is not ToolTip { Content: TextBlock { Text: "Ask: Tell me about Example topic" } } ||
     !activatedOffers.SequenceEqual([firstOffer.Id, duplicateOffer.Id]) ||
     EditorialResponsePresentation.OracleOfferMessage(EditorialTurnSubmissionStatus.StaleOffer) !=
         "This offer is no longer available." ||
@@ -79,6 +80,26 @@ if (oracleLink.Content is not TextBlock { Text: "1. Example topic", TextDecorati
     EditorialResponsePresentation.OracleOffersEnabled(false, false, InquiryActivity.Ready, EditorialCapabilityStatus.RecoveryRequired))
     throw new Exception("Oracle offers must use enabled/disabled keyboard-activatable link controls.");
 Console.WriteLine("CONTRACT Oracle links preserve offer identity and disabled state passed");
+
+var citationQueries = new List<string>();
+var citationLink = EditorialResponsePresentation.CitationLink(
+    new EditorialCitation("Example article — Example section", "Example section"),
+    "Example section", InterfaceThemes.Player[0], true,
+    query => { citationQueries.Add(query); return Task.CompletedTask; });
+citationLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+if (citationLink.Content is not TextBlock { Text: "[Example section]" } ||
+    ToolTip.GetTip(citationLink) is not ToolTip { Content: TextBlock { Text: "Ask: Tell me more about Example section" } } ||
+    !citationQueries.SequenceEqual(["Tell me more about Example section"]))
+    throw new Exception("Citation inquiry and hint must use the subsection title.");
+var amberLink = EditorialResponsePresentation.CitationLink(
+    new EditorialCitation("Article — Section", "Section"), "Section", InterfaceThemes.Player[1], true,
+    _ => Task.CompletedTask);
+if (ToolTip.GetTip(amberLink) is not ToolTip amberTip ||
+    amberTip.Background != InterfaceThemes.Player[1].Terminal ||
+    amberTip.BorderBrush != InterfaceThemes.Player[1].Accent ||
+    amberTip.Content is not TextBlock amberText || amberText.FontFamily != InterfaceThemes.Player[1].Font)
+    throw new Exception("Inquiry hints must use the selected player theme.");
+Console.WriteLine("CONTRACT citation link inquiry matches its hint passed");
 
 var reveal = new TerminalReveal();
 reveal.Update("A😀bc", false);

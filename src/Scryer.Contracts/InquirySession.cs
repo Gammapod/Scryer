@@ -29,6 +29,8 @@ public sealed record InquiryLine(long TurnId, HandoffResponseId? ResponseId, str
     public RecordSelectionReference? RecordSelection { get; init; }
     // Accepted editorial citation labels, retained with their transcript entry.
     public ImmutableArray<string> Citations { get; init; } = [];
+    // Null subsection title means the source could not be safely resolved.
+    public ImmutableArray<EditorialCitation> EditorialCitations { get; init; } = [];
 }
 public sealed record InquiryFallback(long TurnId, FallbackReason Reason);
 public sealed record InquiryStage(long TurnId, ScryStage Stage);
@@ -65,7 +67,12 @@ public interface IEditorialInquirySession
 }
 
 public readonly record struct EditorialOfferId(Guid Value);
-public sealed record EditorialOffer(EditorialOfferId Id, string Label);
+public sealed record EditorialOffer(EditorialOfferId Id, string Label)
+{
+    // Exact host-owned inquiry submitted when this offer is selected.
+    public string Inquiry { get; init; } = "";
+}
+public sealed record EditorialCitation(string Label, string? SubsectionTitle);
 public enum EditorialCapabilityStatus { Available, Unavailable, RecoveryRequired }
 public enum EditorialTurnStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle }
 public enum EditorialTurnStageStatus { Pending, Running, Succeeded, Skipped, Failed, Cancelled }
@@ -80,7 +87,10 @@ public enum EditorialTurnResponseStatus { Provisional, Accepted, Interrupted }
 public sealed record EditorialTurnStageOutcome(EditorialTurnStage Stage, EditorialTurnStageStatus Status,
     string Reason, string? DiagnosticReference = null);
 public sealed record EditorialTurnResponse(EditorialResponseMode Mode, string Text, ImmutableArray<string> Citations,
-    EditorialTurnResponseStatus Status = EditorialTurnResponseStatus.Accepted);
+    EditorialTurnResponseStatus Status = EditorialTurnResponseStatus.Accepted)
+{
+    public ImmutableArray<EditorialCitation> EditorialCitations { get; init; } = [];
+}
 public sealed record EditorialContextTransfer(Guid ConfirmationId, ImmutableArray<string> From, string To);
 public sealed record EditorialTurnView(long Turn, EditorialTurnStatus Status,
     ImmutableArray<EditorialTurnStageOutcome> Stages, ImmutableArray<EditorialTurnResponse> Responses)

@@ -29,14 +29,21 @@ represent current offers.
 
 The latest editorial turn's actionable Oracle results appear in Current Offers
 as numbered, underlined button links; earlier Oracle lists are not retained or
-duplicated in transcript history. Selecting one starts an ordinary editorial
-inquiry using its label, not a direct source read or pinned evidence. The view
+duplicated in transcript history. Selecting one starts the host-owned ordinary
+inquiry `Tell me about {label}`, not a direct source read or pinned evidence. The view
 retains an unfinished prompt draft. Offer buttons are disabled while busy or
 submitting, when the subscription fails, or when editorial capability is
 unavailable or requires recovery; stale selections produce an error.
-Accepted citation labels appear with their responses and persist in transcript
-history. Citations are read-only; their future click behavior is undecided.
-Labels do not guarantee source relevance or factual grounding.
+Accepted structured citations appear with their responses and persist in transcript
+history. Available citations are experimental links that submit a fresh ordinary
+inquiry, `Tell me more about {subsection title}`; unavailable citations remain
+plain text. A source without a heading uses its article title. Colliding subsection
+titles within a citation list can display their fuller labels, but still submit
+the title, not a source identity. Both kinds of link show the exact inquiry in
+their hint and use the existing availability and context-transfer flow; citation
+links preserve the prompt draft as well. Neither kind pins a source, and labels
+do not guarantee source relevance or factual grounding. Synthetic presentation
+checks do not establish native interaction, rendering or accessibility.
 
 Responses distinguish mode and provisional or interrupted output; legacy
 responses can also be rejected. Editorial fragments are cumulative and use a
@@ -96,7 +103,12 @@ Display history, current offers and bounded model context are distinct. Legacy
 related and record menus use a menu ID and one-based choice; a stale ID leaves a
 newer menu intact, and an invalid number consumes the matching menu. Editorial
 offers instead carry one opaque ID per item, including duplicate labels. They
-expire on another accepted command or session drain, not on a timer; settings
+also expose the exact host-constructed `Inquiry`, submitted on selection; it is
+an ordinary search, not a source pin. Accepted editorial responses and their
+historical transcript entries expose `EditorialCitations` with a display label
+and nullable `SubsectionTitle`; null means unavailable, and an article without
+a heading uses its title. Labels and titles are not source identities.
+Offers expire on another accepted command or session drain, not on a timer; settings
 changes alone do not dismiss them. A historical row does not authorize selection.
 Record selection is keyless; explicit ID and key-bearing reads
 are not exposed by this contract. Reopening a historical row displays its

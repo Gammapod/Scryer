@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Automation;
 using Scryer;
 
 namespace Scryer.Desktop.View;
@@ -10,9 +11,10 @@ public static class EditorialResponsePresentation
 {
     // A Button keeps keyboard and automation activation while presenting an
     // in-terminal link rather than opening an external URL.
-    public static Button OracleLink(EditorialOffer offer, int number, IBrush foreground, bool enabled,
+    public static Button OracleLink(EditorialOffer offer, int number, InterfaceTheme theme, bool enabled,
         Func<EditorialOfferId, Task> activate)
     {
+        var foreground = theme.Accent;
         var link = new Button
         {
             Content = new TextBlock
@@ -30,8 +32,47 @@ public static class EditorialResponsePresentation
             IsEnabled = enabled,
             Opacity = enabled ? 1.0 : 0.6
         };
+        SetInquiryHint(link, offer.Inquiry, theme);
         link.Click += async (_, _) => await activate(offer.Id);
         return link;
+    }
+
+    public static string CitationInquiry(string title) => $"Tell me more about {title}";
+
+    public static Button CitationLink(EditorialCitation citation, string display, InterfaceTheme theme,
+        bool enabled, Func<string, Task> activate)
+    {
+        var query = CitationInquiry(citation.SubsectionTitle!);
+        var foreground = theme.Accent;
+        var link = new Button
+        {
+            Content = new TextBlock { Text = $"[{display}]", Foreground = foreground,
+                TextDecorations = TextDecorations.Underline, TextWrapping = TextWrapping.Wrap },
+            Foreground = foreground, Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0), Padding = new Thickness(2, 3),
+            Margin = new Thickness(0, 0, 4, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            IsEnabled = enabled, Opacity = enabled ? 1.0 : 0.6
+        };
+        SetInquiryHint(link, query, theme);
+        link.Click += async (_, _) => await activate(query);
+        return link;
+    }
+
+    private static void SetInquiryHint(Button link, string inquiry, InterfaceTheme theme)
+    {
+        if (string.IsNullOrEmpty(inquiry)) return;
+        var hint = $"Ask: {inquiry}";
+        ToolTip.SetTip(link, new ToolTip
+        {
+            Content = new TextBlock { Text = hint, Foreground = theme.Text,
+                FontFamily = theme.Font, TextWrapping = TextWrapping.Wrap, MaxWidth = 420 },
+            Background = theme.Terminal, BorderBrush = theme.Accent,
+            BorderThickness = new Thickness(1), Padding = new Thickness(8, 5)
+        });
+        AutomationProperties.SetName(link, hint);
+        link.GotFocus += (_, _) => ToolTip.SetIsOpen(link, true);
+        link.LostFocus += (_, _) => ToolTip.SetIsOpen(link, false);
     }
 
     public static string? OracleOfferMessage(EditorialTurnSubmissionStatus status) => status switch

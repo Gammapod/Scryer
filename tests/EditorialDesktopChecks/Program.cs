@@ -46,17 +46,23 @@ var topicResult = await topicApi.SubmitEditorialTurnAsync("synthetic topic quest
 Check(topicResult.Turn?.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]) == true &&
     topicResult.Turn.OracleTopics.SequenceEqual(["Synthetic neighbor"]),
     "resolved citation labels and Oracle topics reach session");
+Check(topicResult.Turn?.Responses.Single().EditorialCitations.SequenceEqual(
+    [new EditorialCitation("Synthetic source — Section", "Section")]) == true,
+    "current response exposes structured citation and subsection");
 using (var lateTopicView = topicSession.Attach())
     Check(lateTopicView.Initial.EditorialTurn?.OracleTopics.SequenceEqual(["Synthetic neighbor"]) == true &&
-        lateTopicView.Initial.EditorialTurn.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]),
+        lateTopicView.Initial.EditorialTurn.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]) &&
+        lateTopicView.Initial.EditorialTurn.Responses.Single().EditorialCitations.SequenceEqual(
+            [new EditorialCitation("Synthetic source — Section", "Section")]),
         "late attach receives resolved topic projection");
 using var offerView = topicSession.Attach();
 var offer = offerView.Initial.EditorialTurn!.OracleOffers.Single();
-Check(offer.Label == "Synthetic neighbor", "late attach receives session offer");
+Check(offer.Label == "Synthetic neighbor" && offer.Inquiry == "Tell me about Synthetic neighbor",
+    "late attach receives session offer with exact inquiry");
 var selectedOffer = await topicApi.SelectEditorialOfferAsync(offer.Id);
 Check(selectedOffer.Status == EditorialTurnSubmissionStatus.Completed &&
-    topicSources.Queries.Last() == offer.Label && topicGeneration.SelectionCalls == 2,
-    "offer selection searches its label and invokes Augury");
+    topicSources.Queries.Last() == offer.Inquiry && topicGeneration.SelectionCalls == 2,
+    "offer selection searches its exact inquiry and invokes Augury");
 Check((await topicApi.SelectEditorialOfferAsync(offer.Id)).Status == EditorialTurnSubmissionStatus.StaleOffer,
     "consumed offer is stale");
 using (var transferView = topicSession.Attach())
@@ -76,8 +82,12 @@ InquirySnapshot topicSnapshot = topicView.Initial;
 while (topicView.Updates.TryRead(out var nextTopicSnapshot)) topicSnapshot = nextTopicSnapshot;
 Check(nextTopicResult.Status == EditorialTurnSubmissionStatus.Completed &&
     topicSnapshot.Conversation.Any(line => line.ResponseId == HandoffResponseId.Scry &&
-        line.Citations.SequenceEqual(["Synthetic source — Section"])),
-    "historical editorial citation labels remain in transcript");
+        line.Citations.SequenceEqual(["Synthetic source — Section"]) &&
+        line.EditorialCitations.SequenceEqual([new EditorialCitation("Synthetic source — Section", "Section")])),
+    "historical editorial structured citations remain in transcript");
+
+Check(new EditorialCitation("Source unavailable", null).SubsectionTitle is null,
+    "unavailable citation permits a null subsection");
 
 var duplicateSources = new TopicSources(duplicates: true);
 var duplicateGeneration = new Generation();
@@ -88,7 +98,8 @@ await duplicateApi.SubmitEditorialTurnAsync("duplicate fixture");
 using (var duplicateView = duplicateSession.Attach())
 {
     var items = duplicateView.Initial.EditorialTurn!.OracleOffers;
-    Check(items.Length == 2 && items[0].Label == items[1].Label && items[0].Id != items[1].Id,
+    Check(items.Length == 2 && items[0].Label == items[1].Label && items[0].Id != items[1].Id &&
+        items.All(item => item.Inquiry == "Tell me about Synthetic neighbor"),
         "duplicate labels have distinct ordered offer identities");
     duplicateGeneration.SelectionIdentity = "other:fixture";
     var proposal = await duplicateApi.SelectEditorialOfferAsync(items[0].Id);
@@ -97,7 +108,7 @@ using (var duplicateView = duplicateSession.Attach())
         duplicateSources.Queries.Count == 1, "duplicate offer confirmation cannot switch item");
     var selected = await duplicateApi.SelectEditorialOfferAsync(items[0].Id);
     await duplicateApi.SelectEditorialOfferAsync(items[0].Id, selected.ContextTransfer!.ConfirmationId);
-    Check(duplicateSources.Queries.Last() == items[0].Label && duplicateSources.Resolved.Last() == "private-source",
+    Check(duplicateSources.Queries.Last() == items[0].Inquiry && duplicateSources.Resolved.Last() == "private-source",
         "duplicate offer searches normally without pinning neighbor");
 }
 using (var drainView = duplicateSession.Attach())

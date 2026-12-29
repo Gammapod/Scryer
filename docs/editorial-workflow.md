@@ -34,10 +34,13 @@ superseded by the implementation and invariants.
 - Desktop: the Editorial mode uses the optional `IEditorialInquirySession`;
   availability is host-owned and may be unavailable or require recovery. Its
   existing startup disclosure authorizes editorial turns. The desktop snapshot
-  exposes sanitized stage outcomes, resolved citation labels and session-owned
-  Oracle offers, not full packets or raw exceptions. The view presents offers
-  in Current Offers and retains accepted citation labels with transcript
-  responses. Session tests do not establish native rendering or live behavior.
+  exposes sanitized stage outcomes, structured accepted citations and session-owned
+  Oracle offers, not full packets or raw exceptions. Citations retain their
+  display label and nullable subsection title in both current responses and
+  transcript history; null denotes unavailable, and an article without a heading
+  uses its title. The view presents offers in Current Offers and experimental
+  citation links with accepted responses. Session tests do not establish native
+  rendering, interaction or live behavior.
 - `EditorialRunner` owns packet orchestration; `IEditorialSources` supplies
   package-backed search, graph and bodies, and `IEditorialGeneration` supplies
   proposals. The host owns their lifetimes, authorization and provider lease.
@@ -113,11 +116,14 @@ or resistance to hostile source text.
 
 The CLI labels do not expose package paths or source bodies, and do not provide
 selection. The desktop presents the latest ordered session offers as selectable
-links and retains accepted citation labels in transcript history; citations
-remain read-only. Topic names are not evidence or proof of a claim. Oracle
-selection starts a normal editorial inquiry through Dowsing and Augury; it
-does not pin, directly open or automatically promote the suggestion's original
-file as evidence. Distinct offers can have identical labels. Offers expire on
+links and retains accepted structured citations in transcript history. The view
+submits `Tell me more about {subsection title}` for an available citation; the
+host-owned offer inquiry is `Tell me about {label}`. Each link's hint identifies
+the exact inquiry. Both start ordinary editorial inquiries through Dowsing and
+Augury; neither pins, directly opens or automatically promotes the original
+source as evidence. Topic and citation names are not identities or proof of a
+claim; duplicate titles can lead to different evidence. Distinct offers can
+have identical labels. Offers expire on
 another accepted command or session drain, not on a timer; settings changes
 alone do not invalidate them. Availability and transfer checks still apply.
 

@@ -396,7 +396,7 @@ activation`.
 These are injected in-memory fixtures, not production persistence, GUI,
 authentication, network, or provider compatibility checks.
 
-### EDITORIAL-DESKTOP-TOPICS — Session offers and read-only citations
+### EDITORIAL-DESKTOP-TOPICS — Session offers and citation follow-ups
 
 The session maps accepted editorial citation handles through their response
 stage's exact projection to display labels, retaining those labels with the
@@ -407,18 +407,26 @@ use `Source unavailable`; no package paths, source bodies or scores are exposed
 by this projection. Neither labels nor citations prove grounding. Completed
 turn snapshots additionally carry ordered `OracleOffers`, each with a distinct
 session-owned opaque `EditorialOfferId` and label. Valid selection submits the
-label as an ordinary inquiry through Dowsing and Augury; it does not pin the
-original source. Unsafe, unavailable or invalid inquiry labels are not offered.
+host-constructed `Tell me about {label}` as an ordinary inquiry through Dowsing
+and Augury; it does not pin the original source. The offer exposes that exact
+inquiry. Unsafe, unavailable or invalid constructed inquiries are not offered.
 Offers expire when another command is accepted or the session drains; there is
 no clock-based expiry. A stale ID returns `StaleOffer`, and busy operations return
 `Busy`. A provider identity transfer requires the existing separate confirmation,
 bound to the same offer, query and identities; no automatic confirmation or retry
-occurs. Settings coordination and recovery checks apply. Citation labels remain
-read-only. Earlier Oracle lists are not retained. This is not a secrecy guarantee.
+occurs. Settings coordination and recovery checks apply. Accepted response and
+historical transcript citations additionally expose structured display labels and
+nullable subsection titles: null denotes unavailable, while a resolved article
+without a heading uses its article title. They are not source identities. Earlier
+Oracle lists are not retained. This is not a secrecy guarantee.
 The view presents the current offers as numbered underlined button links,
 preserves the prompt draft, disables them when busy, disconnected or the
 stream has failed, and reports stale IDs. It does not duplicate the Oracle
-list in transcript history. The confirmation dialog does not explicitly revoke
+list in transcript history. Available structured citations in accepted current
+and historical responses are links submitting the fresh inquiry `Tell me more
+about {subsection title}`; unavailable citations are plain text. Both citation
+and offer links show the inquiry in their hint, and citation follow-ups do not
+pin a source. The confirmation dialog does not explicitly revoke
 the pending token on decline; the view discards it. The coordinated settings
 gate serializes provider changes with selection. The desktop passes the approved
 `From` and `To` to the runner, which compares them against its own history and
@@ -436,16 +444,21 @@ contract's semantics; rebuild consumers.
 
 **Tests:** `tests/EditorialDesktopChecks` checks `resolved citation labels and
 Oracle topics reach session`, `late attach receives resolved topic projection`
-and `historical editorial citation labels remain in transcript`; these use a
+and `historical editorial structured citations remain in transcript`; these use a
 synthetic source and generator. `tests/EditorialRunnerChecks` checks exact
 stage-local resolution and unavailable cases under `EDITORIAL-CLI-TOPICS`.
 `tests/EditorialDesktopChecks` additionally checks `late attach receives session
-offer`, `offer selection searches its label and invokes Augury`, `consumed offer
+offer with exact inquiry`, `offer selection searches its exact inquiry and invokes Augury`, `consumed offer
 is stale`, `offer transfer denial makes no search`, `offer transfer needs explicit
 confirmation`, `duplicate labels have distinct ordered offer identities`,
 `duplicate offer confirmation cannot switch item`, and `duplicate offer searches
 normally without pinning neighbor`, `offer selection is busy during editorial
 turn`, and `drain invalidates published offers and refuses selection`.
+It also checks `current response exposes structured citation and subsection`
+and `historical editorial structured citations remain in transcript`.
+`tests/EditorialRunnerChecks` checks unavailable structured mappings and a
+resolved title colliding with the unavailable display text in `editorial topic
+labels resolve exact stage-local identities`.
 `tests/EditorialDesktopChecks` checks `late transfer fails closed without
 unusable confirmation`, `runner rejects changed approved identity before
 search`, and `raced offer cannot be retried automatically` with deterministic
@@ -460,7 +473,8 @@ dispatched result` with synthetic markers, a saved-provider backend and a fake
 session; these do not test live providers.
 `tests/FrontendBoundaryChecks` reports `CONTRACT editorial citations preserve
 accepted history and projection identity passed`, `CONTRACT Oracle links preserve
-offer identity and disabled state passed`, and `CONTRACT terminal prompt history
+offer identity and disabled state passed`, `CONTRACT citation link inquiry matches
+its hint passed`, and `CONTRACT terminal prompt history
 preserves draft passed`. These do not establish actual window interaction,
 rendered pixels, native input, accessibility, live provider compatibility,
 grounding or disclosure safety.

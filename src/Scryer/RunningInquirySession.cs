@@ -223,7 +223,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                         };
                         lines = lines.Add(new(turn, id, response.Text, Action: InquiryActionKind.EditorialTurn)
                         {
-                            Citations = EditorialTopicDisplay.Citations(runner.SourceGraph, packet, response)
+                            Citations = EditorialTopicDisplay.Citations(runner.SourceGraph, packet, response),
+                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(runner.SourceGraph, packet, response)
                         });
                     }
                     state = state with { Conversation = lines };
@@ -278,8 +279,10 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                         if (!draining && editorialTurn is not null && submission.Turn is not null)
                         {
                             offers = editorialTurn.OracleTopics
-                                .Where(IsOfferQuery)
-                                .Select(label => new EditorialOffer(new(Guid.NewGuid()), label)).ToImmutableArray();
+                                .Where(label => label != EditorialTopicDisplay.Unavailable)
+                                .Select(label => new EditorialOffer(new(Guid.NewGuid()), label)
+                                    { Inquiry = $"Tell me about {label}" })
+                                .Where(offer => IsOfferQuery(offer.Inquiry)).ToImmutableArray();
                             editorialTurn = editorialTurn with { OracleOffers = offers };
                         }
                         if (submission.Turn is not null && editorialTurn is not null)
@@ -299,7 +302,6 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
 
     private bool IsOfferQuery(string label)
     {
-        if (label == EditorialTopicDisplay.Unavailable) return false;
         try { editorialRunner!.ValidateQuestion(label); return true; }
         catch (Exception) { return false; }
     }
@@ -316,7 +318,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                 return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.StaleOffer));
             if (contextTransferConfirmation is not null && pendingOfferTransfer != offerId)
                 return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.InvalidConfirmation));
-            return SubmitEditorialTurnCore(offer.Label, contextTransferConfirmation, cancellationToken, offerId);
+            return SubmitEditorialTurnCore(offer.Inquiry, contextTransferConfirmation, cancellationToken, offerId);
         }
     }
 
@@ -353,7 +355,10 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         var accepted = packet.Responses.Select(response => new EditorialTurnResponse(
             Enum.Parse<EditorialResponseMode>(response.Mode.ToString()), response.Text,
             EditorialTopicDisplay.Citations(editorialRunner!.SourceGraph, packet, response),
-            EditorialTurnResponseStatus.Accepted)).ToImmutableArray();
+            EditorialTurnResponseStatus.Accepted)
+            {
+                EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner!.SourceGraph, packet, response)
+            }).ToImmutableArray();
         var acceptedModes = accepted.Select(response => response.Mode).ToHashSet();
         var status = Enum.Parse<EditorialTurnStatus>(packet.Status.ToString());
         var responses = (prior?.Responses ?? []).Where(response => !acceptedModes.Contains(response.Mode))

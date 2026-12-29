@@ -74,6 +74,7 @@ public sealed class SessionWindow : Window
     private readonly StackPanel choices = new() { Spacing = 4 };
     private readonly TextBlock offerStatus = new() { TextWrapping = TextWrapping.Wrap };
     private readonly List<Button> editorialOfferLinks = [];
+    private readonly List<Button> citationLinks = [];
     private EditorialOfferId? displayedFirstEditorialOffer;
     private readonly Border documentPanel = new() { IsVisible = false };
     private readonly TextBlock documentBody = new() { TextWrapping = TextWrapping.Wrap };
@@ -239,7 +240,7 @@ public sealed class SessionWindow : Window
         terminalLayout.Children.Add(transcriptScroll);
         terminalSurface.Child = terminalLayout;
         stateHeading.Text = "◈  STATE"; stateHeading.FontWeight = FontWeight.Bold;
-        offersHeading.Text = "◈  CURRENT OFFERS"; offersHeading.FontWeight = FontWeight.Bold; offersHeading.Margin = new Thickness(0, 12, 0, 0);
+        offersHeading.Text = "◈  FURTHER EXPLORATION"; offersHeading.FontWeight = FontWeight.Bold; offersHeading.Margin = new Thickness(0, 12, 0, 0);
         stateSurface.Padding = new Thickness(18);
         var stateHeader = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(turnHeading, Dock.Right);
@@ -551,6 +552,7 @@ public sealed class SessionWindow : Window
         settingsPanel?.SetTurnReady(!streamFailed && snapshot.Activity == InquiryActivity.Ready);
         var openedRecords = OpenedRecordLinks.FromSnapshot(snapshot);
         conversation.Children.Clear();
+        citationLinks.Clear();
         foreach (var line in snapshot.Transcript)
         {
             if (EditorialResponsePresentation.RepresentedByProjection(line, snapshot.EditorialTurn))
@@ -621,7 +623,10 @@ public sealed class SessionWindow : Window
                 Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional :
                     line.IsError || line.Status is InquiryResponseStatus.Rejected or InquiryResponseStatus.Interrupted ? theme.Error : Accent });
             conversation.Children.Add(new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
-            if (EditorialResponsePresentation.TranscriptCitations(line, snapshot.EditorialTurn) is { } historicalCitations)
+            if (line.Status == InquiryResponseStatus.Accepted && !line.IsError &&
+                !line.EditorialCitations.IsDefaultOrEmpty)
+                AddCitations(line.EditorialCitations);
+            else if (EditorialResponsePresentation.TranscriptCitations(line, snapshot.EditorialTurn) is { } historicalCitations)
                 conversation.Children.Add(new TextBlock { Text = historicalCitations, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
         }
         AppendBootUpdates(snapshot);
@@ -652,7 +657,9 @@ public sealed class SessionWindow : Window
                 var responseBlock = new SelectableTextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) };
                 revealBlocks[key] = responseBlock;
                 conversation.Children.Add(responseBlock);
-                if (EditorialResponsePresentation.ResponseCitations(response) is { } citations)
+                if (response.Status == EditorialTurnResponseStatus.Accepted && !response.EditorialCitations.IsDefaultOrEmpty)
+                    AddCitations(response.EditorialCitations);
+                else if (EditorialResponsePresentation.ResponseCitations(response) is { } citations)
                     conversation.Children.Add(new TextBlock { Text = citations, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
             }
         }
@@ -675,11 +682,10 @@ public sealed class SessionWindow : Window
         }
         if (snapshot.EditorialTurn is { OracleOffers.IsDefaultOrEmpty: false } editorialOffers)
         {
-            choices.Children.Add(new TextBlock { Text = "Explore a topic with a new inquiry:", Foreground = Muted, TextWrapping = TextWrapping.Wrap });
             for (var i = 0; i < editorialOffers.OracleOffers.Length; i++)
             {
                 var link = EditorialResponsePresentation.OracleLink(editorialOffers.OracleOffers[i], i + 1,
-                    Accent, false, SelectEditorialOffer);
+                    theme, false, SelectEditorialOffer);
                 editorialOfferLinks.Add(link);
                 choices.Children.Add(link);
             }
@@ -926,11 +932,36 @@ public sealed class SessionWindow : Window
         }
         var enabled = EditorialResponsePresentation.OracleOffersEnabled(streamFailed, editorialSubmitting,
             latestSnapshot?.Activity, capability);
-        foreach (var link in editorialOfferLinks)
+        foreach (var link in editorialOfferLinks.Concat(citationLinks))
         {
             link.IsEnabled = enabled;
             link.Opacity = enabled ? 1.0 : 0.6;
         }
+    }
+
+    private void AddCitations(System.Collections.Immutable.ImmutableArray<EditorialCitation> citations)
+    {
+        var panel = new WrapPanel { Margin = new Thickness(18, 0, 0, 0) };
+        panel.Children.Add(new TextBlock { Text = "Citations: ", Foreground = Muted,
+            VerticalAlignment = VerticalAlignment.Center });
+        foreach (var citation in citations)
+        {
+            if (string.IsNullOrWhiteSpace(citation.SubsectionTitle))
+            {
+                panel.Children.Add(new TextBlock { Text = $"[{citation.Label}]", Foreground = Muted,
+                    Margin = new Thickness(2, 3), VerticalAlignment = VerticalAlignment.Center });
+                continue;
+            }
+            var title = citation.SubsectionTitle;
+            var ambiguous = citations.Count(c => c.SubsectionTitle == title &&
+                c.Label != citation.Label) > 0;
+            var display = ambiguous ? citation.Label : title;
+            var link = EditorialResponsePresentation.CitationLink(citation, display, theme, false,
+                question => SubmitEditorialTurn(question));
+            citationLinks.Add(link);
+            panel.Children.Add(link);
+        }
+        conversation.Children.Add(panel);
     }
 
     private void UpdateTerminalCursor()

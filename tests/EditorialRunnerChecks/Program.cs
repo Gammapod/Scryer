@@ -1321,6 +1321,19 @@ static class Checks
         var missing = EditorialTopicDisplay.Citations(source.Graph, packet,
             new EditorialResponse(EditorialStage.Scry, "answer", ["e2"]));
         Equal("Source unavailable", missing.Single());
+        var missingStructured = EditorialTopicDisplay.StructuredCitations(source.Graph, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e2"])).Single();
+        Equal("Source unavailable", missingStructured.Label);
+        True(missingStructured.SubsectionTitle is null);
+        var collisionGraph = source.Graph with
+        {
+            Nodes = source.Graph.Nodes.Select(n => n.Key == Fixtures.Key("A", 1)
+                ? n with { Title = "Source unavailable", Heading = "" } : n).ToImmutableArray()
+        };
+        var collision = EditorialTopicDisplay.StructuredCitations(collisionGraph, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single();
+        Equal("Source unavailable", collision.Label);
+        Equal("Source unavailable", collision.SubsectionTitle);
         var original = source.Graph.Nodes.Single(n => n.Key == Fixtures.Key("B"));
         var unsafeGraph = source.Graph with
         {

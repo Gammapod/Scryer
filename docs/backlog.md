@@ -128,20 +128,27 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   citation labels, using exact packet source identities and the response
   stage's own projection. Missing or ambiguous mappings show `Source unavailable`;
   labels are not identities, and duplicate titles remain distinct entries.
-  The desktop session now projects those read-only citation labels, retains
-  them with accepted transcript responses, and exposes Oracle topic labels in
+  The desktop session projects structured accepted citations, retains
+  them with transcript responses, and exposes Oracle topic labels in
   the latest editorial snapshot. The Avalonia view displays actionable current
   offers as numbered links; earlier Oracle lists are not retained.
 - The session now supplies session-owned opaque Oracle offers and a
   select-to-follow-up path. Fake-session checks cover settings-gate busy,
   offer argument forwarding and pre/post-dispatch recovery routing.
-  Selection must start a normal editorial follow-up using the topic as the
+  Selection starts a normal editorial follow-up using `Tell me about {topic}` as the
   inquiry: Dowsing and Augury find and select evidence as usual. Do not pin,
   directly open, or automatically promote the suggestion's original source.
   Opaque offer identity guards against stale or substituted choices, not source
   selection. Preserve disclosure and context-transfer approval. Test that the
   selected inquiry goes through normal search and validated Augury even when
-  titles collide. Keep citation clickability undecided; coordinate UX and designer.
+  titles collide. The experimental view now submits a fresh `Tell me more about
+  {subsection title}` inquiry from available accepted citations, without pinning
+  the source; unavailable citations remain text. Offer and citation hints show
+  the inquiries. Frontend evaluation remains open. `EditorialDesktopChecks` and `EditorialRunnerChecks` pass
+  offline with synthetic sources, including unavailable citation resolution and
+  exact offer inquiry routing. `FrontendBoundaryChecks` passes its synthetic
+  citation inquiry/hint and Oracle identity checks; native interaction,
+  accessibility, rendering and grounding are unverified.
   Turn-zero suggestions are separate because turn zero is not implemented.
 - Verification: 27 runner checks, 13 editorial package checks, focused
   `EditorialDesktopChecks` and 11 `FrontendBoundaryChecks` pass
