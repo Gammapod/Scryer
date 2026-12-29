@@ -2,8 +2,8 @@ using System.Collections.Immutable;
 using Scryer;
 using Scryer.Editorial;
 
-const string Selection = """{"handles":["e1"],"is_followup":false,"hypothetical":false}""";
-const string Answer = """{"text":"Accepted bounded answer.","citations":["e1"],"sufficient":false,"interpretation":true}""";
+const string Selection = """{"handles":["e1"],"question_type":"determinate"}""";
+const string Answer = """{"text":"Accepted bounded answer.","citations":["e1"],"evidence_state":"partial"}""";
 var request = new EditorialRequest("fixture question", [], [], [new("e1", "Fixture", "", "A distinct source observation.")]);
 var checks = 0;
 void Assert(bool condition) { if (!condition) throw new Exception("Assertion failed."); }
@@ -78,7 +78,7 @@ await Test("GUARD checks health before and after awaited provider work", async (
     using var cancel = new CancellationTokenSource();
     var provider = new Fake((wire, token) =>
     {
-        Assert(token == cancel.Token && wire.InputJson.Contains("augury") && wire.ResponseSchemaJson.Contains("is_followup"));
+        Assert(token == cancel.Token && wire.InputJson.Contains("augury") && wire.ResponseSchemaJson.Contains("question_type"));
         return pending.Task;
     });
     var guarded = new EditorialGuardedGeneration(() => provider, () => health++);
@@ -88,7 +88,7 @@ await Test("GUARD checks health before and after awaited provider work", async (
     Assert((await call).Handles.SequenceEqual(["e1"]) && health == 2);
     var answerProvider = new Fake((_, _) => Task.FromResult(Answer));
     var answerGuard = new EditorialGuardedGeneration(() => answerProvider, () => { });
-    Assert((await answerGuard.ComposeAsync(EditorialStage.Scry, request, default)).Interpretation == Judgment.True);
+    Assert((await answerGuard.ComposeAsync(EditorialStage.Scry, request, default)).EvidenceState == EditorialEvidenceState.Partial);
 });
 await Test("GUARD health failures latch and block later calls", async () =>
 {
@@ -153,7 +153,7 @@ await Test("GUARD sanitizes errors validates output and never retries", async ()
             Assert(provider.Calls == 1 && guarded.RecoveryRequired);
         }
     }
-    var invalid = new Fake((_, _) => Task.FromResult("""{"handles":["invented"],"is_followup":false,"hypothetical":null}"""));
+    var invalid = new Fake((_, _) => Task.FromResult("""{"handles":["invented"],"question_type":"determinate"}"""));
     var validator = new EditorialGuardedGeneration(() => invalid, () => { });
     await Reject(() => validator.SelectAsync(request, default), EditorialFailure.InvalidProposal);
     Assert(invalid.Calls == 1);

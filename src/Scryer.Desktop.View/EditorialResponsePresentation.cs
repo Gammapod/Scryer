@@ -118,8 +118,9 @@ public static class EditorialResponsePresentation
             ? "Citations: " + string.Join(", ", response.Citations)
             : null;
 
-    public static string Label(EditorialResponseMode mode, EditorialTurnResponseStatus status) =>
-        $"[{mode.ToString().ToUpperInvariant()}]{StatusLabel(status)}";
+    public static string Label(EditorialResponseMode mode, EditorialTurnResponseStatus status,
+        EditorialResponseOrigin origin = EditorialResponseOrigin.Unknown) =>
+        $"[{(origin == EditorialResponseOrigin.NullReading ? "NULL READING" : mode.ToString().ToUpperInvariant())}]{StatusLabel(status)}";
 
     public static string StatusLabel(EditorialTurnResponseStatus status) => status switch
     {
@@ -129,9 +130,11 @@ public static class EditorialResponsePresentation
         _ => $" · {status.ToString().ToUpperInvariant()}"
     };
 
-    public static string TranscriptLabel(HandoffResponseId response, InquiryResponseStatus status, bool isError)
+    public static string TranscriptLabel(HandoffResponseId response, InquiryResponseStatus status, bool isError,
+        EditorialResponseOrigin? origin = null)
     {
-        var name = response == HandoffResponseId.Speculation ? "SPECULATE" : response.ToString().ToUpperInvariant();
+        var name = origin == EditorialResponseOrigin.NullReading ? "NULL READING" :
+            response == HandoffResponseId.Speculation ? "SPECULATE" : response.ToString().ToUpperInvariant();
         var suffix = status switch
         {
             InquiryResponseStatus.Provisional => " · UNVALIDATED",

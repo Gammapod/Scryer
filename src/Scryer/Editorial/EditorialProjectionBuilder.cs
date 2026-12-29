@@ -44,6 +44,7 @@ internal sealed class EditorialProjectionBuilder(IEditorialSources sources, Sour
         var evidence = ImmutableArray.CreateBuilder<OfferedEvidence>();
         var projected = ImmutableArray.CreateBuilder<ProjectedSource>();
         var omitted = ImmutableArray.CreateBuilder<SourceKey>();
+        var previews = 0;
         foreach (var key in requested.Distinct())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -52,15 +53,19 @@ internal sealed class EditorialProjectionBuilder(IEditorialSources sources, Sour
                 throw new EditorialException(EditorialFailure.MissingSource);
             var handle = $"e{evidence.Count + 1}";
             var overhead = handle.Length + node.Title.Length + node.Heading.Length;
-            if (projected.Count >= policy.MaxItems || remaining <= overhead)
+            var historyOnly = stage == EditorialStage.Augury &&
+                (!packet.Offers.Contains(key) || previews >= policy.MaxItems);
+            if ((stage != EditorialStage.Augury && projected.Count >= policy.MaxItems) ||
+                remaining < overhead || (!historyOnly && remaining == overhead))
             {
                 omitted.Add(key);
                 continue;
             }
             var bound = (int)Math.Min(policy.MaxBody, remaining - overhead);
-            var body = sources.Resolve(key, bound);
+            var body = historyOnly ? new ResolvedSource("", false) : sources.Resolve(key, bound);
+            if (stage == EditorialStage.Augury && !historyOnly) previews++;
             cancellationToken.ThrowIfCancellationRequested();
-            if (!EditorialText.Safe(body.Text, bound)) throw new EditorialException(EditorialFailure.MissingSource);
+            if (!historyOnly && !EditorialText.Safe(body.Text, bound)) throw new EditorialException(EditorialFailure.MissingSource);
             evidence.Add(new(handle, node.Title, node.Heading, body.Text));
             projected.Add(new(handle, key, body.Text, body.Truncated));
             remaining -= overhead + body.Text.Length;
@@ -79,6 +84,9 @@ internal sealed class EditorialProjectionBuilder(IEditorialSources sources, Sour
         if (value.Handles.Length > policy.MaxSelected || value.Handles.Distinct(StringComparer.Ordinal).Count() != value.Handles.Length ||
             value.Handles.Any(h => h is null || !request.Evidence.Any(e => e.Handle == h)))
             throw new EditorialException(EditorialFailure.InvalidProposal, "augury_selection_scope");
+        if ((value.Handles.IsEmpty && value.QuestionType is not null) ||
+            (!value.Handles.IsEmpty && (value.QuestionType is null || !Enum.IsDefined(value.QuestionType.Value))))
+            throw new EditorialException(EditorialFailure.InvalidProposal, "augury_question_type");
     }
 
     internal static void ValidateAnswer(AnswerProposal? value, EditorialProjection projection, EditorialPolicy policy)
@@ -90,7 +98,7 @@ internal sealed class EditorialProjectionBuilder(IEditorialSources sources, Sour
             value.Citations.IsDefault || !Enum.IsDefined(value.Sufficient) || !Enum.IsDefined(value.Interpretation) ||
             value.Citations.Distinct(StringComparer.Ordinal).Count() != value.Citations.Length ||
             value.Citations.Any(h => h is null || !request.Evidence.Any(e => e.Handle == h)) ||
-            request.Evidence.Any(e => value.Text.Contains(e.Text.Trim(), StringComparison.Ordinal)))
+            request.Evidence.Any(e => e.Text.Length > 0 && value.Text.Contains(e.Text.Trim(), StringComparison.Ordinal)))
             throw new EditorialException(EditorialFailure.InvalidProposal);
     }
 }

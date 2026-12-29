@@ -324,7 +324,7 @@ void Runner()
     Check(second.Status == TurnStatus.Completed, JsonSerializer.Serialize(second.Stages));
     Check(second.Stages.Single(s => s.Stage == EditorialStage.Speculate).Status == StageStatus.Succeeded);
     var speculate = second.Projections.Single(p => p.Stage == EditorialStage.Speculate);
-    Check(speculate.Sources.Select(s => s.Source).ToHashSet().SetEquals(first.Selected.Concat(second.Selected)));
+    Check(speculate.Sources.Select(s => s.Source).ToHashSet().SetEquals(second.DirectEvidence));
     Check(speculate.Sources.All(s => s.Source.Article != "c.md"));
     Check(speculate.Request.History.Length == 1 && speculate.Request.History[0].Responses.Any(r => r.Mode == EditorialStage.Apocrypha));
     Check(speculate.Request.ResponsePrefix.Any(r => r.Mode == EditorialStage.Scry));
@@ -427,10 +427,10 @@ sealed class ContextGeneration : IEditorialGeneration
 {
     public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
         Task.FromResult(new SelectionProposal(request.Evidence.Take(2).Select(e => e.Handle).ToImmutableArray(),
-            Judgment.True, Judgment.False));
+            Judgment.True, Judgment.False) { QuestionType = EditorialQuestionType.Interpretive });
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken) =>
         Task.FromResult(new AnswerProposal("Synthetic response.", [request.Evidence.FirstOrDefault(e => e.Heading == "(preamble)")?.Handle ?? request.Evidence.Last().Handle],
-            stage == EditorialStage.Scry ? Judgment.True : Judgment.Unknown, Judgment.False));
+            stage == EditorialStage.Scry ? Judgment.True : Judgment.Unknown, Judgment.False) { EvidenceState = stage == EditorialStage.Scry ? EditorialEvidenceState.Strong : EditorialEvidenceState.None });
 }
 
 sealed class ScriptedGeneration : IEditorialGeneration
@@ -440,13 +440,13 @@ sealed class ScriptedGeneration : IEditorialGeneration
     {
         Requests.Add((EditorialStage.Augury, request));
         return Task.FromResult(new SelectionProposal([request.Evidence[0].Handle],
-            request.Query == "second" ? Judgment.True : Judgment.False, Judgment.False));
+            request.Query == "second" ? Judgment.True : Judgment.False, Judgment.False) { QuestionType = EditorialQuestionType.Interpretive });
     }
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken)
     {
         Requests.Add((stage, request));
         return Task.FromResult(new AnswerProposal("Scripted synthetic response.", [request.Evidence[0].Handle],
             stage == EditorialStage.Scry ? request.Query == "first" ? Judgment.True : Judgment.False : Judgment.Unknown,
-            stage == EditorialStage.Scry ? Judgment.True : Judgment.Unknown));
+            stage == EditorialStage.Scry ? Judgment.True : Judgment.Unknown) { EvidenceState = stage == EditorialStage.Scry ? (request.Query == "first" ? EditorialEvidenceState.Strong : EditorialEvidenceState.Partial) : EditorialEvidenceState.None });
     }
 }

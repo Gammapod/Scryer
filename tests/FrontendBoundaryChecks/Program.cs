@@ -48,6 +48,28 @@ if (!openingTurn.IsStaticOpening || !openingLine.IsStaticOpening ||
     throw new Exception("The static opening must display like an ordinary response in projection and history.");
 Console.WriteLine("CONTRACT static opening uses ordinary response presentation passed");
 
+// NULL-READING-PRESENTATION: origin, never response text, controls the label;
+// response lifecycle suffixes and the ordinary static opening remain visible.
+var nullResponse = new EditorialTurnResponse(EditorialResponseMode.Scry, "arbitrary text", [])
+    { Origin = EditorialResponseOrigin.NullReading };
+var nullLine = new InquiryLine(42, HandoffResponseId.Scry, "different text")
+    { EditorialOrigin = EditorialResponseOrigin.NullReading };
+if (EditorialResponsePresentation.Label(nullResponse.Mode, nullResponse.Status, nullResponse.Origin) != "[NULL READING]" ||
+    EditorialResponsePresentation.TranscriptLabel(nullLine.ResponseId!.Value, nullLine.Status, nullLine.IsError, nullLine.EditorialOrigin) != "[NULL READING]" ||
+    EditorialResponsePresentation.Label(nullResponse.Mode, EditorialTurnResponseStatus.Interrupted, nullResponse.Origin) != "[NULL READING] · INTERRUPTED" ||
+    EditorialResponsePresentation.TranscriptLabel(HandoffResponseId.Scry, InquiryResponseStatus.Provisional, false, EditorialResponseOrigin.NullReading) != "[NULL READING] · UNVALIDATED" ||
+    EditorialResponsePresentation.Label(EditorialResponseMode.Scry, EditorialTurnResponseStatus.Accepted, EditorialResponseOrigin.StaticOpening) != "[SCRY]" ||
+    EditorialResponsePresentation.TranscriptLabel(HandoffResponseId.Scry, InquiryResponseStatus.Accepted, false, EditorialResponseOrigin.StaticOpening) != "[SCRY]" ||
+    EditorialResponsePresentation.Label(EditorialResponseMode.Scry, EditorialTurnResponseStatus.Accepted, EditorialResponseOrigin.Unknown) != "[SCRY]" ||
+    EditorialResponsePresentation.Label(EditorialResponseMode.Scry, EditorialTurnResponseStatus.Accepted, EditorialResponseOrigin.Generated) != "[SCRY]" ||
+    EditorialResponsePresentation.TranscriptLabel(HandoffResponseId.Scry, InquiryResponseStatus.Accepted, false, null) != "[SCRY]")
+    throw new Exception("Only explicit Null Reading origin changes response labels; lifecycle and other origins remain distinct.");
+var nullTurn = editorialTurn with { Responses = [nullResponse] };
+if (!EditorialResponsePresentation.RepresentedByProjection(nullLine, nullTurn) ||
+    EditorialResponsePresentation.RepresentedByProjection(nullLine, nullTurn with { Turn = 43 }))
+    throw new Exception("A Null Reading appears once in its current projection and remains in earlier history.");
+Console.WriteLine("CONTRACT Null Reading origin is presented in current and historical responses passed");
+
 // EDITORIAL-DESKTOP-SESSION: validated display labels remain read-only and
 // historical citations are not duplicated by the current response projection.
 var citedTurn = editorialTurn with

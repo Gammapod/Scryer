@@ -62,15 +62,37 @@ Skipped stages are not successful generated answers.
 
 | Stage | Current behavior |
 | --- | --- |
-| Dowsing | Deterministic package section search produces bounded offers; no offers means Augury skips. |
-| Augury | Model selects only offered handles and reports follow-up and hypothetical judgments. Empty selection is allowed; no selection skips Scry. |
-| Scry | Model answers from selected sections and their available structural context as separate direct evidence, and reports sufficiency and interpretation. |
-| Apocrypha | Requires accepted sufficient Scry and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. This permission does not gate factual or Oracle use. |
-| Speculate | Requires recent direct research and a positive deterministic signal: insufficient and explicitly interpretable Scry, otherwise hypothetical true, otherwise follow-up true. Adjacent evidence is not silently promoted to direct research. |
+| Dowsing | Deterministic package section search produces bounded fresh offers. |
+| Augury | Combines fresh offers and recent direct sections, deduplicated by identity, fresh first. Prior-only sections have title and heading but no body; at most eight fresh bodies are previewed. Selects handles and classifies the question as determinate or interpretive, or null when selection is empty. |
+| Scry | Answers from selected sections and structural context, assessing evidence as weak, partial or strong. No selection has evidence state none. |
+| Apocrypha | Requires partial or strong Scry evidence and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. |
+| Speculate | Runs for interpretive questions with non-none evidence, or determinate questions with partial evidence. Its direct evidence is the current selection and context. |
 | Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the recent direct core. Each candidate is assigned to the most recent turn whose directly selected articles connect to it. Newer turns rank first; within a turn, rank by distinct connections to that turn's core, inverse core degree, then stable article path. |
 
-Judgments are true, false or unknown; unknown is not false. A skipped Scry has
-effective false sufficiency for policy purposes without a model assessment.
+An empty combined pool or an empty validated selection produces a deterministic
+Null Reading with different text; operational failures are not Null Readings.
+The CLI labels these `[Null Reading]`, rather than `[Scry]`. The session contract
+exposes `EditorialResponseOrigin` on each `EditorialTurnResponse.Origin` and on
+historical `InquiryLine.EditorialOrigin`: `NullReading` is application-authored,
+`Generated` is a model response (including provisional or interrupted fragments),
+`StaticOpening` is the local opening, and `Unknown` is the safe default for
+externally constructed or older responses. `EditorialOrigin` is null on
+non-editorial transcript lines. Null Readings retain mode `Scry` for compatibility;
+their origin, not their text, identifies them. Current responses and transcript
+lines retain the origin on late attachment. The view has not yet been updated
+to consume it.
+
+For an ordinarily completed no-evidence turn, Augury is `Skipped` with
+`no_offers` when the **combined** pool is empty; if Augury selected nothing,
+it is `Succeeded` with `empty_selection`. Scry is skipped with
+`no_selected_evidence` in both cases. Dowsing's own `no_offers` refers only to
+fresh search and does not establish an empty combined pool. Failures instead
+report the failed stage and its sanitized reason (for example `provider_failure`
+or `augury_selection_scope`), and later stages can be skipped with
+`upstream_failure`; these do not create a Null Reading. Stage outcomes belong to
+the current turn view and are not retained on historical transcript lines.
+Cancellation and recovery have their own statuses and can interrupt the normal
+stage sequence.
 Policies and thresholds are experimental, not evidence of editorial quality.
 An empty selection contributes no newer core; older candidates can fill remaining
 places. All articles directly researched in the recent window remain excluded.
@@ -98,19 +120,19 @@ The input object contains `protocol`, `task`, `query`, `conversation_context`,
 `speculate`. The response shapes are:
 
 ```json
-{"handles":["e1"],"is_followup":false,"hypothetical":null}
-{"text":"A bounded answer.","citations":["e1"],"sufficient":true,"interpretation":false}
+{"handles":["e1"],"question_type":"determinate"}
+{"text":"A bounded answer.","citations":["e1"],"evidence_state":"partial"}
 {"text":"A creative response.","citations":["e1"]}
 ```
 
 These are respectively Augury, Scry, and either creative stage. All shown
-fields are required; judgments accept booleans or explicit `null`, not omitted
-fields. Empty selection and citation arrays are allowed. The response schemas
+fields are required; question type is null exactly for an empty selection.
+Empty selection and citation arrays are allowed. The response schemas
 use a portable strict subset with no additional properties; cardinality,
 uniqueness and string lengths are enforced locally.
 
-Augury returns handles and explicit boolean-or-null judgments; Scry returns
-text, citations and explicit boolean-or-null judgments; creative stages return
+Augury returns handles and question type; Scry returns
+text, citations and evidence state; creative stages return
 text and citations. Local parsers and shared runner validation reject malformed,
 extra or missing fields, invalid or duplicate handles, unsafe or oversized
 text, and complete projected-source copying. Schemas assist the provider but
@@ -122,11 +144,11 @@ After validated Augury, the packet retains the exact selected identities separat
 from expanded direct evidence. For each selected section, the SQLite adapter adds
 its nonblank preamble and enclosing heading sections, not siblings or descendants.
 Each remains a separate citable source with its own bounded body and handle;
-shared context is deduplicated by identity. Dowsing and Augury are unchanged.
-Scry and recent direct research for Speculate use the expansion; Apocrypha uses
+shared context is deduplicated by identity.
+Scry and Speculate use the current expansion; Apocrypha uses
 only expanded sections permitted by its existing article eligibility filter.
-Selected sections precede added context in projection budgets, including across
-recent research for Speculate. Omitted context is recorded as usual. Other source
+Selected sections precede added context in current-turn projection budgets.
+Omitted context is recorded as usual. Other source
 adapters without structural context retain selection-only behavior. Context is
 additional provider-visible source text, not proof of grounding.
 
@@ -143,11 +165,16 @@ have identical labels. Offers expire on
 another accepted command or session drain, not on a timer; settings changes
 alone do not invalidate them. Availability and transfer checks still apply.
 
-Default policy bounds include 20 offers, three selections, eight projected
-bodies, 1,000 UTF-16 units per body or response, 500 per query and 8,000
+Default policy bounds include 20 fresh Dowsing offers, three selections, eight
+projected bodies, 1,000 UTF-16 units per body or response, 500 per query and 8,000
 aggregate input text. Raw response JSON is capped at 65,536 units and depth
 eight; serialized input is capped at 131,072 units. Instructions and schema are
 outside the input-text budget. Projections record omissions and truncation.
+Augury's combined pool is not capped at 20: fresh entries are projected first,
+then prior-only entries while the aggregate budget permits. A source present in
+both is treated as fresh and appears once; only the first eight fresh entries
+that fit receive body previews. Bodies and labels consume the same text budget,
+so a full budget can still omit later history.
 Package graph identities and provenance remain local; filtering for creative
 eligibility removes excluded nodes and incident/provenance edges. The SQLite
 adapter loads article Markdown, section bodies for structural parsing, and graph at startup and materializes search

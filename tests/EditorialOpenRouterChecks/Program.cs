@@ -3,8 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Scryer.Editorial;
 
-const string Selection = """{"handles":["e1"],"is_followup":false,"hypothetical":null}""";
-const string Answer = """{"text":"Bounded factual answer.","citations":["e1"],"sufficient":true,"interpretation":false}""";
+const string Selection = """{"handles":["e1"],"question_type":"determinate"}""";
+const string Answer = """{"text":"Bounded factual answer.","citations":["e1"],"evidence_state":"strong"}""";
 const string Creative = """{"text":"Labeled creative response.","citations":["e1"]}""";
 var request = new EditorialRequest("fixture question", [], [], [new("e1", "Fixture", "", "A distinct source observation.")]);
 var policy = new EditorialPolicy();
@@ -100,7 +100,7 @@ await Test("OPENROUTER exact model schema endpoint and no fallback", async () =>
         Assert(root.GetProperty("messages")[0].GetProperty("content").GetString() == wire.Instructions);
         Assert(root.GetProperty("messages")[1].GetProperty("content").GetString() == wire.InputJson);
         var schema = root.GetProperty("response_format").GetProperty("json_schema");
-        Assert(schema.GetProperty("strict").GetBoolean() && schema.GetProperty("schema").GetProperty("required").GetArrayLength() == 3);
+        Assert(schema.GetProperty("strict").GetBoolean() && schema.GetProperty("schema").GetProperty("required").GetArrayLength() == 2);
         Assert(!root.TryGetProperty("tools", out _) && !root.TryGetProperty("models", out _));
         return Response(Envelope(Selection));
     });
@@ -108,7 +108,7 @@ await Test("OPENROUTER exact model schema endpoint and no fallback", async () =>
     var provider = new OpenRouterEditorialProvider(client, "fixture-key", "fixture/exact-model");
     var guard = new EditorialGuardedGeneration(() => provider, () => { });
     var result = await guard.SelectAsync(request, default);
-    Assert(result.Handles.SequenceEqual(["e1"]) && result.Hypothetical == Judgment.Unknown && handler.Calls == 1);
+    Assert(result.Handles.SequenceEqual(["e1"]) && result.QuestionType == EditorialQuestionType.Determinate && handler.Calls == 1);
 });
 await Test("OPENROUTER all generated stages use protocol validation", async () =>
 {

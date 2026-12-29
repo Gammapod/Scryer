@@ -47,7 +47,9 @@ checks do not establish native interaction, rendering or accessibility.
 
 Responses distinguish mode and provisional or interrupted output; legacy
 responses can also be rejected. Editorial fragments are cumulative and use a
-reveal effect. A rejected editorial proposal produces a sanitized stage failure,
+reveal effect. Application-authored Null Readings use an explicit origin to display
+`[NULL READING]` in current and historical responses; static openings retain the
+ordinary Scry label. The view does not infer origin from response text. A rejected editorial proposal produces a sanitized stage failure,
 and any remaining provisional response becomes interrupted; earlier accepted
 responses can survive. Final results replace provisional text. The state panel presents available progress,
 including failures and skips. Where available, the provider settings panel

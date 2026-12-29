@@ -535,8 +535,8 @@ sealed class SyntheticEditorialProvider(string identity, Action called) : IEdito
         using var input = System.Text.Json.JsonDocument.Parse(request.InputJson);
         var task = input.RootElement.GetProperty("task").GetString();
         return Task.FromResult(task == "augury"
-            ? """{"handles":["e1"],"is_followup":false,"hypothetical":false}"""
-            : """{"text":"Synthetic desktop editorial response.","citations":["e1"],"sufficient":true,"interpretation":false}""");
+            ? """{"handles":["e1"],"question_type":"determinate"}"""
+            : """{"text":"Synthetic desktop editorial response.","citations":["e1"],"evidence_state":"strong"}""");
     }
 }
 

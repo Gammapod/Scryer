@@ -92,7 +92,7 @@ public sealed class EditorialRunner
             var (direct, adjacent) = EditorialGraphs.Select(graph, seeds);
             var projected = seeds.Select((key, index) => new ProjectedSource($"e{index + 1}", key, "", false)).ToImmutableArray();
             var response = new EditorialResponse(EditorialStage.Scry, openingText,
-                projected.Select(source => source.Handle).ToImmutableArray());
+                projected.Select(source => source.Handle).ToImmutableArray()) { Origin = EditorialResponseOrigin.StaticOpening };
             var packet = new EditorialPacket(0, "initialize scryer.", sources.PackageId, policy)
             {
                 IsStaticOpening = true,
@@ -309,11 +309,14 @@ public sealed class EditorialRunner
         else answer = await ModelCall(stage, () => generation.ComposeAsync(stage, projection.Request, token)).ConfigureAwait(false);
         Guard(token); // A late cancellation never accepts generated output.
         EditorialProjectionBuilder.ValidateAnswer(answer, projection, policy);
+        if (stage == EditorialStage.Scry && answer.EvidenceState is not (EditorialEvidenceState.Weak or EditorialEvidenceState.Partial or EditorialEvidenceState.Strong))
+            throw new EditorialException(EditorialFailure.InvalidProposal);
         Save(Current with
         {
-            Responses = Current.Responses.Add(new(stage, answer.Text, answer.Citations)),
+            Responses = Current.Responses.Add(new(stage, answer.Text, answer.Citations) { Origin = EditorialResponseOrigin.Generated }),
             Sufficient = stage == EditorialStage.Scry ? answer.Sufficient : Current.Sufficient,
-            Interpretation = stage == EditorialStage.Scry ? answer.Interpretation : Current.Interpretation
+            Interpretation = stage == EditorialStage.Scry ? answer.Interpretation : Current.Interpretation,
+            EvidenceState = stage == EditorialStage.Scry ? answer.EvidenceState : Current.EvidenceState
         });
     }
 
@@ -334,9 +337,15 @@ public sealed class EditorialRunner
             }
             case EditorialStage.Augury:
             {
-                if (p.Offers.IsEmpty) return Skip(stage, "no_offers");
-                var projection = Project(stage, p.Offers, token);
-                if (projection.Sources.IsEmpty) return Skip(stage, "no_fitting_offers");
+                var candidates = p.Offers.Concat(Research.DirectSections).Distinct().ToImmutableArray();
+                if (candidates.IsEmpty)
+                {
+                    Save(Current with { Responses = Current.Responses.Add(new(EditorialStage.Scry,
+                        "Null Reading: no evidence candidates were found.", []) { Origin = EditorialResponseOrigin.NullReading }) });
+                    return Skip(stage, "no_offers");
+                }
+                var projection = Project(stage, candidates, token);
+                if (projection.Sources.IsEmpty) throw new EditorialException(EditorialFailure.ContextBudget);
                 Guard(token);
                 var selection = await ModelCall(stage, () => generation.SelectAsync(projection.Request, token)).ConfigureAwait(false);
                 Guard(token);
@@ -351,7 +360,10 @@ public sealed class EditorialRunner
                     throw new EditorialException(EditorialFailure.MissingSource);
                 var (direct, adjacent) = EditorialGraphs.Select(graph, expanded);
                 Save(Current with { Selected = selected, DirectEvidence = expanded, Direct = direct, Adjacent = adjacent,
-                    FollowUp = selection.FollowUp, Hypothetical = selection.Hypothetical });
+                    FollowUp = selection.FollowUp, Hypothetical = selection.Hypothetical, QuestionType = selection.QuestionType });
+                if (selected.IsEmpty)
+                    Save(Current with { Responses = Current.Responses.Add(new(EditorialStage.Scry,
+                        "Null Reading: no offered evidence was selected.", []) { Origin = EditorialResponseOrigin.NullReading }) });
                 return selected.IsEmpty ? "empty_selection" : "selection_validated";
             }
             case EditorialStage.Scry:
@@ -364,8 +376,8 @@ public sealed class EditorialRunner
             }
             case EditorialStage.Apocrypha:
             {
-                if (p.Selected.IsEmpty || p.Sufficient != Judgment.True)
-                    return Skip(stage, "requires_accepted_sufficient_scry");
+                if (p.Selected.IsEmpty || p.EvidenceState is not (EditorialEvidenceState.Partial or EditorialEvidenceState.Strong))
+                    return Skip(stage, "requires_partial_or_strong_scry");
                 var eligible = graph.Filter(n => n.Apocrypha == ApocryphaPermission.Allowed);
                 var keys = eligible.Nodes.Select(n => n.Key).ToHashSet();
                 var core = p.Selected.Where(keys.Contains).Select(EditorialGraphs.Article).ToHashSet();
@@ -387,9 +399,7 @@ public sealed class EditorialRunner
                 var research = Research;
                 var decision = policy.Speculation(p, !research.DirectSections.IsEmpty);
                 if (!decision.Run) return Skip(stage, decision.Reason);
-                var selected = Recent.SelectMany(packet => packet.Selected).ToHashSet();
-                var projection = Project(stage, research.DirectSections.Where(selected.Contains)
-                    .Concat(research.DirectSections.Where(key => !selected.Contains(key))), token);
+                var projection = Project(stage, p.DirectEvidence, token);
                 if (projection.Sources.IsEmpty) return Skip(stage, "no_fitting_direct_research");
                 await AnswerAsync(stage, projection, token).ConfigureAwait(false);
                 return decision.Reason;

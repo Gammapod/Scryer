@@ -618,7 +618,7 @@ public sealed class SessionWindow : Window
                 conversation.Children.Add(new SelectableTextBlock { Text = $"> {line.Text}", TextWrapping = TextWrapping.Wrap, Foreground = Ink });
                 continue;
             }
-            var label = EditorialResponsePresentation.TranscriptLabel(line.ResponseId.Value, line.Status, line.IsError);
+            var label = EditorialResponsePresentation.TranscriptLabel(line.ResponseId.Value, line.Status, line.IsError, line.EditorialOrigin);
             conversation.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Bold,
                 Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional :
                     line.IsError || line.Status is InquiryResponseStatus.Rejected or InquiryResponseStatus.Interrupted ? theme.Error : Accent });
@@ -650,7 +650,7 @@ public sealed class SessionWindow : Window
                 reveal.Update(response.Text, initial || response.Status != EditorialTurnResponseStatus.Provisional);
                 conversation.Children.Add(new TextBlock
                 {
-                    Text = EditorialResponsePresentation.Label(response.Mode, response.Status),
+                    Text = EditorialResponsePresentation.Label(response.Mode, response.Status, response.Origin),
                     FontWeight = FontWeight.Bold,
                     Foreground = EditorialResponsePresentation.StatusBrush(response.Status, theme)
                 });
@@ -824,7 +824,7 @@ public sealed class SessionWindow : Window
             EditorialTurnStageStatus.Running => "…",
             EditorialTurnStageStatus.Succeeded => stage.Reason switch
             {
-                "no_offers" => "No results",
+                "no_offers" => "No fresh results",
                 "no_adjacent_candidates" => "No adjacent results",
                 "empty_selection" => "No selection",
                 "insufficient_interpretable" => "Triggered by insufficient interpretation",
@@ -860,7 +860,7 @@ public sealed class SessionWindow : Window
 
     private static string ExplainEditorialSkip(string reason) => reason switch
     {
-        "no_offers" => "No matching material was found, so this stage was skipped.",
+        "no_offers" => "No material was available to this stage, so it was skipped.",
         "no_fitting_offers" => "The matching material did not fit the available context, so this stage was skipped.",
         "empty_selection" => "No material was selected, so this stage was skipped.",
         "no_selected_evidence" => "There was no selected evidence to work from, so this stage was skipped.",

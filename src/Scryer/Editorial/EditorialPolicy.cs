@@ -32,11 +32,11 @@ public sealed record EditorialPolicy
 
     public (bool Run, string Reason) Speculation(EditorialPacket packet, bool hasDirectResearch)
     {
-        if (!hasDirectResearch) return (false, "no_direct_research");
-        if (packet.EffectiveSufficiency == Judgment.False && packet.Interpretation == Judgment.True)
-            return (true, "insufficient_interpretable");
-        if (packet.Hypothetical == Judgment.True && PreferHypothetical) return (true, "hypothetical_preference");
-        if (packet.FollowUp == Judgment.True && PreferFollowUp) return (true, "follow_up_preference");
+        if (!hasDirectResearch || packet.EvidenceState == EditorialEvidenceState.None) return (false, "no_direct_research");
+        if (packet.QuestionType == EditorialQuestionType.Interpretive)
+            return (true, "interpretive");
+        if (packet.QuestionType == EditorialQuestionType.Determinate && packet.EvidenceState == EditorialEvidenceState.Partial)
+            return (true, "determinate_partial");
         return (false, "no_positive_speculation_signal");
     }
 

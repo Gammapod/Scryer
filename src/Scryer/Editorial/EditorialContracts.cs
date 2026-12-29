@@ -6,6 +6,8 @@ public enum EditorialStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle
 public enum StageStatus { Pending, Running, Succeeded, Skipped, Failed, Cancelled }
 public enum TurnStatus { Running, Completed, Partial, Failed, Cancelled }
 public enum Judgment { Unknown, False, True }
+public enum EditorialQuestionType { Determinate, Interpretive }
+public enum EditorialEvidenceState { None, Weak, Partial, Strong }
 public sealed record SourceKey(string Package, string Article, long? Section = null);
 public sealed record SourceNode(SourceKey Key, string RecordId, string Title, string Heading,
     ApocryphaPermission Apocrypha);
@@ -46,7 +48,10 @@ public interface IEditorialSectionContext
     ImmutableArray<SourceKey> ContextFor(SourceKey section);
 }
 
-public sealed record EditorialResponse(EditorialStage Mode, string Text, ImmutableArray<string> Citations);
+public sealed record EditorialResponse(EditorialStage Mode, string Text, ImmutableArray<string> Citations)
+{
+    public EditorialResponseOrigin Origin { get; init; } = EditorialResponseOrigin.Unknown;
+}
 public sealed record EditorialChat(int Turn, string Query, ImmutableArray<EditorialResponse> Responses)
 {
     public bool IsStaticOpening { get; init; }
@@ -56,9 +61,15 @@ public sealed record OfferedEvidence(string Handle, string Title, string Heading
 // not evidence; they must not serialize local Projection.Source/graph/metadata.
 public sealed record EditorialRequest(string Query, ImmutableArray<EditorialChat> History,
     ImmutableArray<EditorialResponse> ResponsePrefix, ImmutableArray<OfferedEvidence> Evidence);
-public sealed record SelectionProposal(ImmutableArray<string> Handles, Judgment FollowUp, Judgment Hypothetical);
+public sealed record SelectionProposal(ImmutableArray<string> Handles, Judgment FollowUp, Judgment Hypothetical)
+{
+    public EditorialQuestionType? QuestionType { get; init; }
+}
 public sealed record AnswerProposal(string Text, ImmutableArray<string> Citations,
-    Judgment Sufficient = Judgment.Unknown, Judgment Interpretation = Judgment.Unknown);
+    Judgment Sufficient = Judgment.Unknown, Judgment Interpretation = Judgment.Unknown)
+{
+    public EditorialEvidenceState EvidenceState { get; init; }
+}
 
 public interface IEditorialGeneration
 {
@@ -125,6 +136,8 @@ public sealed record EditorialPacket(int Turn, string Query, string Package, Edi
     public Judgment Hypothetical { get; init; }
     public Judgment Sufficient { get; init; }
     public Judgment Interpretation { get; init; }
+    public EditorialQuestionType? QuestionType { get; init; }
+    public EditorialEvidenceState EvidenceState { get; init; }
     public Judgment EffectiveSufficiency => Stages.Single(s => s.Stage == EditorialStage.Scry).Status == StageStatus.Skipped
         ? Judgment.False : Sufficient;
     public ImmutableArray<EditorialResponse> Responses { get; init; } = [];

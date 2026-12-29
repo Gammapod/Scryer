@@ -11,5 +11,4 @@ Insufficient evidence:
 The evidence should only be considered sufficient if the user's query is fully and unambiguously answered by the retrieved echoes.
 
 Response judgements:
-Return `"sufficient": true` only if the user's query was fully answerable with the supplied echoes.
-Return `"interpretation": true` only if the user's query requires interpretation beyond what the echoes state explicitly.
+Return `"evidence_state": "strong"` when the selected echoes fully support an answer, `"partial"` when they support only part of one, or `"weak"` when they provide little useful support. Assess only the supplied evidence.

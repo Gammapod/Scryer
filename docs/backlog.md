@@ -14,9 +14,34 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `aa96e51` — Oracle results prefer recency.
+**Latest existing commit:** `ae96cd0` — Evidence now also sends parent sections.
 
 ## Now
+
+### Null Reading presentation contract
+
+- The backend and CLI distinguish application-authored Null Readings from
+  generated Scry via `EditorialResponseOrigin`; the session preserves it on
+  current responses and historical transcript entries. See
+  [editorial workflow](editorial-workflow.md) for the exact contract and stage
+  reason distinctions. `EditorialRunnerChecks` (50), `EditorialDesktopChecks`
+  and `EditorialWorkflowChecks` pass offline. The desktop view has not yet been
+  updated to consume the origin; coordinate that work with UX and verify native
+  rendering separately.
+
+### Editorial workflow revision
+
+- The working tree implements combined recent/fresh selection, bounded Augury
+  previews, question type and evidence state policy, and distinct local Null
+  Readings. Fresh search remains capped at 20 but the combined pool is bounded
+  by aggregate text and serialization limits, not by 20. Offline
+  `EditorialWorkflowChecks` covers the >20 pool, deduplication and preview
+  boundary; runner (49), protocol (10), guard (11), ChatGPT adapter (13),
+  OpenRouter adapter (10), package (15), desktop session and desktop host checks
+  pass using synthetic fixtures and mocked HTTP. `EditorialBindingChecks`,
+  `EditorialCliRoutingChecks` (without the optional subprocess host),
+  `Scryer.Tests` (530), and `TwoCallChecks` also pass offline. Evaluate real
+  retrieval, model behavior, provider compatibility and native rendering separately.
 
 ### Editorial structural context
 
@@ -204,6 +229,18 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   that boundary guarantee.
 
 ## Next
+
+### Editorial evidence selection and previews
+
+- Desktop presents application-authored Null Readings with a distinct origin-based
+  label in current responses and history. `FrontendBoundaryChecks` passes synthetic
+  presentation checks; native rendering and interaction remain unverified.
+- Evaluate candidate ordering and text-budget competition, especially history
+  omitted when fresh previews consume the aggregate budget.
+- Follow up with an experiment on more useful search-result presentation for
+  Augury, including query-centered snippets. Evaluate selection and retrieval
+  quality separately; existing snippet code and synthetic checks do not establish
+  that previews improve relevance or grounding.
 
 ### Provider settings and recovery
 

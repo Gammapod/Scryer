@@ -36,8 +36,10 @@ using (var openingView = openingSession.Attach())
         initial.EditorialTurn.Stages.All(stage => stage.Status == EditorialTurnStageStatus.Skipped) &&
         initial.EditorialTurn.OracleOffers.IsEmpty &&
         initial.Conversation.Count == 2 && initial.Conversation.All(line => line.IsStaticOpening) &&
-        initial.Conversation[0].Text == "initialize scryer." &&
-        initial.Conversation[1].Text == "Synthetic opening." &&
+         initial.Conversation[0].Text == "initialize scryer." &&
+         initial.Conversation[1].Text == "Synthetic opening." &&
+        initial.EditorialTurn.Responses.Single().Origin == EditorialResponseOrigin.StaticOpening &&
+        initial.Conversation[1].EditorialOrigin == EditorialResponseOrigin.StaticOpening &&
         openingGeneration.SelectionCalls == 0 && openingGeneration.AnswerCalls == 0,
         "initial attach receives static opening without generation");
 }
@@ -55,8 +57,61 @@ Check(result.Turn?.Status == EditorialTurnStatus.Completed, "completed summary s
 Check(result.Turn?.Stages.Any(s => s.Stage == EditorialTurnStage.Augury &&
     s.Status == EditorialTurnStageStatus.Succeeded) == true, "Augury stage projection");
 Check(result.Turn?.Responses.Single().Mode == EditorialResponseMode.Scry, "accepted response projection");
+Check(result.Turn?.Responses.Single().Origin == EditorialResponseOrigin.Generated, "generated origin reaches current response");
 Check(source.SearchCalls == 1 && generation.SelectionCalls == 1 && generation.AnswerCalls == 1,
     "one explicit turn runs through the packet workflow");
+
+var nullSources = new Sources { EmptySearch = true };
+var nullGeneration = new Generation();
+var nullSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(nullSources, nullGeneration));
+var nullApi = (IEditorialInquirySession)nullSession;
+var emptyPool = await nullApi.SubmitEditorialTurnAsync("empty combined pool");
+Check(emptyPool.Turn?.Responses.Single().Origin == EditorialResponseOrigin.NullReading &&
+    emptyPool.Turn.Responses.Single().Status == EditorialTurnResponseStatus.Accepted &&
+    emptyPool.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Augury && s.Status == EditorialTurnStageStatus.Skipped && s.Reason == "no_offers") &&
+    emptyPool.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Scry && s.Status == EditorialTurnStageStatus.Skipped && s.Reason == "no_selected_evidence"),
+    "empty combined pool has structured null origin and skipped stages");
+using (var nullLate = nullSession.Attach())
+    Check(nullLate.Initial.EditorialTurn?.Responses.Single().Origin == EditorialResponseOrigin.NullReading &&
+        nullLate.Initial.Conversation.Last().EditorialOrigin == EditorialResponseOrigin.NullReading,
+        "late attach receives null origin in current and transcript");
+nullSources.EmptySearch = false;
+nullGeneration.EmptySelection = true;
+var emptySelection = await nullApi.SubmitEditorialTurnAsync("empty selection");
+Check(emptySelection.Turn?.Responses.Single().Origin == EditorialResponseOrigin.NullReading &&
+    emptySelection.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Augury && s.Status == EditorialTurnStageStatus.Succeeded && s.Reason == "empty_selection"),
+    "empty selection has structured null origin and distinct stage outcome");
+nullGeneration.EmptySelection = false;
+nullGeneration.ResponseText = "Null Reading: no evidence candidates were found.";
+var generatedAfterNull = await nullApi.SubmitEditorialTurnAsync("generated");
+using (var afterNull = nullSession.Attach())
+    Check(generatedAfterNull.Turn?.Responses.Single().Origin == EditorialResponseOrigin.Generated &&
+        afterNull.Initial.EditorialTurn?.Responses.Single().Origin == EditorialResponseOrigin.Generated &&
+        afterNull.Initial.Conversation.Count(line => line.EditorialOrigin == EditorialResponseOrigin.NullReading) == 2 &&
+        afterNull.Initial.Conversation.Last().EditorialOrigin == EditorialResponseOrigin.Generated,
+        "historical null origins survive later generated response and late attach");
+nullGeneration.FailSelection = true;
+var failedNull = await nullApi.SubmitEditorialTurnAsync("provider failure");
+Check(failedNull.Status == EditorialTurnSubmissionStatus.Failed &&
+    failedNull.Turn?.Responses.IsEmpty == true &&
+    failedNull.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Augury && s.Status == EditorialTurnStageStatus.Failed && s.Reason == "provider_failure") &&
+    failedNull.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Scry && s.Status == EditorialTurnStageStatus.Skipped && s.Reason == "upstream_failure"),
+    "provider failure is not a null reading");
+var badSources = new Sources { FailSearch = true };
+var badSearchSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(badSources, new Generation()));
+var badSearch = await badSearchSession.SubmitEditorialTurnAsync("search failure");
+Check(badSearch.Status == EditorialTurnSubmissionStatus.Failed && badSearch.Turn?.Responses.IsEmpty == true &&
+    badSearch.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Dowsing && s.Status == EditorialTurnStageStatus.Failed && s.Reason == "adapter_failure") &&
+    badSearch.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Augury && s.Status == EditorialTurnStageStatus.Skipped && s.Reason == "upstream_failure"),
+    "search failure does not become a null reading");
+var invalidSelectionSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(new Sources(), new Generation { InvalidSelection = true }));
+var invalidSelection = await invalidSelectionSession.SubmitEditorialTurnAsync("invalid selection");
+Check(invalidSelection.Status == EditorialTurnSubmissionStatus.Failed && invalidSelection.Turn?.Responses.IsEmpty == true &&
+    invalidSelection.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Augury && s.Status == EditorialTurnStageStatus.Failed && s.Reason == "augury_selection_scope"),
+    "invalid selection does not become a null reading");
 
 var topicSources = new TopicSources();
 var topicGeneration = new Generation();
@@ -242,12 +297,13 @@ using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
         r.Status == EditorialTurnResponseStatus.Provisional && r.Text == "A provisional editorial answer.") != true)
         incrementalSnapshot = await incrementalView.Updates.ReadAsync(timeout.Token);
 }
-Check(incrementalSnapshot.EditorialTurn?.Responses.Single().Status == EditorialTurnResponseStatus.Provisional,
+Check(incrementalSnapshot.EditorialTurn?.Responses.Single() is
+    { Status: EditorialTurnResponseStatus.Provisional, Origin: EditorialResponseOrigin.Generated },
     "incremental text is projected as provisional");
 incremental.Release.TrySetResult();
 var incrementalResult = await incrementalTask;
 Check(incrementalResult.Turn?.Responses.Single() is
-    { Text: "A provisional editorial answer.", Status: EditorialTurnResponseStatus.Accepted },
+    { Text: "A provisional editorial answer.", Status: EditorialTurnResponseStatus.Accepted, Origin: EditorialResponseOrigin.Generated },
     "incremental text becomes accepted only after validation");
 
 var cancellingGeneration = new BlockingGeneration();
@@ -301,7 +357,8 @@ foreach (var (incomplete, invalid) in new[] { (false, false), (true, false), (fa
         $"mock {(openRouter ? "OpenRouter" : "ChatGPT")} streams answer text without structured JSON (incomplete={incomplete}, invalid={invalid})");
     Check(incomplete || invalid
         ? submission.Status == EditorialTurnSubmissionStatus.Failed &&
-          snapshots.Last().EditorialTurn?.Responses.Single().Status == EditorialTurnResponseStatus.Interrupted
+          snapshots.Last().EditorialTurn?.Responses.Single() is
+              { Status: EditorialTurnResponseStatus.Interrupted, Origin: EditorialResponseOrigin.Generated }
         : submission.Status == EditorialTurnSubmissionStatus.Completed &&
           submission.Turn?.Responses.Single().Text == "Synthetic \"quoted\" 😀 answer.",
         $"mock {(openRouter ? "OpenRouter" : "ChatGPT")} fragmented escapes and termination are validated (incomplete={incomplete}, invalid={invalid})");
@@ -318,6 +375,8 @@ static void Check(bool condition, string name)
 sealed class Sources : IEditorialSources
 {
     public int SearchCalls { get; private set; }
+    public bool EmptySearch { get; set; }
+    public bool FailSearch { get; set; }
     public string PackageId => "synthetic-package";
     private readonly SourceKey article = new("synthetic-package", "fixture");
     private readonly SourceKey section = new("synthetic-package", "fixture", 1);
@@ -334,7 +393,8 @@ sealed class Sources : IEditorialSources
     public ImmutableArray<SourceKey> Search(string query, int limit)
     {
         SearchCalls++;
-        return [section];
+        if (FailSearch) throw new InvalidOperationException("private fixture");
+        return EmptySearch ? [] : [section];
     }
     public ResolvedSource Resolve(SourceKey section, int maxCharacters) =>
         new("Synthetic evidence about a cobalt marker.", false);
@@ -371,6 +431,10 @@ sealed class TopicSources : IEditorialSources
 
 sealed class Generation : IEditorialGeneration, IEditorialSelectionIdentity
 {
+    public bool EmptySelection { get; set; }
+    public bool FailSelection { get; set; }
+    public bool InvalidSelection { get; set; }
+    public string ResponseText { get; set; } = "Synthetic validated answer.";
     private string? identity = "chatgpt:synthetic-model";
     private int identityReads;
     private int changeAt;
@@ -394,14 +458,18 @@ sealed class Generation : IEditorialGeneration, IEditorialSelectionIdentity
     public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken)
     {
         SelectionCalls++;
-        return Task.FromResult(new SelectionProposal(["e1"], Judgment.False, Judgment.False));
+        if (FailSelection) throw new EditorialException(EditorialFailure.Provider);
+        if (InvalidSelection) return Task.FromResult(new SelectionProposal(["unoffered"], Judgment.Unknown, Judgment.Unknown)
+            { QuestionType = EditorialQuestionType.Determinate });
+        if (EmptySelection) return Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
+        return Task.FromResult(new SelectionProposal(["e1"], Judgment.False, Judgment.False) { QuestionType = EditorialQuestionType.Determinate });
     }
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request,
         CancellationToken cancellationToken)
     {
         AnswerCalls++;
-        return Task.FromResult(new AnswerProposal("Synthetic validated answer.", ["e1"],
-            Judgment.True, Judgment.False));
+        return Task.FromResult(new AnswerProposal(ResponseText, ["e1"],
+            Judgment.True, Judgment.False) { EvidenceState = EditorialEvidenceState.Strong });
     }
 }
 
@@ -414,11 +482,11 @@ sealed class BlockingGeneration : IEditorialGeneration, IEditorialSelectionIdent
     {
         Entered.TrySetResult();
         await Release.Task.WaitAsync(cancellationToken);
-        return new(["e1"], Judgment.False, Judgment.False);
+        return new(["e1"], Judgment.False, Judgment.False) { QuestionType = EditorialQuestionType.Determinate };
     }
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request,
         CancellationToken cancellationToken) =>
-        Task.FromResult(new AnswerProposal("Synthetic validated answer.", ["e1"], Judgment.True, Judgment.False));
+        Task.FromResult(new AnswerProposal("Synthetic validated answer.", ["e1"], Judgment.True, Judgment.False) { EvidenceState = EditorialEvidenceState.Strong });
 }
 
 sealed class IncrementalGeneration : IIncrementalEditorialGeneration, IEditorialSelectionIdentity
@@ -429,17 +497,17 @@ sealed class IncrementalGeneration : IIncrementalEditorialGeneration, IEditorial
     public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public Action<string> Emit => emit ?? throw new InvalidOperationException("No active incremental response.");
     public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
-        Task.FromResult(new SelectionProposal(["e1"], Judgment.False, Judgment.False));
+        Task.FromResult(new SelectionProposal(["e1"], Judgment.False, Judgment.False) { QuestionType = EditorialQuestionType.Determinate });
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request,
         CancellationToken cancellationToken) =>
-        Task.FromResult(new AnswerProposal("Synthetic validated answer.", ["e1"], Judgment.True, Judgment.False));
+        Task.FromResult(new AnswerProposal("Synthetic validated answer.", ["e1"], Judgment.True, Judgment.False) { EvidenceState = EditorialEvidenceState.Strong });
     public async Task<AnswerProposal> ComposeIncrementallyAsync(EditorialStage stage, EditorialRequest request,
         Action<string> onText, CancellationToken cancellationToken)
     {
         emit = onText;
         Entered.TrySetResult();
         await Release.Task.WaitAsync(cancellationToken);
-        return new("A provisional editorial answer.", ["e1"], Judgment.True, Judgment.False);
+        return new("A provisional editorial answer.", ["e1"], Judgment.True, Judgment.False) { EvidenceState = EditorialEvidenceState.Strong };
     }
 }
 
@@ -454,10 +522,10 @@ sealed class SyntheticChatHandler(bool incomplete, bool openRouter, bool invalid
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
     {
         static string Event(object value) => "data: " + System.Text.Json.JsonSerializer.Serialize(value) + "\n\n";
-        var selection = """{"handles":["e1"],"is_followup":false,"hypothetical":false}""";
+        var selection = """{"handles":["e1"],"question_type":"determinate"}""";
         var pieces = ++calls == 1
             ? new[] { selection }
-            : new[] { "{\"text\":\"Synthetic \\", "\"quoted\\\" \\uD83D", "\\uDE00 answer.\",\"citations\":[\"e1\"],\"sufficient\":true,\"interpretation\":false}" };
+            : new[] { "{\"text\":\"Synthetic \\", "\"quoted\\\" \\uD83D", "\\uDE00 answer.\",\"citations\":[\"e1\"],\"evidence_state\":\"strong\"}" };
         if (invalid && calls != 1) pieces[^1] = pieces[^1].Replace("\"e1\"", "\"invalid\"");
         var body = openRouter
             ? string.Concat(pieces.Select(part => Event(new { choices = new[] { new { delta = new { content = part } } } })))

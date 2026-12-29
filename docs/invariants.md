@@ -522,6 +522,26 @@ grounding or disclosure safety.
 
 ### EDITORIAL-DESKTOP-SESSION — Optional in-process editorial capability
 
+Each current `EditorialTurnResponse.Origin` and accepted transcript
+`InquiryLine.EditorialOrigin` carries `EditorialResponseOrigin`: `Generated`,
+`NullReading`, `StaticOpening`, or safe default `Unknown`. Non-editorial
+transcript entries use null. Null Readings remain mode/response ID Scry for
+compatibility; their explicit origin is authoritative, including on late attach
+and historical transcript entries. Generated provisional and interrupted responses
+have `Generated` origin. The CLI and Desktop render Null Reading with a separate
+label; the Desktop uses origin rather than response text. `tests/FrontendBoundaryChecks`
+checks `CONTRACT Null Reading origin is presented in current and historical responses
+passed` using synthetic presentation fixtures, not native rendering.
+For a normally completed empty pool Augury is skipped `no_offers`; for a validated
+empty selection it succeeds `empty_selection`; Scry skips `no_selected_evidence`.
+Dowsing `no_offers` alone refers only to fresh search. Failure retains failed
+stage/reason and downstream `upstream_failure`, not a Null Reading. Stage
+outcomes are current-turn data, not retained per historical transcript line.
+`tests/EditorialDesktopChecks` checks both null outcomes, current/transcript/late
+attachment, static and generated origin, provisional origin, and synthetic
+provider/search/invalid-selection failures; `tests/EditorialRunnerChecks` checks
+CLI labels and failure reasons. The view has not been changed or visually tested.
+
 Coordinated desktop sessions implement the optional `IEditorialInquirySession`;
 ordinary/offline sessions without an editorial provider report `Unavailable`.
 The existing startup disclosure authorizes editorial turns. The selected
@@ -1337,6 +1357,26 @@ this synthetic runner is not the article-frontmatter authoring schema.
 
 ### EDITORIAL-CORE — Isolated C# packet runner and package adapter
 
+Working-tree workflow revision: Augury combines fresh offers with recent direct
+sections, deduplicated by identity, fresh first; prior-only entries have no body
+and at most `MaxItems` fresh entries receive previews. `MaxOffers` limits fresh
+search, not the combined projection; aggregate text and serialized request bounds
+still apply and can omit later history or reject a request. Reselection becomes current
+direct research. Selected questions have determinate or interpretive type; empty
+selection has null type and evidence state none. Scry supplies weak, partial or
+strong; Apocrypha requires partial or strong and the existing eligibility and
+connectivity gates. Speculate uses current direct evidence for interpretive
+non-none or determinate partial. Empty pool and empty selection produce different
+local Null Readings; errors remain failures. `tests/EditorialWorkflowChecks`
+covers synthetic reselection, history-only preview, more than 20 candidates,
+overlap deduplication, the eight-preview boundary, policy table, wire parsing,
+both Null Readings and provider failure. `EditorialRunnerChecks` (50),
+`EditorialProtocolChecks` (10), `EditorialGuardChecks` (11),
+`EditorialChatGptChecks` (13), `EditorialOpenRouterChecks` (10),
+`EditorialPackageChecks` (15), `EditorialDesktopChecks`, and `DesktopHostChecks`
+pass offline with synthetic sources or mocked HTTP. Live providers and vaults
+remain unverified.
+
 After validated Augury, exact `Selected` identities remain distinct from
 `DirectEvidence`: selected sections first, followed by deduplicated same-article
 structural context. The SQLite adapter determines heading ancestors in compiled
@@ -1345,7 +1385,7 @@ and adds a nonblank preamble. Siblings and descendants are not included.
 Sources without the optional context capability remain selection-only. Scry,
 direct research and Speculate use these individually citable sections;
 Apocrypha applies its existing permission and connectivity gates. Selected
-sections are projected before added context, including across recent research.
+sections are projected before added context for the current selection.
 Projection limits may omit context or even selected sections, and record omissions.
 Dowsing and Augury do not receive the expansion. Expanded material is sent to
 providers where it fits and is not evidence that a response is grounded.
@@ -1381,11 +1421,11 @@ not protect against hostile file replacement. Dispose the adapter after the
 runner finishes; the runner does not own its adapters.
 
 **Verification:** `dotnet run --project tests/EditorialRunnerChecks`
-passes 45 named checks. Key traces:
+passes 50 named checks. Key traces:
 
 - Order and judgments: `six stages execute in fixed order`,
   `no evidence and empty selection skip generation`,
-  `strict tri-state decisions and invalid enum rejection`.
+  `evidence states and invalid enum rejection`.
 - Validation and budgets: `selection handles must be offered unique and bounded`,
   `answers reject invalid citations empty unsafe and copied bodies`,
   `context item and body budgets record omissions`.
@@ -1393,9 +1433,9 @@ passes 45 named checks. Key traces:
   `recent window includes exactly current plus nine previous turns`,
   `running and terminal snapshots remain immutable`,
   `failed composition retains selected research without rejected chat`.
-- Rules: `speculation is deterministic and requires positive signals`,
+- Rules: `speculation follows question type and evidence state`,
   `apocrypha filters article permissions and provenance edges`,
-  `apocrypha requires true sufficiency and fitting connected bodies`,
+  `apocrypha requires partial or strong and fitting connected bodies`,
   `oracle uses distinct degree exact fractions ties and top five`, and
   `oracle prioritizes most recent selected research`. The latter exercises
   multi-turn ordering, shared neighbors, per-turn counts, older fill and an
@@ -1409,7 +1449,7 @@ passes 45 named checks. Key traces:
 - Input: `invalid source graph and search results fail closed`,
   `invalid queries and policies do not start turns`.
 
-`dotnet run --no-restore --project tests/EditorialPackageChecks` passes 13 checks.
+`dotnet run --no-restore --project tests/EditorialPackageChecks` passes 15 checks.
 Named package traces include `PACKAGE compiler permissions and article scope`,
 `PACKAGE search matches existing ranking and deterministic limits`,
 `PACKAGE bounded resolution exact truncation and stale keys`,
@@ -1422,22 +1462,22 @@ Named package traces include `PACKAGE compiler permissions and article scope`,
 Additional checks cover duplicate headings, missing/invalid packages and
 malformed endpoint/section/provenance identities.
 
-The synthetic `experiments/EditorialPackageDemo` four-turn demo also passes.
+The historical synthetic `experiments/EditorialPackageDemo` four-turn demo has
+not been reverified against this revised contract.
 The cancellation-during-resolution regression was reported failing before its
 fix; no general preimplementation red phase is claimed for the recovered core.
 A synchronous source read already in progress cannot be interrupted.
-No production command, shared-session action or provider adapter is wired.
-Legacy shell/contracts/composers are unchanged after archiving incomplete
-integration work. This checkpoint reran focused checks, not the full legacy
-suite. NU1903 and CS9113 persist. These checks do not prove relevance, model
+The CLI and desktop session use the editorial runner and guarded adapters.
+These focused checks do not prove relevance, model
 grounding, real-vault eligibility consistency, performance or live provider safety.
 
 ### EDITORIAL-PROTOCOL — Provider-neutral structured boundary
 `EditorialJsonProtocol` serializes only current query, explicitly labeled prior
 conversation/current response prefix, and offered evidence handles/labels/text.
 Historical citations and local packet/source/graph/permission fields are not
-serialized. Augury and scry require explicit boolean-or-null judgments; missing
-is invalid, null means unknown. Creative responses have only text and citations.
+serialized. Augury requires question type, null only for an empty selection;
+Scry requires weak, partial or strong evidence state. Creative responses have
+only text and citations.
 Strict root-property validation rejects extras, duplicates and missing fields;
 typed selection/answer validation is shared with the runner.
 
@@ -1461,19 +1501,16 @@ individual-command prompt resources are independent.
  includes `PROTOCOL editorial markdown resources supply each stage` and:
 `PROTOCOL request separates evidence history and response prefix`;
 `PROTOCOL schemas require exact fields and scoped handles`;
-`PROTOCOL explicit null judgments remain unknown`;
+`PROTOCOL question type and evidence state`;
 `PROTOCOL rejects ambiguous malformed or extra selection fields`;
 `PROTOCOL Augury failures expose only bounded structural diagnostic categories`;
 `PROTOCOL rejects invalid answers without retaining provider content`;
 `PROTOCOL applies request and raw response bounds`;
 `PROTOCOL handles empty selection and literal hostile text as data`;
 `PROTOCOL enforces decoded answer and selection limits`.
-The first seven failed to compile for the missing protocol before implementation;
-the final boundary check was added afterward. The Markdown resource check failed
-before implementation because its shared resource was absent. The 22 runner checks also pass,
-and the application builds. Full legacy/package suites were not rerun in this
-slice. Existing NU1903/CS9113 warnings persist. Schema structure and prompts are
-tested locally, not against a provider/schema engine; no live compatibility,
+The current ten protocol checks and the focused suites listed under
+`EDITORIAL-CORE` pass offline. Schema structure and prompts are tested locally,
+not against a provider/schema engine; no live compatibility,
 semantic grounding or prompt-injection resistance is established.
 
 ### EDITORIAL-GUARD — Selected generation boundary, fake providers only

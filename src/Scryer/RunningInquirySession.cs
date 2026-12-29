@@ -67,6 +67,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                         .Add(new(0, HandoffResponseId.Scry, response.Text, Action: InquiryActionKind.EditorialTurn)
                         {
                             IsStaticOpening = true,
+                            EditorialOrigin = response.Origin,
                             Citations = EditorialTopicDisplay.Citations(editorialRunner.SourceGraph, opening, response),
                             EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner.SourceGraph, opening, response)
                         })
@@ -243,7 +244,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                         lines = lines.Add(new(turn, id, response.Text, Action: InquiryActionKind.EditorialTurn)
                         {
                             Citations = EditorialTopicDisplay.Citations(runner.SourceGraph, packet, response),
-                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(runner.SourceGraph, packet, response)
+                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(runner.SourceGraph, packet, response),
+                            EditorialOrigin = response.Origin
                         });
                     }
                     state = state with { Conversation = lines };
@@ -356,7 +358,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         {
             if (state.Activity != InquiryActivity.EditorialTurn || state.EditorialTurn is not { } turn) return;
             var mode = Enum.Parse<EditorialResponseMode>(stage.ToString());
-            var response = new EditorialTurnResponse(mode, text, [], EditorialTurnResponseStatus.Provisional);
+            var response = new EditorialTurnResponse(mode, text, [], EditorialTurnResponseStatus.Provisional)
+                { Origin = EditorialResponseOrigin.Generated };
             var existing = -1;
             for (var i = 0; i < turn.Responses.Length; i++)
                 if (turn.Responses[i].Mode == mode) { existing = i; break; }
@@ -376,7 +379,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             EditorialTopicDisplay.Citations(editorialRunner!.SourceGraph, packet, response),
             EditorialTurnResponseStatus.Accepted)
             {
-                EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner!.SourceGraph, packet, response)
+                EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner!.SourceGraph, packet, response),
+                Origin = response.Origin
             }).ToImmutableArray();
         var acceptedModes = accepted.Select(response => response.Mode).ToHashSet();
         var status = Enum.Parse<EditorialTurnStatus>(packet.Status.ToString());

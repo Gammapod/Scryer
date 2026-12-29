@@ -107,7 +107,7 @@ public sealed class CliEditorialTurnCommand(
         }
         foreach (var response in packet.Responses)
         {
-            output.WriteLine($"  [{response.Mode}] {response.Text}");
+            output.WriteLine($"  [{(response.Origin == EditorialResponseOrigin.NullReading ? "Null Reading" : response.Mode.ToString())}] {response.Text}");
             var citations = EditorialTopicDisplay.Citations(runner!.SourceGraph, packet, response);
             if (!citations.IsEmpty) output.WriteLine($"    Sources: {string.Join("; ", citations)}");
         }

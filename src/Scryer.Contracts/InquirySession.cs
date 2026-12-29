@@ -27,6 +27,8 @@ public sealed record InquiryLine(long TurnId, HandoffResponseId? ResponseId, str
     InquiryActionKind? Action = null, RecordSearchReport? RecordSearch = null)
 {
     public bool IsStaticOpening { get; init; }
+    // Null for non-editorial transcript entries.
+    public EditorialResponseOrigin? EditorialOrigin { get; init; }
     public RecordSelectionReference? RecordSelection { get; init; }
     // Accepted editorial citation labels, retained with their transcript entry.
     public ImmutableArray<string> Citations { get; init; } = [];
@@ -85,12 +87,15 @@ public enum EditorialTurnSubmissionStatus
 }
 public enum EditorialResponseMode { Scry, Apocrypha, Speculate }
 public enum EditorialTurnResponseStatus { Provisional, Accepted, Interrupted }
+// Unknown is the safe default for older or externally constructed responses.
+public enum EditorialResponseOrigin { Unknown, Generated, NullReading, StaticOpening }
 public sealed record EditorialTurnStageOutcome(EditorialTurnStage Stage, EditorialTurnStageStatus Status,
     string Reason, string? DiagnosticReference = null);
 public sealed record EditorialTurnResponse(EditorialResponseMode Mode, string Text, ImmutableArray<string> Citations,
     EditorialTurnResponseStatus Status = EditorialTurnResponseStatus.Accepted)
 {
     public ImmutableArray<EditorialCitation> EditorialCitations { get; init; } = [];
+    public EditorialResponseOrigin Origin { get; init; } = EditorialResponseOrigin.Unknown;
 }
 public sealed record EditorialContextTransfer(Guid ConfirmationId, ImmutableArray<string> From, string To);
 public sealed record EditorialTurnView(long Turn, EditorialTurnStatus Status,

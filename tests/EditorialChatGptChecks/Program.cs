@@ -3,8 +3,8 @@ using System.Text;
 using System.Text.Json;
 using Scryer.Editorial;
 
-const string Selection = """{"handles":["e1"],"is_followup":true,"hypothetical":null}""";
-const string Answer = """{"text":"Bounded factual answer.","citations":["e1"],"sufficient":true,"interpretation":false}""";
+const string Selection = """{"handles":["e1"],"question_type":"interpretive"}""";
+const string Answer = """{"text":"Bounded factual answer.","citations":["e1"],"evidence_state":"strong"}""";
 var request = new EditorialRequest("fixture question", [], [], [new("e1", "Fixture", "", "Distinct synthetic observation.")]);
 var wire = EditorialJsonProtocol.CreateRequest(EditorialStage.Augury, request, new EditorialPolicy());
 var count = 0;
@@ -96,14 +96,14 @@ await Test("CHATGPT exact Responses API model uses buffered streaming and no sto
         Assert(root.GetProperty("input")[0].GetProperty("content").GetString() == wire.InputJson);
         var format = root.GetProperty("text").GetProperty("format");
         Assert(format.GetProperty("type").GetString() == "json_schema" &&
-            format.GetProperty("strict").GetBoolean() && format.GetProperty("schema").GetProperty("required").GetArrayLength() == 3);
+            format.GetProperty("strict").GetBoolean() && format.GetProperty("schema").GetProperty("required").GetArrayLength() == 2);
         Assert(!root.TryGetProperty("tools", out _) && !root.TryGetProperty("previous_response_id", out _));
         return StreamResponse(Stream(Selection));
     });
     using var client = new HttpClient(handler);
     var provider = new ChatGptEditorialProvider(client, "synthetic-access-token", "fixture/exact-chatgpt-model");
     var result = await new EditorialGuardedGeneration(() => provider, () => { }).SelectAsync(request, default);
-    Assert(result.FollowUp == Judgment.True && result.Hypothetical == Judgment.Unknown && handler.Calls == 1);
+    Assert(result.QuestionType == EditorialQuestionType.Interpretive && handler.Calls == 1);
 });
 await Test("CHATGPT stages parse through shared protocol", async () =>
 {
@@ -138,7 +138,7 @@ await Test("CHATGPT rejects malformed, refusal, tool and incomplete stream event
     var cases = new (string Json, EditorialFailure Failure)[]
     {
         (Event(new { type = "response.output_text.delta", delta = "{" }) + Event(new { type = "response.completed" }), EditorialFailure.InvalidProposal),
-        (Stream("""{"handles":["e1"],"handles":["e1"],"is_followup":true,"hypothetical":null}"""), EditorialFailure.InvalidProposal),
+        (Stream("""{"handles":["e1"],"handles":["e1"],"question_type":"interpretive"}"""), EditorialFailure.InvalidProposal),
         (Event(new { type = "response.output_text.delta", delta = Selection }), EditorialFailure.Provider),
         (Event(new { type = "response.incomplete" }), EditorialFailure.Provider),
         (Event(new { type = "response.failed" }), EditorialFailure.Provider),
