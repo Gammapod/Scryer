@@ -1,10 +1,5 @@
 # Proposed editorial JSON examples
 
-**Draft:** These examples show the proposed question-type and evidence-state
-workflow. They do not match the currently checked-out `EditorialJsonProtocol`,
-which still uses `is_followup`, `hypothetical`, `sufficient`, and
-`interpretation`. Do not treat this file as the implemented wire contract.
-
 # Important details:
 
 - Handles such as e1 are local to each call. The same handle does not necessarily identify the same source in another stage.
