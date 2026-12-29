@@ -64,7 +64,7 @@ Skipped stages are not successful generated answers.
 | --- | --- |
 | Dowsing | Deterministic package section search produces bounded offers; no offers means Augury skips. |
 | Augury | Model selects only offered handles and reports follow-up and hypothetical judgments. Empty selection is allowed; no selection skips Scry. |
-| Scry | Model answers from selected direct evidence and reports sufficiency and interpretation. |
+| Scry | Model answers from selected sections and their available structural context as separate direct evidence, and reports sufficiency and interpretation. |
 | Apocrypha | Requires accepted sufficient Scry and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. This permission does not gate factual or Oracle use. |
 | Speculate | Requires recent direct research and a positive deterministic signal: insufficient and explicitly interpretable Scry, otherwise hypothetical true, otherwise follow-up true. Adjacent evidence is not silently promoted to direct research. |
 | Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the recent direct core. Each candidate is assigned to the most recent turn whose directly selected articles connect to it. Newer turns rank first; within a turn, rank by distinct connections to that turn's core, inverse core degree, then stable article path. |
@@ -118,6 +118,18 @@ do not replace local validation. A valid citation is an offered handle, not
 proof that the source supports the answer; prompts cannot guarantee grounding
 or resistance to hostile source text.
 
+After validated Augury, the packet retains the exact selected identities separately
+from expanded direct evidence. For each selected section, the SQLite adapter adds
+its nonblank preamble and enclosing heading sections, not siblings or descendants.
+Each remains a separate citable source with its own bounded body and handle;
+shared context is deduplicated by identity. Dowsing and Augury are unchanged.
+Scry and recent direct research for Speculate use the expansion; Apocrypha uses
+only expanded sections permitted by its existing article eligibility filter.
+Selected sections precede added context in projection budgets, including across
+recent research for Speculate. Omitted context is recorded as usual. Other source
+adapters without structural context retain selection-only behavior. Context is
+additional provider-visible source text, not proof of grounding.
+
 The CLI labels do not expose package paths or source bodies, and do not provide
 selection. The desktop presents the latest ordered session offers as selectable
 links and retains accepted structured citations in transcript history. The view
@@ -138,7 +150,7 @@ eight; serialized input is capped at 131,072 units. Instructions and schema are
 outside the input-text budget. Projections record omissions and truncation.
 Package graph identities and provenance remain local; filtering for creative
 eligibility removes excluded nodes and incident/provenance edges. The SQLite
-adapter loads article Markdown and graph at startup and materializes search
+adapter loads article Markdown, section bodies for structural parsing, and graph at startup and materializes search
 matches before limiting them: projection bounds are not total package I/O bounds.
 The adapter holds a read-only SQLite transaction for a consistent package
 snapshot until disposal. This can block rollback-journal writers or prolong WAL

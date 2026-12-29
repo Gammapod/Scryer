@@ -342,15 +342,22 @@ public sealed class EditorialRunner
                 Guard(token);
                 EditorialProjectionBuilder.ValidateSelection(selection, projection, policy);
                 var selected = selection.Handles.Select(h => projection.Sources.Single(e => e.Handle == h).Source).ToImmutableArray();
-                var (direct, adjacent) = EditorialGraphs.Select(graph, selected);
-                Save(Current with { Selected = selected, Direct = direct, Adjacent = adjacent,
+                var context = sources as IEditorialSectionContext;
+                var expanded = selected.Concat(context is null ? [] : selected.SelectMany(key => context.ContextFor(key)))
+                    .Distinct().ToImmutableArray();
+                var valid = graph.Nodes.Select(n => n.Key).ToHashSet();
+                if (expanded.Any(key => key.Section is null || !valid.Contains(key) ||
+                    !selected.Any(s => EditorialGraphs.Article(s) == EditorialGraphs.Article(key))))
+                    throw new EditorialException(EditorialFailure.MissingSource);
+                var (direct, adjacent) = EditorialGraphs.Select(graph, expanded);
+                Save(Current with { Selected = selected, DirectEvidence = expanded, Direct = direct, Adjacent = adjacent,
                     FollowUp = selection.FollowUp, Hypothetical = selection.Hypothetical });
                 return selected.IsEmpty ? "empty_selection" : "selection_validated";
             }
             case EditorialStage.Scry:
             {
                 if (p.Selected.IsEmpty) return Skip(stage, "no_selected_evidence");
-                var projection = Project(stage, p.Selected, token);
+                var projection = Project(stage, p.DirectEvidence, token);
                 if (projection.Sources.IsEmpty) throw new EditorialException(EditorialFailure.ContextBudget);
                 await AnswerAsync(stage, projection, token).ConfigureAwait(false);
                 return "answer_validated";
@@ -365,7 +372,7 @@ public sealed class EditorialRunner
                 var neighbors = EditorialGraphs.Neighbors(eligible, core);
                 if (neighbors.Count < policy.MinAdjacentArticles)
                     return Skip(stage, "eligible_connectivity_below_threshold");
-                var sections = p.Selected.Where(keys.Contains).Concat(eligible.Nodes
+                var sections = p.DirectEvidence.Where(keys.Contains).Concat(eligible.Nodes
                     .Where(n => n.Key.Section is not null && neighbors.Contains(EditorialGraphs.Article(n.Key)))
                     .OrderBy(n => n.Key.Article, StringComparer.Ordinal).ThenBy(n => n.Key.Section).Select(n => n.Key));
                 var projection = Project(stage, sections, token);
@@ -380,7 +387,9 @@ public sealed class EditorialRunner
                 var research = Research;
                 var decision = policy.Speculation(p, !research.DirectSections.IsEmpty);
                 if (!decision.Run) return Skip(stage, decision.Reason);
-                var projection = Project(stage, research.DirectSections, token);
+                var selected = Recent.SelectMany(packet => packet.Selected).ToHashSet();
+                var projection = Project(stage, research.DirectSections.Where(selected.Contains)
+                    .Concat(research.DirectSections.Where(key => !selected.Contains(key))), token);
                 if (projection.Sources.IsEmpty) return Skip(stage, "no_fitting_direct_research");
                 await AnswerAsync(stage, projection, token).ConfigureAwait(false);
                 return decision.Reason;

@@ -40,6 +40,12 @@ public interface IEditorialStartingResearch
     ImmutableArray<SourceKey> StartingResearch { get; }
 }
 
+// Optional package-owned structural context, ordered per selected section.
+public interface IEditorialSectionContext
+{
+    ImmutableArray<SourceKey> ContextFor(SourceKey section);
+}
+
 public sealed record EditorialResponse(EditorialStage Mode, string Text, ImmutableArray<string> Citations);
 public sealed record EditorialChat(int Turn, string Query, ImmutableArray<EditorialResponse> Responses)
 {
@@ -112,6 +118,7 @@ public sealed record EditorialPacket(int Turn, string Query, string Package, Edi
         .Select(s => new StageOutcome(s, StageStatus.Pending, "awaiting_stage")).ToImmutableArray();
     public ImmutableArray<SourceKey> Offers { get; init; } = [];
     public ImmutableArray<SourceKey> Selected { get; init; } = [];
+    public ImmutableArray<SourceKey> DirectEvidence { get; init; } = [];
     public SourceGraph Direct { get; init; } = SourceGraph.Empty;
     public SourceGraph Adjacent { get; init; } = SourceGraph.Empty;
     public Judgment FollowUp { get; init; }

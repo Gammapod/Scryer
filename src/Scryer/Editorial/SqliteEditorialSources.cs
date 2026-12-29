@@ -3,6 +3,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Data.Sqlite;
+using Markdig;
+using Markdig.Syntax;
 
 namespace Scryer.Editorial;
 
@@ -12,13 +14,14 @@ namespace Scryer.Editorial;
 /// Dispose promptly: rollback-journal writers may be blocked and WAL files may grow.
 /// This is not protection against hostile file replacement or writes bypassing SQLite.
 /// </summary>
-public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStartingResearch, IDisposable
+public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStartingResearch, IEditorialSectionContext, IDisposable
 {
     private readonly object gate = new();
     private readonly SqliteConnection db;
     private readonly SqliteTransaction transaction;
     private readonly Dictionary<string, SourceNode> articles = new(StringComparer.Ordinal);
     private readonly Dictionary<long, SourceNode> sections = [];
+    private readonly Dictionary<SourceKey, ImmutableArray<SourceKey>> sectionContext = [];
     private readonly Dictionary<string, double> weights = new(StringComparer.Ordinal);
     private readonly HashSet<string> startingResearch = new(StringComparer.Ordinal);
     private readonly SourceGraph graph;
@@ -96,7 +99,9 @@ public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStarti
                 if (VaultCompiler.ReadStartingResearch(markdown)) startingResearch.Add(path);
             }
         var edges = ImmutableArray.CreateBuilder<SourceEdge>();
-        using (var command = Command("SELECT id,source_path,record_id,title,heading FROM sections ORDER BY id"))
+        var stacks = new Dictionary<string, List<(int Level, SourceKey Key)>>(StringComparer.Ordinal);
+        var preambles = new Dictionary<string, SourceKey>(StringComparer.Ordinal);
+        using (var command = Command("SELECT id,source_path,record_id,title,heading,body FROM sections ORDER BY id"))
         using (var reader = command.ExecuteReader())
             while (reader.Read())
             {
@@ -107,6 +112,22 @@ public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStarti
                 var key = new SourceKey(PackageId, path, id);
                 if (!sections.TryAdd(id, new(key, article.RecordId, reader.GetString(3),
                         reader.GetString(4), article.Apocrypha))) throw Invalid();
+                var body = reader.GetString(5);
+                var first = Markdown.Parse(body).FirstOrDefault();
+                if (!stacks.TryGetValue(path, out var stack)) stacks[path] = stack = [];
+                if (first is HeadingBlock heading && heading.Span.Start == 0)
+                {
+                    while (stack.Count > 0 && stack[^1].Level >= heading.Level) stack.RemoveAt(stack.Count - 1);
+                    sectionContext[key] = (preambles.TryGetValue(path, out var preamble) ? new[] { preamble } : [])
+                        .Concat(stack.Select(item => item.Key)).ToImmutableArray();
+                    stack.Add((heading.Level, key));
+                }
+                else
+                {
+                    sectionContext[key] = [];
+                    if (!string.IsNullOrWhiteSpace(body) && stack.Count == 0 && !preambles.ContainsKey(path))
+                        preambles.Add(path, key);
+                }
                 edges.Add(new($"{PackageId}:membership:{id}", article.Key, key,
                     "contains", "sections", [], Membership: true));
             }
@@ -171,6 +192,17 @@ public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStarti
             }
         if (sources.Count != 0) throw Invalid();
         return new(articles.Values.Concat(sections.Values).ToImmutableArray(), edges.ToImmutable());
+    }
+
+    public ImmutableArray<SourceKey> ContextFor(SourceKey section)
+    {
+        lock (gate)
+        {
+            ThrowIfDisposed();
+            if (!sectionContext.TryGetValue(section, out var context))
+                throw new EditorialException(EditorialFailure.MissingSource);
+            return context;
+        }
     }
 
     public ImmutableArray<SourceKey> Search(string query, int limit)

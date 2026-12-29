@@ -1337,6 +1337,25 @@ this synthetic runner is not the article-frontmatter authoring schema.
 
 ### EDITORIAL-CORE — Isolated C# packet runner and package adapter
 
+After validated Augury, exact `Selected` identities remain distinct from
+`DirectEvidence`: selected sections first, followed by deduplicated same-article
+structural context. The SQLite adapter determines heading ancestors in compiled
+section order with the compiler's Markdown parser, including Setext headings,
+and adds a nonblank preamble. Siblings and descendants are not included.
+Sources without the optional context capability remain selection-only. Scry,
+direct research and Speculate use these individually citable sections;
+Apocrypha applies its existing permission and connectivity gates. Selected
+sections are projected before added context, including across recent research.
+Projection limits may omit context or even selected sections, and record omissions.
+Dowsing and Augury do not receive the expansion. Expanded material is sent to
+providers where it fits and is not evidence that a response is grounded.
+
+**Test:** `tests/EditorialPackageChecks` checks `PACKAGE heading context is
+separate citable direct evidence` on a synthetic compiled package with shared
+ancestors, duplicate headings, a Setext heading, siblings, all three downstream
+stages and an item budget. This does not establish real-vault quality, provider
+behavior or all malformed-package cases.
+
 Oracle excludes all articles directly selected in the recent packet window and
 assigns each remaining adjacent article to the latest turn with a connected
 directly selected article. Newer turns rank first, then the number of distinct
@@ -1356,8 +1375,8 @@ generation. Terminal packets remain in memory without a retention cap.
 `SqliteEditorialSources` holds a caller-owned read-only transaction and
 package-instance identity. It preserves article relationships, section membership,
 direction and provenance separately. It loads full article Markdown and the
-knowledge graph at startup, and materializes search matches before limiting them;
-only section-body resolution is bounded. Ordinary SQLite snapshot isolation does
+knowledge graph and section bodies for structural parsing at startup, and materializes
+search matches before limiting them; only projected section-body resolution is bounded. Ordinary SQLite snapshot isolation does
 not protect against hostile file replacement. Dispose the adapter after the
 runner finishes; the runner does not own its adapters.
 

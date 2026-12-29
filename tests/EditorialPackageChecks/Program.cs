@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Collections.Immutable;
 using Microsoft.Data.Sqlite;
 using Scryer;
 using Scryer.Editorial;
@@ -22,6 +23,7 @@ try
     Run("PACKAGE orphan ambiguous and unordered provenance rejected", InvalidSources);
     Run("PACKAGE multi-turn runner permission-gated apocrypha and direct research", Runner);
     Run("PACKAGE packet graph filtering preserves direction and turn provenance", PacketGraphs);
+    Run("PACKAGE heading context is separate citable direct evidence", HeadingContext);
     Console.WriteLine($"{passed} editorial package checks passed.");
 }
 finally { Directory.Delete(root, true); }
@@ -359,6 +361,76 @@ void PacketGraphs()
         var keys = graph.Nodes.Select(n => n.Key).ToHashSet();
         Check(graph.Edges.All(e => keys.Contains(e.Subject) && keys.Contains(e.Object) && e.Sources.All(keys.Contains)));
     }
+}
+
+void HeadingContext()
+{
+    var vault = Path.Combine(root, Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(vault);
+    File.WriteAllText(Path.Combine(vault, "a.md"), """
+        ---
+        id: A
+        apocrypha_allowed: true
+        ---
+        Introductory material. [[b]]
+
+        Parent
+        ======
+        Parent body.
+        ## Branch
+        Branch body.
+        ### Duplicate
+        needle one.
+        ### Duplicate
+        needle two.
+        ## Other
+        Other body.
+        ### Leaf
+        Another body.
+        """);
+    File.WriteAllText(Path.Combine(vault, "b.md"), "---\nid: B\napocrypha_allowed: true\n---\n# Neighbor\nNeighbor body.");
+    var package = Path.Combine(root, Guid.NewGuid() + ".sqlite");
+    SqliteKnowledgePackage.Create(package, VaultCompiler.Compile(vault));
+    using var source = new SqliteEditorialSources(package);
+    var duplicates = source.Graph.Nodes.Where(n => n.Heading == "Duplicate").ToArray();
+    Check(duplicates.Length == 2);
+    var context = source.ContextFor(duplicates[0].Key);
+    Check(context.Select(k => source.Graph.Nodes.Single(n => n.Key == k).Heading)
+        .SequenceEqual(new[] { "(preamble)", "Parent\n======", "Branch" }));
+    Check(source.ContextFor(duplicates[1].Key).SequenceEqual(context));
+    var leaf = source.Graph.Nodes.Single(n => n.Heading == "Leaf");
+    Check(source.ContextFor(leaf.Key).Select(k => source.Graph.Nodes.Single(n => n.Key == k).Heading)
+        .SequenceEqual(new[] { "(preamble)", "Parent\n======", "Other" }));
+    var runner = new EditorialRunner(source, new ContextGeneration());
+    var packet = runner.RunAsync("needle").GetAwaiter().GetResult();
+    Check(packet.Status == TurnStatus.Completed, JsonSerializer.Serialize(packet.Stages));
+    Check(packet.Selected.ToHashSet().SetEquals(duplicates.Select(n => n.Key)));
+    Check(packet.DirectEvidence.Take(2).SequenceEqual(packet.Selected));
+    Check(packet.DirectEvidence.Length == 5 && packet.DirectEvidence.Distinct().Count() == 5);
+    Check(runner.Research.DirectSections.ToHashSet().SetEquals(packet.DirectEvidence));
+    foreach (var stage in new[] { EditorialStage.Scry, EditorialStage.Apocrypha, EditorialStage.Speculate })
+    {
+        var projection = packet.Projections.Single(p => p.Stage == stage);
+        Check(projection.Sources.Take(2).Select(s => s.Source).SequenceEqual(packet.Selected));
+        Check(packet.DirectEvidence.All(k => projection.Sources.Any(s => s.Source == k)));
+        Check(packet.Responses.Single(r => r.Mode == stage).Citations.Contains(
+            projection.Sources.Single(s => s.Source == context[0]).Handle));
+    }
+    var constrained = new EditorialRunner(source, new ContextGeneration(), new EditorialPolicy { MaxItems = 2 });
+    var limited = constrained.RunAsync("needle").GetAwaiter().GetResult();
+    var scry = limited.Projections.Single(p => p.Stage == EditorialStage.Scry);
+    Check(scry.Sources.Select(s => s.Source).SequenceEqual(limited.Selected));
+    Check(scry.Omitted.ToHashSet().SetEquals(context));
+}
+
+sealed class ContextGeneration : IEditorialGeneration
+{
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new SelectionProposal(request.Evidence.Take(2).Select(e => e.Handle).ToImmutableArray(),
+            Judgment.True, Judgment.False));
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new AnswerProposal("Synthetic response.", [request.Evidence.FirstOrDefault(e => e.Heading == "(preamble)")?.Handle ?? request.Evidence.Last().Handle],
+            stage == EditorialStage.Scry ? Judgment.True : Judgment.Unknown, Judgment.False));
 }
 
 sealed class ScriptedGeneration : IEditorialGeneration

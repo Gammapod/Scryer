@@ -18,6 +18,17 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Now
 
+### Editorial structural context
+
+- Validated Augury selections now expand to separately citable preamble and
+  heading ancestors for downstream direct evidence, with exact selection retained
+  and selected sections prioritized under projection limits. See `EDITORIAL-CORE`
+  for scope and synthetic verification. Evaluate real-vault usefulness, additional
+  disclosure and live provider behavior separately; no Contents/Orr edits or live
+  evaluation are part of this change. Offline `EditorialPackageChecks` (15),
+  `EditorialRunnerChecks` (49), `EditorialDesktopChecks`, `Scryer.Tests` (530)
+  and `TwoCallChecks` passed.
+
 ### Oracle recency ranking
 
 - Editorial Oracle now prioritizes candidates adjacent to the most recent
