@@ -111,7 +111,7 @@ Console.WriteLine("CONTRACT Null Reading origin is presented in current and hist
 // while unrecognized data is never echoed into the player-facing state.
 var runningStage = new EditorialTurnStageOutcome(EditorialTurnStage.NullReading, EditorialTurnStageStatus.Running, "");
 var failedStage = runningStage with { Status = EditorialTurnStageStatus.Failed, Reason = "provider_failure" };
-if (SessionWindow.StageLine(runningStage) != "NULLREADING...…" ||
+if (SessionWindow.StageLine(runningStage) != "NULLREADING..." ||
     SessionWindow.StageLine(failedStage) != "NULLREADING...Failed — Provider request failed." ||
     SessionWindow.StageLine(failedStage with { Reason = "invalid_proposal" }) !=
         "NULLREADING...Failed — Response or request validation failed." ||
@@ -121,6 +121,12 @@ if (SessionWindow.StageLine(runningStage) != "NULLREADING...…" ||
         "NULLREADING...Failed — Reason unavailable.")
     throw new Exception("Stage failure must replace running status with a safe explanation, without echoing unknown data.");
 Console.WriteLine("CONTRACT editorial stage failure explanation passed");
+if (SessionWindow.ShowTerminalBusy(InquiryActivity.Ready, false) ||
+    !SessionWindow.ShowTerminalBusy(InquiryActivity.EditorialTurn, false) ||
+    !SessionWindow.ShowTerminalBusy(InquiryActivity.Searching, false) ||
+    SessionWindow.ShowTerminalBusy(InquiryActivity.EditorialTurn, true))
+    throw new Exception("The terminal busy indicator must follow observed activity and disappear if the stream fails.");
+Console.WriteLine("CONTRACT terminal busy indicator follows session activity passed");
 
 // EDITORIAL-DESKTOP-SESSION: validated display labels remain read-only and
 // historical citations are not duplicated by the current response projection.

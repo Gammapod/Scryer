@@ -44,6 +44,7 @@ public sealed class SessionWindow : Window
         IsVisible = false
     };
     private readonly TextBlock terminalPrompt = new() { Text = ">", FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly TextBlock terminalBusy = new() { Text = "WORKING... / NOT READY TO SUBMIT", IsVisible = false, Margin = new Thickness(0, 0, 0, 4) };
     private readonly ComboBox mode = new()
     {
         ItemsSource = new[] { "Scour", "Editorial turn" }, SelectedIndex = 0
@@ -241,8 +242,9 @@ public sealed class SessionWindow : Window
         terminalHeading.Margin = new Thickness(0, 0, 0, 12);
         DockPanel.SetDock(terminalHeading, Dock.Top);
         terminalLayout.Children.Add(terminalHeading);
-        DockPanel.SetDock(terminalPromptRow, Dock.Bottom);
-        terminalLayout.Children.Add(terminalPromptRow);
+        var terminalFooter = new StackPanel { Children = { terminalBusy, terminalPromptRow } };
+        DockPanel.SetDock(terminalFooter, Dock.Bottom);
+        terminalLayout.Children.Add(terminalFooter);
         terminalLayout.Children.Add(transcriptScroll);
         terminalSurface.Child = terminalLayout;
         stateHeading.Text = "◈  STATE"; stateHeading.FontWeight = FontWeight.Bold;
@@ -530,6 +532,7 @@ public sealed class SessionWindow : Window
             {
                 status.Text = "Display stream ended. Restart the probe to reattach.";
                 streamFailed = true;
+                terminalBusy.IsVisible = false;
                 revealAnimation.Stop();
                 send.IsEnabled = false;
                 UpdateEditorialInputState();
@@ -546,6 +549,7 @@ public sealed class SessionWindow : Window
         var followState = stateScroll.Extent.Height <= stateScroll.Viewport.Height ||
             stateScroll.Offset.Y + stateScroll.Viewport.Height >= stateScroll.Extent.Height - 24;
         latestSnapshot = snapshot;
+        terminalBusy.IsVisible = ShowTerminalBusy(snapshot.Activity, streamFailed);
         if (metricsPanel.IsVisible) RefreshMetrics();
         var turnIds = snapshot.Transcript.Select(line => line.TurnId);
         if (snapshot.EditorialTurn is { } currentTurn) turnIds = turnIds.Append(currentTurn.Turn);
@@ -732,6 +736,20 @@ public sealed class SessionWindow : Window
             foreach (var stage in turn.Stages)
             {
                 if (stage.Status == EditorialTurnStageStatus.Pending) continue;
+                if (stage.Status == EditorialTurnStageStatus.Skipped)
+                {
+                    var skippedKey = (turn.Turn, stage.Stage);
+                    if (editorialStageStates.Remove(skippedKey, out var skipped))
+                    {
+                        bootLog.Children.Remove(skipped.Line);
+                        if (animatedStateLine == skipped.Line)
+                        {
+                            animatedStateLine = null;
+                            stateAnimation.Stop();
+                        }
+                    }
+                    continue;
+                }
                 var state = $"{stage.Status}|{stage.Reason}";
                 var key = (turn.Turn, stage.Stage);
                 if (editorialStageStates.TryGetValue(key, out var prior) && prior.State == state) continue;
@@ -827,7 +845,7 @@ public sealed class SessionWindow : Window
         };
         var outcome = stage.Status switch
         {
-            EditorialTurnStageStatus.Running => "…",
+            EditorialTurnStageStatus.Running => "",
             EditorialTurnStageStatus.Succeeded => stage.Reason switch
             {
                 "no_offers" => "No fresh results",
@@ -851,6 +869,9 @@ public sealed class SessionWindow : Window
         };
         return $"{label}...{outcome}";
     }
+
+    public static bool ShowTerminalBusy(InquiryActivity activity, bool streamFailed) =>
+        !streamFailed && activity != InquiryActivity.Ready;
 
     private IBrush StageBrush(EditorialTurnStageStatus stageStatus, EditorialTurnStage? stage = null, string? reason = null)
     {
@@ -894,6 +915,7 @@ public sealed class SessionWindow : Window
         terminalInput.Background = theme.Terminal; terminalInput.BorderBrush = theme.Terminal;
         terminalInput.Foreground = theme.Text; terminalPlaceholder.Foreground = theme.Muted;
         terminalCursor.Foreground = theme.Accent;
+        terminalBusy.Foreground = theme.Accent;
         terminalCursor.FontFamily = theme.Font;
         terminalInput.CaretBrush = Brushes.Transparent;
         terminalInput.CaretBrush = theme.Accent; terminalPrompt.Foreground = theme.Accent;
