@@ -18,6 +18,16 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Now
 
+### Augury alias experiment
+
+- Implemented an isolated offline experiment: Augury receives bounded
+  article aliases for fresh and prior-only candidates, without adding them to
+  later-stage evidence. Synthetic package and protocol checks cover projection,
+  safety and budgets; they do not establish selection quality, disclosure
+  suitability or live provider compatibility. Evaluate whether to retain it
+  before changing research-graph or Null Reading behavior. No live provider
+  evaluation is authorized by the implementation alone.
+
 ### macOS provider settings and build
 
 - The user wants to focus on macOS first: investigate and implement compatible
@@ -291,6 +301,15 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   `EditorialDesktopChecks` and `FrontendBoundaryChecks` pass with synthetic
   fixtures; native dialog interaction remains unverified. The user reported a
   successful short export; the exported file was not inspected.
+- Schema 3 export omits the derived report and packet `Direct`/`Adjacent` graphs
+  while retaining raw per-packet metrics and all other retained fields; the
+  in-app report and session retention are unchanged. Schema 2 consumers must
+  handle the version change. Synthetic size comparison and test scope are
+  recorded under `EDITORIAL-EXPORT`; native dialog behavior remains unverified.
+  Offline `EditorialRunnerChecks` (53), `EditorialCliRoutingChecks`,
+  `EditorialDesktopChecks`, `FrontendBoundaryChecks`, `Scryer.Tests` (530)
+  and `TwoCallChecks` passed. The revised runner export check failed on schema 2
+  before the implementation changed.
 - An in-memory recent-turn metrics snapshot is available through
   `IEditorialMetricsSession` independently of stderr; see `EDITORIAL-METRICS`
   for its ten-turn window, backend-calculated stage/call aggregates, interrupted

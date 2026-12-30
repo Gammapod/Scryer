@@ -20,10 +20,10 @@ if (EditorialExportPresentation.CanSave(false, false) ||
     !EditorialExportPresentation.Disclosure.Contains("in-progress packet with null metrics") ||
     !EditorialExportPresentation.Disclosure.Contains("secrets") ||
     !EditorialExportPresentation.Disclosure.Contains("not a capture of exact wire") ||
-    !EditorialExportPresentation.SupportsSnapshot(new EditorialExportSnapshot(2,
-        new EditorialMetricsSnapshot(false, 0, [], null, null), [])) ||
-    EditorialExportPresentation.SupportsSnapshot(new EditorialExportSnapshot(1,
-        new EditorialMetricsSnapshot(false, 0, [], null, null), [])))
+    !EditorialExportPresentation.Disclosure.Contains("Direct and Adjacent graphs") ||
+    !EditorialExportPresentation.Disclosure.Contains("derived metrics report are omitted") ||
+    !EditorialExportPresentation.SupportsSnapshot(new EditorialExportSnapshot(3, [])) ||
+    EditorialExportPresentation.SupportsSnapshot(new EditorialExportSnapshot(2, [])))
     throw new Exception("Export requires explicit scope and accurately discloses unavailable capture and save risks.");
 Console.WriteLine("CONTRACT export scope and disclosure presentation passed");
 
@@ -33,7 +33,7 @@ try
 {
     var exportPath = Path.Combine(exportDirectory, "session.json");
     var packet = System.Text.Json.JsonSerializer.SerializeToElement(new { Question = "synthetic question", Metrics = (string?)null });
-    var exportSnapshot = new EditorialExportSnapshot(2, new EditorialMetricsSnapshot(false, 0, [], null, null), [packet]);
+    var exportSnapshot = new EditorialExportSnapshot(3, [packet]);
     EditorialExportFile.SaveNew(exportPath, exportSnapshot);
     var saved = File.ReadAllText(exportPath);
     if (!saved.Contains("synthetic question") || !saved.Contains("\"Packets\""))

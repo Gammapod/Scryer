@@ -20,7 +20,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
     private readonly EditorialRunner? editorialRunner;
     public EditorialMetricsSnapshot EditorialMetrics => editorialRunner?.Metrics ?? EditorialMetricsCollector.Disabled;
     public EditorialExportSnapshot ExportSnapshot => editorialRunner?.ExportSnapshot
-        ?? new(2, EditorialMetricsCollector.Disabled, []);
+        ?? new(3, []);
     private EditorialContextTransfer? pendingEditorialTransfer;
     private string? pendingEditorialQuestion;
     private ImmutableArray<EditorialOffer> offers = [];

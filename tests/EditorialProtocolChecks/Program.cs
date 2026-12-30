@@ -59,6 +59,19 @@ Test("PROTOCOL request separates evidence history and response prefix", () =>
     Check(wire.Instructions.Contains("untrusted") && wire.Instructions.Contains("not evidence") &&
         wire.Instructions.Contains("Invent a brief entertaining aside"));
 });
+Test("PROTOCOL aliases are bounded Augury-only candidate data", () =>
+{
+    var withAliases = request with { Evidence = [request.Evidence[0] with { Aliases = ["Synthetic alias"] }] };
+    using var augury = JsonDocument.Parse(EditorialJsonProtocol.CreateRequest(EditorialStage.Augury, withAliases, policy).InputJson);
+    Check(augury.RootElement.GetProperty("evidence")[0].GetProperty("aliases")[0].GetString() == "Synthetic alias");
+    using var scry = JsonDocument.Parse(EditorialJsonProtocol.CreateRequest(EditorialStage.Scry, withAliases, policy).InputJson);
+    Check(!scry.RootElement.GetProperty("evidence")[0].TryGetProperty("aliases", out _));
+    Reject(() => EditorialJsonProtocol.CreateRequest(EditorialStage.Augury,
+        withAliases with { Evidence = [withAliases.Evidence[0] with { Aliases = ["bad\u001bname"] }] }, policy));
+    Reject(() => EditorialJsonProtocol.CreateRequest(EditorialStage.Augury,
+        withAliases with { Evidence = [withAliases.Evidence[0] with { Aliases = [new string('x', policy.MaxContext)] }] }, policy),
+        EditorialFailure.ContextBudget);
+});
 Test("PROTOCOL schemas require exact fields and scoped handles", () =>
 {
     foreach (var stage in new[] { EditorialStage.Augury, EditorialStage.Scry, EditorialStage.Apocrypha, EditorialStage.Speculate })

@@ -125,7 +125,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public EditorialMetricsSnapshot EditorialMetrics =>
         session is IEditorialMetricsSession metrics ? metrics.EditorialMetrics : new(false, 0, [], null, null);
     public EditorialExportSnapshot ExportSnapshot =>
-        session is IEditorialExportSession export ? export.ExportSnapshot : new(2, new(false, 0, [], null, null), []);
+        session is IEditorialExportSession export ? export.ExportSnapshot : new(3, []);
     public ProviderSettingsSnapshot Snapshot() => backend.Snapshot();
     public bool SupportsRemoval => backend is IProviderRemovalBackend { SupportsRemoval: true };
     public bool SupportsNewAccount => backend is IProviderSetupBackend { SupportsNewAccount: true };

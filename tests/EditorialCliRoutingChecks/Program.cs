@@ -33,6 +33,7 @@ disclosureExport.Export();
 var disclosure = disclosureOutput.ToString();
 Check(disclosure.Contains("SENSITIVE") && disclosure.Contains("questions, answers") &&
     disclosure.Contains("secrets") && disclosure.Contains("not exact wire") &&
+    disclosure.Contains("Direct and Adjacent graphs and the derived metrics report are omitted") &&
     disclosure.Contains("cancelled"), "packet export discloses sensitive content before path and cancellation writes nothing");
 
 shell.Execute("  What is the lantern?  ");

@@ -189,13 +189,17 @@ ambiguous multiple calls; it does not establish live fragment timing or renderin
 ### EDITORIAL-EXPORT — Explicit local diagnostic save
 
 The CLI `export` command and desktop Debug controls' Export session dialog offer
-retained editorial packets and metrics. Schema-2 JSON contains the complete
+retained editorial packets and metrics. Schema-3 JSON contains the
 serialized retained packet objects at the snapshot boundary, including the
 static opening, questions, accepted responses and citations, stage outcomes and
-diagnostic references, projections and source excerpts, source identities and
-graphs, policy, provider selection, and each packet's own optional metrics.
-The separate `Metrics` report remains bounded to the latest ten ended turns;
-packet metrics are not limited to that report window. Collection is on by default,
+diagnostic references, projections and source excerpts, source identities,
+policy, provider selection, and each packet's own optional raw metrics.
+Only each packet's top-level `Direct` and `Adjacent` knowledge graphs are omitted;
+other graph-related content can still appear in retained fields. The derived
+top-level `Metrics` report is omitted; packet metrics are not limited to the
+ten-turn in-app report window. Schema 3 is incompatible with schema 2 consumers
+that require those fields; consumers should check `Schema`. Existing schema 2
+files are not modified or migrated. Collection is on by default,
 and missing values are not zero.
 
 The runner captures one immutable packet-list version before serializing; a
@@ -222,10 +226,20 @@ No export operation makes a provider request. Saving is synchronous.
 
 **Tests:** `EditorialRunnerChecks` checks `EXPORT retained packets metrics and
 create-only save` with twelve synthetic turns and `EXPORT running snapshot is
-detached`. `EditorialCliRoutingChecks` checks local routing, sensitive disclosure,
+detached`. It compares every other serialized packet property with the retained
+original, including synthetic token usage across twelve turns, and checks the
+unchanged ten-turn report. `EditorialCliRoutingChecks` checks local routing, sensitive disclosure,
 cancellation and the single export scope. `FrontendBoundaryChecks` checks synthetic scope
 and disclosure presentation. These do not establish native dialogs, arbitrary
 filesystem behavior, live provider output or a confidentiality audit.
+
+For a synthetic opening and twelve fixture turns with synthetic usage, the runner
+check serializes both the former schema-2 shape (full retained packets and the
+current report) and schema 3 as indented UTF-8 JSON with string enums. One run
+measured 629,406 versus 467,608 bytes (25.7% smaller). Timing values and session
+contents affect the sizes; this is not a prediction for real sessions. The new
+snapshot avoids building the report and a separate packet array, but still creates
+detached JSON packet values and does not reduce retained session memory.
 
 ### EDITORIAL-TIMING — Opt-in local structured timing experiment
 
@@ -1556,7 +1570,7 @@ not protect against hostile file replacement. Dispose the adapter after the
 runner finishes; the runner does not own its adapters.
 
 **Verification:** `dotnet run --project tests/EditorialRunnerChecks`
-passes 51 named checks. Key traces:
+passes 53 named checks. Key traces:
 
 - Order and judgments: `editorial stages execute in fixed order`,
   `NULL-READING empty outcomes generate after Oracle`,
@@ -1585,7 +1599,7 @@ passes 51 named checks. Key traces:
 - Input: `invalid source graph and search results fail closed`,
   `invalid queries and policies do not start turns`.
 
-`dotnet run --no-restore --project tests/EditorialPackageChecks` passes 15 checks.
+`dotnet run --no-restore --project tests/EditorialPackageChecks` passes 17 checks.
 Named package traces include `PACKAGE compiler permissions and article scope`,
 `PACKAGE search matches existing ranking and deterministic limits`,
 `PACKAGE bounded resolution exact truncation and stale keys`,
@@ -1594,7 +1608,9 @@ Named package traces include `PACKAGE compiler permissions and article scope`,
 `PACKAGE readonly file unchanged and caller disposal`,
 `PACKAGE WAL writer cannot mix snapshot metadata graph search bodies`,
 `PACKAGE multi-turn runner permission-gated apocrypha and direct research`, and
-`PACKAGE packet graph filtering preserves direction and turn provenance`.
+`PACKAGE packet graph filtering preserves direction and turn provenance`,
+`PACKAGE Augury receives article aliases from fresh and prior sections`, and
+`PACKAGE Augury aliases filter unsafe values and respect limits`.
 Additional checks cover duplicate headings, missing/invalid packages and
 malformed endpoint/section/provenance identities.
 
@@ -1610,6 +1626,9 @@ grounding, real-vault eligibility consistency, performance or live provider safe
 ### EDITORIAL-PROTOCOL — Provider-neutral structured boundary
 `EditorialJsonProtocol` serializes only current query, explicitly labeled prior
 conversation/current response prefix, and offered evidence handles/labels/text.
+Augury alone also receives bounded article aliases, including for prior-only
+candidates; they are untrusted and may be ambiguous. Alias text consumes the
+aggregate input budget; individual aliases that do not fit are omitted.
 Historical citations and local packet/source/graph/permission fields are not
 serialized. Augury requires question type, null only for an empty selection;
 Scry requires weak, partial or strong evidence state. Creative responses have
@@ -1636,6 +1655,7 @@ individual-command prompt resources are independent.
 **Tests:** `dotnet run --no-restore --project tests/EditorialProtocolChecks`
  includes `PROTOCOL editorial markdown resources supply each stage` and:
 `PROTOCOL request separates evidence history and response prefix`;
+`PROTOCOL aliases are bounded Augury-only candidate data`;
 `PROTOCOL schemas require exact fields and scoped handles`;
 `PROTOCOL question type and evidence state`;
 `PROTOCOL rejects ambiguous malformed or extra selection fields`;
@@ -1644,7 +1664,7 @@ individual-command prompt resources are independent.
 `PROTOCOL applies request and raw response bounds`;
 `PROTOCOL handles empty selection and literal hostile text as data`;
 `PROTOCOL enforces decoded answer and selection limits`.
-The current ten protocol checks and the focused suites listed under
+The current eleven protocol checks and the focused suites listed under
 `EDITORIAL-CORE` pass offline. Schema structure and prompts are tested locally,
 not against a provider/schema engine; no live compatibility,
 semantic grounding or prompt-injection resistance is established.

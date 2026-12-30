@@ -67,7 +67,7 @@ Skipped stages are not successful generated answers.
 | Stage | Current behavior |
 | --- | --- |
 | Dowsing | Deterministic package section search produces bounded fresh offers. |
-| Augury | Combines fresh offers and recent direct sections, deduplicated by identity, fresh first. Prior-only sections have title and heading but no body; at most eight fresh bodies are previewed. Selects handles and classifies the question as determinate or interpretive, or null when selection is empty. |
+| Augury | Combines fresh offers and recent direct sections, deduplicated by identity, fresh first. Candidates can include bounded article aliases; prior-only sections have title, heading and aliases but no body. At most eight fresh bodies are previewed. Selects handles and classifies the question as determinate or interpretive, or null when selection is empty. |
 | Scry | Answers from selected sections and structural context, assessing evidence as weak, partial or strong. No selection has evidence state none. |
 | Apocrypha | Requires partial or strong Scry evidence and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. |
 | Speculate | Runs for interpretive questions with non-none evidence, or determinate questions with partial evidence. Its direct evidence is the current selection and context. |
@@ -121,7 +121,8 @@ itself is not scrubbed of authored content.
 
 Ordinary input contains `protocol`, `task`, `query`, `conversation_context`,
 `response_prefix` and `evidence`; each offered evidence object has `handle`,
-`title`, `heading` and `text`. Tasks are `augury`, `scry`, `apocrypha` and
+`title`, `heading` and `text`. Augury evidence also has an `aliases` array;
+other stages do not receive this field. Tasks are `augury`, `scry`, `apocrypha` and
 `speculate`. Null Reading instead sends `task: null_reading`, the query,
 `reason`, recent conversation, `research_titles` and the actual ordered
 `oracle_labels`. It sends no current evidence bodies, source identities, raw
@@ -190,6 +191,13 @@ then prior-only entries while the aggregate budget permits. A source present in
 both is treated as fresh and appears once; only the first eight fresh entries
 that fit receive body previews. Bodies and labels consume the same text budget,
 so a full budget can still omit later history.
+Augury aliases are article-scoped and may be shared or ambiguous. SQLite sources
+provide up to 16 distinct safe aliases of at most 256 UTF-16 units each; unsafe
+or oversized values are omitted. Other source adapters may provide none. Aliases
+consume the same aggregate budget after the candidate's body preview; aliases
+that do not fit are omitted without an omission marker. They can reveal naming
+connections even when a candidate has no body preview. This is additional
+provider disclosure, not a secrecy or grounding guarantee.
 Package graph identities and provenance remain local; filtering for creative
 eligibility removes excluded nodes and incident/provenance edges. The SQLite
 adapter loads article Markdown, section bodies for structural parsing, and graph at startup and materializes search

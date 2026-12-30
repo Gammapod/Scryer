@@ -66,9 +66,22 @@ internal sealed class EditorialProjectionBuilder(IEditorialSources sources, Sour
             if (stage == EditorialStage.Augury && !historyOnly) previews++;
             cancellationToken.ThrowIfCancellationRequested();
             if (!historyOnly && !EditorialText.Safe(body.Text, bound)) throw new EditorialException(EditorialFailure.MissingSource);
-            evidence.Add(new(handle, node.Title, node.Heading, body.Text));
+            var aliases = ImmutableArray.CreateBuilder<string>();
+            var aliasBudget = remaining - overhead - body.Text.Length;
+            if (stage == EditorialStage.Augury && sources is IEditorialAliases names)
+            {
+                var available = names.AliasesFor(key);
+                if (available.IsDefault) throw new EditorialException(EditorialFailure.MissingSource);
+                foreach (var alias in available.Take(16))
+                    if (EditorialText.Safe(alias, 256) && alias.Length <= aliasBudget)
+                    {
+                        aliases.Add(alias);
+                        aliasBudget -= alias.Length;
+                    }
+            }
+            evidence.Add(new OfferedEvidence(handle, node.Title, node.Heading, body.Text) { Aliases = aliases.ToImmutable() });
             projected.Add(new(handle, key, body.Text, body.Truncated));
-            remaining -= overhead + body.Text.Length;
+            remaining -= overhead + body.Text.Length + aliases.Sum(a => (long)a.Length);
         }
         return new(stage, new(packet.Query, history, packet.Responses, evidence.ToImmutable()),
             projected.ToImmutable(), omitted.ToImmutable());

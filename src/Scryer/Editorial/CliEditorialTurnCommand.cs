@@ -27,7 +27,7 @@ public sealed class CliEditorialTurnCommand(
 
     public void Export()
     {
-        output.WriteLine("SENSITIVE: This exports all retained packets, including questions, answers, source excerpts and identifiers, projected requests, diagnostics, provider/model information and per-turn metrics when available. Content is untrusted and may include secrets or private material. Projections are not exact wire prompts/responses. A running turn may be incomplete; metrics can be disabled or unavailable. Review before sharing. Mounted or synchronized folders may transmit files. Existing files are not overwritten; a crash may leave a temporary file.");
+        output.WriteLine("SENSITIVE: This exports all retained packets, including questions, answers, source excerpts and identifiers, projected requests, diagnostics, provider/model information and per-turn metrics when available. Packet Direct and Adjacent graphs and the derived metrics report are omitted. Content is untrusted and may include secrets or private material. Projections are not exact wire prompts/responses. A running turn may be incomplete; metrics can be disabled or unavailable. Review before sharing. Mounted or synchronized folders may transmit files. Existing files are not overwritten; a crash may leave a temporary file.");
         output.Write("New local file path (empty cancels): ");
         output.Flush();
         var path = input.ReadLine()?.Trim();

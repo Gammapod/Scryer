@@ -35,7 +35,9 @@ public static class EditorialJsonProtocol
                 query = h.Query, responses = h.Responses.Select(Response)
             }),
             response_prefix = request.ResponsePrefix.Select(Response),
-            evidence = request.Evidence.Select(e => new { handle = e.Handle, title = e.Title, heading = e.Heading, text = e.Text })
+            evidence = request.Evidence.Select(e => stage == EditorialStage.Augury
+                ? (object)new { handle = e.Handle, title = e.Title, heading = e.Heading, text = e.Text, aliases = e.Aliases }
+                : new { handle = e.Handle, title = e.Title, heading = e.Heading, text = e.Text })
         });
         if (input.Length > MaxRequestJsonCharacters) throw new EditorialException(EditorialFailure.ContextBudget);
         var handles = request.Evidence.Select(e => e.Handle).ToArray();
@@ -265,6 +267,9 @@ public static class EditorialJsonProtocol
             Text(e.Title, policy.MaxContext);
             Text(e.Heading, policy.MaxContext, empty: true);
             Text(e.Text, policy.MaxBody, empty: stage == EditorialStage.Augury);
+            if (e.Aliases.IsDefault || e.Aliases.Length > 16) throw Invalid();
+            if (stage == EditorialStage.Augury)
+                foreach (var alias in e.Aliases) Text(alias, 256);
         }
         if (size > policy.MaxContext) throw new EditorialException(EditorialFailure.ContextBudget);
     }

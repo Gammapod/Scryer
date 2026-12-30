@@ -12,14 +12,14 @@ public static class EditorialExportPresentation
     public const string Disclosure =
         "The requested export contains all retained turn packets and available per-packet metrics, including sensitive " +
         "questions, answers, excerpts, source identifiers and provider information. It is not a capture of exact wire " +
-        "prompts or responses. It also includes the bounded metrics report. A concurrent export may include an " +
+        "prompts or responses. Packet Direct and Adjacent graphs and the derived metrics report are omitted. A concurrent export may include an " +
         "in-progress packet with null metrics; other metrics can also be unavailable. Untrusted input may include " +
         "secrets. This material can reveal private content, activity and configuration. Review the file before sharing. " +
         "Mounted or cloud-synchronized folders may sync it. " +
         "A new file is created; existing files are never overwritten. A crash may leave a temporary file.";
     public const string PacketScope = "All retained turn packets and available per-packet metrics";
     public static bool CanSave(bool resultsSelected, bool busy) => resultsSelected && !busy;
-    public static bool SupportsSnapshot(EditorialExportSnapshot snapshot) => snapshot.Schema == 2;
+    public static bool SupportsSnapshot(EditorialExportSnapshot snapshot) => snapshot.Schema == 3;
 }
 
 internal sealed class EditorialExportWindow : Window

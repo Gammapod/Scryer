@@ -14,7 +14,7 @@ namespace Scryer.Editorial;
 /// Dispose promptly: rollback-journal writers may be blocked and WAL files may grow.
 /// This is not protection against hostile file replacement or writes bypassing SQLite.
 /// </summary>
-public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStartingResearch, IEditorialSectionContext, IDisposable
+public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStartingResearch, IEditorialSectionContext, IEditorialAliases, IDisposable
 {
     private readonly object gate = new();
     private readonly SqliteConnection db;
@@ -78,6 +78,25 @@ public sealed class SqliteEditorialSources : IEditorialSources, IEditorialStarti
     }
 
     private static EditorialException Invalid() => new(EditorialFailure.Adapter);
+
+    public ImmutableArray<string> AliasesFor(SourceKey section)
+    {
+        lock (gate)
+        {
+            ThrowIfDisposed();
+            if (section.Package != PackageId || section.Section is not long id ||
+                !sections.TryGetValue(id, out var node) || node.Key != section) throw Invalid();
+            using var command = Command("SELECT aliases_json FROM sections WHERE id=$id");
+            command.Parameters.AddWithValue("$id", id);
+            try
+            {
+                var json = command.ExecuteScalar() as string ?? throw Invalid();
+                return (JsonSerializer.Deserialize<string[]>(json) ?? []).Where(a => EditorialText.Safe(a, 256))
+                    .Distinct(StringComparer.Ordinal).Take(16).ToImmutableArray();
+            }
+            catch (JsonException) { throw Invalid(); }
+        }
+    }
 
     private SourceGraph LoadGraph()
     {

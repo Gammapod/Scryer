@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Scryer;
 
 namespace Scryer.Editorial;
@@ -21,6 +22,19 @@ public sealed class EditorialRunner
     private ImmutableList<EditorialPacket> packets = [];
     private int busy;
     private int recovery;
+    private static readonly JsonSerializerOptions ExportOptions = CreateExportOptions();
+
+    private static JsonSerializerOptions CreateExportOptions()
+    {
+        var resolver = new DefaultJsonTypeInfoResolver();
+        resolver.Modifiers.Add(type =>
+        {
+            if (type.Type != typeof(EditorialPacket)) return;
+            for (var i = type.Properties.Count - 1; i >= 0; i--)
+                if (type.Properties[i].Name is "Direct" or "Adjacent") type.Properties.RemoveAt(i);
+        });
+        return new JsonSerializerOptions { TypeInfoResolver = resolver, Converters = { new JsonStringEnumConverter() } };
+    }
 
     public EditorialRunner(IEditorialSources sources, IEditorialGeneration generation, EditorialPolicy? policy = null,
         Action<EditorialTimingEvent>? timing = null)
@@ -41,11 +55,8 @@ public sealed class EditorialRunner
     {
         get
         {
-            var captured = Packets;
-            var report = metrics?.Snapshot(captured.Where(p => p.Metrics is not null).Select(p => p.Metrics!))
-                ?? EditorialMetricsCollector.Disabled;
-            var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };
-            return new(2, report, captured.Select(p => JsonSerializer.SerializeToElement(p, options)).ToImmutableArray());
+            var captured = Volatile.Read(ref packets);
+            return new(3, captured.Select(p => JsonSerializer.SerializeToElement(p, ExportOptions)).ToImmutableArray());
         }
     }
     public EditorialMetricsSnapshot Metrics

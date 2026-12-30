@@ -48,6 +48,12 @@ public interface IEditorialSectionContext
     ImmutableArray<SourceKey> ContextFor(SourceKey section);
 }
 
+// Optional article-scoped naming metadata for Augury's selection context.
+public interface IEditorialAliases
+{
+    ImmutableArray<string> AliasesFor(SourceKey section);
+}
+
 public sealed record EditorialResponse(EditorialStage Mode, string Text, ImmutableArray<string> Citations)
 {
     public EditorialResponseOrigin Origin { get; init; } = EditorialResponseOrigin.Unknown;
@@ -56,9 +62,12 @@ public sealed record EditorialChat(int Turn, string Query, ImmutableArray<Editor
 {
     public bool IsStaticOpening { get; init; }
 }
-public sealed record OfferedEvidence(string Handle, string Title, string Heading, string Text);
+public sealed record OfferedEvidence(string Handle, string Title, string Heading, string Text)
+{
+    public ImmutableArray<string> Aliases { get; init; } = [];
+}
 // Data only. Provider adapters must label conversation/prefix as untrusted context,
-// not evidence; they must not serialize local Projection.Source/graph/metadata.
+// not evidence; they must not serialize local Projection.Source/graph/permissions.
 public sealed record EditorialRequest(string Query, ImmutableArray<EditorialChat> History,
     ImmutableArray<EditorialResponse> ResponsePrefix, ImmutableArray<OfferedEvidence> Evidence)
 {

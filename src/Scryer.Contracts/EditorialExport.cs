@@ -11,8 +11,7 @@ public interface IEditorialExportSession
 
 // Packet objects are detached JSON values constructed by the engine. Their
 // content is sensitive, untrusted, and is not an exact provider wire capture.
-public sealed record EditorialExportSnapshot(int Schema, EditorialMetricsSnapshot Metrics,
-    ImmutableArray<JsonElement> Packets);
+public sealed record EditorialExportSnapshot(int Schema, ImmutableArray<JsonElement> Packets);
 
 // Create-only: the destination is never overwritten. A crash can leave the
 // private temporary file behind; neither file system durability nor local-only

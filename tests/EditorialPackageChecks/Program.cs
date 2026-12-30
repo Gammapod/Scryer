@@ -24,6 +24,8 @@ try
     Run("PACKAGE multi-turn runner permission-gated apocrypha and direct research", Runner);
     Run("PACKAGE packet graph filtering preserves direction and turn provenance", PacketGraphs);
     Run("PACKAGE heading context is separate citable direct evidence", HeadingContext);
+    Run("PACKAGE Augury receives article aliases from fresh and prior sections", AuguryAliases);
+    Run("PACKAGE Augury aliases filter unsafe values and respect limits", AuguryAliasLimits);
     Console.WriteLine($"{passed} editorial package checks passed.");
 }
 finally { Directory.Delete(root, true); }
@@ -331,6 +333,45 @@ void Runner()
     Check(generation.Requests.Any(r => r.Stage == EditorialStage.Apocrypha && r.Request == apocrypha.Request));
     Check(generation.Requests.Any(r => r.Stage == EditorialStage.Speculate && r.Request == speculate.Request));
     Check(runner.Packets.Length == 2);
+}
+
+void AuguryAliases()
+{
+    using var source = new SqliteEditorialSources(Fixture());
+    var generation = new ScriptedGeneration();
+    var runner = new EditorialRunner(source, generation);
+    var first = runner.RunAsync("beacon").GetAwaiter().GetResult();
+    Check(first.Status == TurnStatus.Completed);
+    var firstAugury = generation.Requests.First(r => r.Stage == EditorialStage.Augury).Request;
+    Check(firstAugury.Evidence.Any(e => e.Aliases.Contains("lighthouse")));
+    Check(firstAugury.Evidence.Any(e => e.Aliases.IsEmpty));
+    var second = runner.RunAsync("unmatchedsyntheticquery").GetAwaiter().GetResult();
+    Check(second.Status == TurnStatus.Completed);
+    var prior = generation.Requests.Last(r => r.Stage == EditorialStage.Augury).Request;
+    Check(prior.Evidence.Any(e => e.Text == "" && e.Aliases.Contains("lighthouse")));
+    Check(generation.Requests.Where(r => r.Stage != EditorialStage.Augury)
+        .SelectMany(r => r.Request.Evidence).All(e => e.Aliases.IsEmpty));
+}
+
+void AuguryAliasLimits()
+{
+    var path = Fixture();
+    var aliases = new[] { "valid", "bad\u001bname", new string('x', 257) }
+        .Concat(Enumerable.Range(0, 20).Select(i => "name" + i)).ToArray();
+    Sql(path, "UPDATE sections SET aliases_json = '" + JsonSerializer.Serialize(aliases) + "' WHERE source_path='a.md'");
+    using var source = new SqliteEditorialSources(path);
+    var key = source.Search("beacon", 20).First(k => k.Article == "a.md");
+    var available = source.AliasesFor(key);
+    Check(available.Length == 16 && available[0] == "valid");
+    Check(!available.Contains("bad\u001bname") && available.All(a => a.Length <= 256));
+    var generation = new ScriptedGeneration();
+    var runner = new EditorialRunner(source, generation, new EditorialPolicy { MaxContext = 150, MaxBody = 30 });
+    runner.RunAsync("beacon").GetAwaiter().GetResult();
+    var request = generation.Requests.First(r => r.Stage == EditorialStage.Augury).Request;
+    Check(request.Evidence.Any(e => !e.Aliases.IsEmpty));
+    EditorialJsonProtocol.CreateRequest(EditorialStage.Augury, request, new EditorialPolicy { MaxContext = 150, MaxBody = 30 });
+    Check(request.Evidence.Sum(e => e.Handle.Length + e.Title.Length + e.Heading.Length + e.Text.Length +
+        e.Aliases.Sum(a => a.Length)) + request.Query.Length <= 150);
 }
 
 void PacketGraphs()

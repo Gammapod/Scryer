@@ -107,14 +107,43 @@ static class Checks
         var source = Fixtures.Basic();
         source.Find = (_, _) => [Fixtures.Key("A", 1)];
         EditorialRunner runner;
-        try { runner = new EditorialRunner(source, new Generator()); }
+        try { runner = new EditorialRunner(source, new Generator
+        {
+            Select = (_, _) =>
+            {
+                using var usage = JsonDocument.Parse("""{"prompt_tokens":23,"completion_tokens":4,"cost":0.25}""");
+                EditorialUsage.Capture(usage.RootElement, true);
+                return Task.FromResult(new SelectionProposal(["e1"], Judgment.Unknown, Judgment.Unknown)
+                    { QuestionType = EditorialQuestionType.Interpretive });
+            }
+        }); }
         finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", previous); }
         runner.Initialize("private opening text");
         for (var i = 1; i <= 12; i++)
             await runner.RunAsync($"private question {i} \" <untrusted>");
         var snapshot = runner.ExportSnapshot;
-        if (snapshot.Schema != 2 || snapshot.Packets.Length != 13 || snapshot.Metrics.RecentTurns.Length != 10)
+        if (snapshot.Schema != 3 || snapshot.Packets.Length != 13 || runner.Metrics.RecentTurns.Length != 10)
             throw new Exception("Export missed retained packets or window changed.");
+        var options = new JsonSerializerOptions { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+        for (var i = 0; i < runner.Packets.Length; i++)
+        {
+            var original = JsonSerializer.SerializeToElement(runner.Packets[i], options);
+            var exported = snapshot.Packets[i];
+            if (exported.TryGetProperty("Direct", out _) || exported.TryGetProperty("Adjacent", out _))
+                throw new Exception("Packet graph was exported.");
+            foreach (var property in original.EnumerateObject().Where(p => p.Name is not ("Direct" or "Adjacent")))
+                if (exported.GetProperty(property.Name).GetRawText() != property.Value.GetRawText())
+                    throw new Exception($"Packet {i} lost or changed {property.Name}.");
+        }
+        var serialized = JsonSerializer.SerializeToElement(snapshot);
+        if (serialized.TryGetProperty("Metrics", out _))
+            throw new Exception("Derived report was exported.");
+        if (!snapshot.Packets[12].GetProperty("Metrics").GetRawText().Contains("\"InputTokens\":23"))
+            throw new Exception("Retained token usage missing.");
+        var fileOptions = new JsonSerializerOptions { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+        var oldBytes = JsonSerializer.SerializeToUtf8Bytes(new { Schema = 2, Metrics = runner.Metrics, Packets = runner.Packets }, fileOptions).Length;
+        var newBytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, fileOptions).Length;
+        Console.WriteLine($"Synthetic export size (opening + 12 turns): schema 2 {oldBytes} bytes; schema 3 {newBytes} bytes.");
         var firstTurn = snapshot.Packets[1];
         if (firstTurn.GetProperty("Query").GetString() != "private question 1 \" <untrusted>" ||
             firstTurn.GetProperty("Metrics").GetProperty("Turn").GetInt32() != 1 ||
@@ -1003,7 +1032,7 @@ static class Checks
         // The model-facing contract has no local keys, graph, eligibility or record metadata.
         Sequence(new[] { "Query", "History", "ResponsePrefix", "Evidence", "NullReason", "ResearchTitles", "OracleLabels" },
             typeof(EditorialRequest).GetProperties().Select(p => p.Name));
-        Sequence(new[] { "Handle", "Title", "Heading", "Text" },
+        Sequence(new[] { "Handle", "Title", "Heading", "Text", "Aliases" },
             typeof(OfferedEvidence).GetProperties().Select(p => p.Name));
     }
 
