@@ -8,7 +8,7 @@
 - Apocrypha and Speculate are conditional; they won’t necessarily both run. Dowsing and Oracle are local deterministic stages, not model calls.
 - The full internal packet can contain selections, graphs, stage outcomes, and provenance; those are not all sent to the model.
 - In this proposal, prior-research candidates appear in Augury with an empty `text` field; a selected section can appear with its body in later stages.
-- Null Reading is deterministic application output, not a provider request or response.
+- Null Reading is generated after Oracle from bounded conversation, research titles and Oracle labels, without evidence bodies.
 
 # Example json per state
 

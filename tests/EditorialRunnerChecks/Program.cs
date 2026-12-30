@@ -27,7 +27,7 @@ if (args.Length == 1)
 
 var checks = new (string Name, Func<Task> Run)[]
 {
-    ("six stages execute in fixed order", Checks.Order),
+    ("editorial stages execute in fixed order", Checks.Order),
     ("static opening uses package identities once without provider", Checks.Opening),
     ("static opening is excluded from guarded history", Checks.OpeningGuardedHistory),
     ("TIMING fixed events and first fragment", Checks.TimingEvents),
@@ -46,7 +46,8 @@ var checks = new (string Name, Func<Task> Run)[]
     ("METRICS interrupted runner is not completed", Checks.MetricsInterrupted),
     ("METRICS aggregate partial usage and overflow", Checks.MetricsAggregatePartial),
     ("METRICS latest versus preceding baseline", Checks.MetricsComparison),
-    ("no evidence and empty selection skip generation", Checks.Empty),
+    ("NULL-READING empty outcomes generate after Oracle", Checks.Empty),
+    ("NULL-READING context and separate failures", Checks.NullReadingBoundary),
     ("evidence states and invalid enum rejection", Checks.Judgments),
     ("selection handles must be offered unique and bounded", Checks.Selections),
     ("answers reject invalid citations empty unsafe and copied bodies", Checks.Answers),
@@ -353,7 +354,7 @@ static class Checks
                 }
             });
             await runner.RunAsync("fixture");
-            var call = runner.Metrics.RecentCompletedTurns.Single().Calls.Single();
+            var call = runner.Metrics.RecentCompletedTurns.Single().Calls.Single(c => c.Stage == EditorialTurnStage.Augury);
             Equal(23L, call.InputTokens!.Value);
             Equal(4L, call.OutputTokens!.Value);
             Equal(0.25m, call.ReportedCost!.Value);
@@ -380,7 +381,7 @@ static class Checks
                 }
             });
             await runner.RunAsync("fixture");
-            var call = runner.Metrics.RecentCompletedTurns.Single().Calls.Single();
+            var call = runner.Metrics.RecentCompletedTurns.Single().Calls.Single(c => c.Stage == EditorialTurnStage.Augury);
             Equal(EditorialTurnStageStatus.Succeeded, call.Outcome);
             True(call.InputTokens is null);
         }
@@ -435,7 +436,7 @@ static class Checks
             True(snapshot.TurnDuration.MinimumMilliseconds <= snapshot.TurnDuration.MedianMilliseconds &&
                  snapshot.TurnDuration.MedianMilliseconds <= snapshot.TurnDuration.MaximumMilliseconds);
             True(snapshot.FirstProvisional is { Samples: > 0 });
-            True(snapshot.RecentCompletedTurns.All(t => t.Stages.Length == 6 && t.Calls.Length > 0));
+            True(snapshot.RecentCompletedTurns.All(t => t.Stages.Length == 7 && t.Calls.Length > 0));
             True(snapshot.RecentCompletedTurns.SelectMany(t => t.Calls).All(c => c.InputTokens is null && c.Provider is null));
             True(!JsonSerializer.Serialize(snapshot).Contains("private synthetic query"));
             var old = snapshot;
@@ -567,8 +568,8 @@ static class Checks
         var packet = await new EditorialRunner(Fixtures.Basic(), new IncrementalGenerator(), timing: events.Add)
             .RunAsync("private synthetic query");
         Equal(TurnStatus.Completed, packet.Status);
-        Equal(6, events.Count(e => e.Event == "stage_start"));
-        Equal(6, events.Count(e => e.Event == "stage_end"));
+        Equal(7, events.Count(e => e.Event == "stage_start"));
+        Equal(7, events.Count(e => e.Event == "stage_end"));
         True(events.Any(e => e.Event == "model_start" && e.Stage == EditorialStage.Augury));
         True(events.Any(e => e.Event == "model_end" && e.Outcome == StageStatus.Succeeded));
         Equal(1, events.Count(e => e.Event == "first_displayable_fragment" && e.Stage == EditorialStage.Scry));
@@ -583,12 +584,12 @@ static class Checks
         source.Find = (_, _) => [];
         await new EditorialRunner(source, new Generator(), timing: events.Add).RunAsync("fixture");
         True(events.Any(e => e.Event == "stage_end" && e.Outcome == StageStatus.Skipped));
-        True(!events.Any(e => e.Event == "model_start"));
+        True(events.Any(e => e.Event == "model_start" && e.Stage == EditorialStage.NullReading));
         events.Clear();
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         await new EditorialRunner(Fixtures.Basic(), new Generator(), timing: events.Add).RunAsync("fixture", cts.Token);
-        Equal(6, events.Count(e => e.Event == "stage_end" && e.Outcome == StageStatus.Cancelled));
+        Equal(7, events.Count(e => e.Event == "stage_end" && e.Outcome == StageStatus.Cancelled));
         True(!events.Any(e => e.Event == "stage_start" || e.Event == "model_start"));
     }
 
@@ -664,7 +665,8 @@ static class Checks
         var packet = await runner.RunAsync("synthetic question");
         Equal(TurnStatus.Completed, packet.Status);
         Sequence(Enum.GetValues<EditorialStage>(), packet.Stages.Select(s => s.Stage));
-        True(packet.Stages.All(s => s.Status == StageStatus.Succeeded), "all six should succeed");
+        True(packet.Stages.Where(s => s.Stage != EditorialStage.NullReading).All(s => s.Status == StageStatus.Succeeded));
+        Equal(StageStatus.Skipped, Outcome(packet, EditorialStage.NullReading).Status);
         Sequence(new[] { EditorialStage.Dowsing, EditorialStage.Augury, EditorialStage.Scry,
             EditorialStage.Apocrypha, EditorialStage.Speculate }, observed);
         Sequence(new[] { EditorialStage.Scry, EditorialStage.Apocrypha, EditorialStage.Speculate },
@@ -679,7 +681,12 @@ static class Checks
         var generator = new Generator();
         var packet = await new EditorialRunner(source, generator).RunAsync("empty");
         Equal(TurnStatus.Completed, packet.Status);
-        Equal(0, generator.Calls.Count);
+        Equal(1, generator.Calls.Count);
+        Equal(EditorialStage.NullReading, generator.Calls[0].Stage);
+        Equal("no_offers", generator.Calls[0].Request.NullReason);
+        True(generator.Calls[0].Request.Evidence.IsEmpty);
+        Equal(EditorialResponseOrigin.NullReading, packet.Responses.Single().Origin);
+        Equal(StageStatus.Succeeded, Outcome(packet, EditorialStage.NullReading).Status);
         Equal("no_offers", Outcome(packet, EditorialStage.Dowsing).Reason);
         Equal("no_offers", Outcome(packet, EditorialStage.Augury).Reason);
         Equal("no_selected_evidence", Outcome(packet, EditorialStage.Scry).Reason);
@@ -690,10 +697,102 @@ static class Checks
 
         generator = new() { Select = (_, _) => Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown)) };
         packet = await new EditorialRunner(Fixtures.Basic(), generator).RunAsync("select none");
-        Equal(1, generator.Calls.Count);
+        Equal(2, generator.Calls.Count);
+        Equal(EditorialStage.NullReading, generator.Calls[1].Stage);
+        Equal("empty_selection", generator.Calls[1].Request.NullReason);
+        True(generator.Calls[1].Request.Evidence.IsEmpty);
         Equal("empty_selection", Outcome(packet, EditorialStage.Augury).Reason);
         True(packet.Selected.IsEmpty && packet.Direct.Nodes.IsEmpty && packet.Adjacent.Nodes.IsEmpty);
         Equal("no_direct_research", Outcome(packet, EditorialStage.Speculate).Reason);
+    }
+
+    internal static async Task NullReadingBoundary()
+    {
+        var source = Fixtures.Basic();
+        var generator = new Generator();
+        EditorialRunner? runner = null;
+        generator.Before = stage =>
+        {
+            if (stage == EditorialStage.NullReading)
+                True(Outcome(runner!.Packets[^1], EditorialStage.Oracle).Status == StageStatus.Succeeded);
+        };
+        runner = new EditorialRunner(source, generator);
+        await runner.RunAsync("first synthetic question");
+        generator.Select = (_, _) => Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
+        var packet = await runner.RunAsync("second synthetic question");
+        Equal(TurnStatus.Completed, packet.Status);
+        var request = generator.Calls.Last().Request;
+        Equal("empty_selection", request.NullReason);
+        True(request.ResearchTitles.Contains("Title A — Section"));
+        Sequence(EditorialTopicDisplay.Suggestions(source.Graph, packet), request.OracleLabels);
+        Equal("first synthetic question", request.History.Single().Query);
+        var wire = EditorialJsonProtocol.CreateRequest(EditorialStage.NullReading, request, new EditorialPolicy());
+        True(wire.Instructions.Contains("currently-available echoes"));
+        True(!wire.InputJson.Contains("question_type") && !wire.InputJson.Contains("evidence_state") &&
+             !wire.InputJson.Contains("Synthetic source body") && !wire.InputJson.Contains("ConnectedCore") &&
+             !wire.InputJson.Contains("fixture-package"));
+        True(!wire.ResponseSchemaJson.Contains("question_type") && !wire.ResponseSchemaJson.Contains("evidence_state"));
+        foreach (var json in new[] { """{"text":"Answer.","citations":["e1"]}""",
+                     """{"text":"Answer.","citations":[],"evidence_state":"weak"}""" })
+        {
+            try
+            {
+                EditorialJsonProtocol.ParseAnswer(EditorialStage.NullReading, json, request, new());
+                throw new InvalidOperationException("Invalid null response accepted.");
+            }
+            catch (EditorialException error) { Equal(EditorialFailure.InvalidProposal, error.Failure); }
+        }
+        foreach (var error in new[] { EditorialFailure.Provider, EditorialFailure.Recovery })
+        {
+            var empty = Fixtures.Basic();
+            empty.Find = (_, _) => [];
+            var failing = new Generator { Compose = (_, _, _) => throw new EditorialException(error) };
+            var result = await new EditorialRunner(empty, failing).RunAsync("failure");
+            Equal(TurnStatus.Failed, result.Status);
+            Equal(StageStatus.Failed, Outcome(result, EditorialStage.NullReading).Status);
+            True(result.Responses.IsEmpty);
+        }
+        var invalidSource = Fixtures.Basic();
+        invalidSource.Find = (_, _) => [];
+        var invalid = new Generator { Compose = (_, _, _) => Task.FromResult(new AnswerProposal("Invalid citation.", ["e1"])) };
+        var rejected = await new EditorialRunner(invalidSource, invalid).RunAsync("invalid");
+        Equal("invalid_proposal", Outcome(rejected, EditorialStage.NullReading).Reason);
+        True(rejected.Responses.IsEmpty);
+        using var cts = new CancellationTokenSource();
+        var cancel = new Generator { Compose = (_, _, _) =>
+        {
+            cts.Cancel();
+            return Task.FromResult(new AnswerProposal("Late answer.", []));
+        }};
+        var cancelled = await new EditorialRunner(invalidSource, cancel).RunAsync("cancel", cts.Token);
+        Equal(TurnStatus.Cancelled, cancelled.Status);
+        True(cancelled.Responses.IsEmpty);
+        var healthy = true;
+        var provider = new WireProvider("fixture:model")
+        {
+            Generate = (_, _) =>
+            {
+                healthy = false;
+                return Task.FromResult("""{"text":"Late answer.","citations":[]}""");
+            }
+        };
+        var guarded = new EditorialGuardedGeneration(() => provider, () =>
+        {
+            if (!healthy) throw new InvalidOperationException("synthetic recovery");
+        });
+        var guardedRunner = new EditorialRunner(invalidSource, guarded);
+        var recovery = await guardedRunner.RunAsync("guarded");
+        True(guardedRunner.RecoveryRequired && recovery.Responses.IsEmpty);
+        Equal("recovery_required", Outcome(recovery, EditorialStage.NullReading).Reason);
+        var boundedSource = Fixtures.Basic();
+        boundedSource.Find = (_, _) => [];
+        var boundedGenerator = new Generator();
+        var bounded = new EditorialRunner(boundedSource, boundedGenerator, new EditorialPolicy { MaxContext = 800 });
+        for (var i = 0; i < 4; i++)
+            Equal(TurnStatus.Completed, (await bounded.RunAsync(new string((char)('a' + i), 300))).Status);
+        var boundedRequest = boundedGenerator.Calls.Last().Request;
+        Equal(1, boundedRequest.History.Length);
+        Equal(new string('c', 300), boundedRequest.History[0].Query);
     }
 
     internal static async Task Judgments()
@@ -826,7 +925,7 @@ static class Checks
         Equal(2, runner.Chat.Length);
         Sequence(second.Responses, runner.Chat[1].Responses);
         // The model-facing contract has no local keys, graph, eligibility or record metadata.
-        Sequence(new[] { "Query", "History", "ResponsePrefix", "Evidence" },
+        Sequence(new[] { "Query", "History", "ResponsePrefix", "Evidence", "NullReason", "ResearchTitles", "OracleLabels" },
             typeof(EditorialRequest).GetProperties().Select(p => p.Name));
         Sequence(new[] { "Handle", "Title", "Heading", "Text" },
             typeof(OfferedEvidence).GetProperties().Select(p => p.Name));
@@ -1337,7 +1436,8 @@ static class Checks
         var health = 0;
         var provider = new WireProvider("openrouter:fixture-a")
         {
-            Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"question_type":null}"""); }
+            Generate = (wire, _) => { calls++; return Task.FromResult(wire.InputJson.Contains("\"task\":\"augury\"") ?
+                """{"handles":[],"question_type":null}""" : """{"text":"No echo answered.","citations":[]}"""); }
         };
         var output = new StringWriter();
         var command = new CliEditorialTurnCommand(Fixtures.Basic, () => { selections++; return provider; },
@@ -1351,7 +1451,7 @@ static class Checks
         Equal(0, health);
         Equal(0, calls);
         command.Execute("first question");
-        Equal(1, calls);
+        Equal(2, calls);
         True(output.ToString().Contains("Editorial turn 1:"));
         True(output.ToString().Contains("Allow editorial turns to this provider/model"));
         True(!output.ToString().Contains("Transfer that context?"));
@@ -1397,7 +1497,8 @@ static class Checks
         var selected = new WireProvider("openrouter:fixture-a");
         var calls = 0;
         var sourceCreates = 0;
-        selected.Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"question_type":null}"""); };
+        selected.Generate = (wire, _) => { calls++; return Task.FromResult(wire.InputJson.Contains("\"task\":\"augury\"") ?
+            """{"handles":[],"question_type":null}""" : """{"text":"No echo answered.","citations":[]}"""); };
         var commandOutput = new StringWriter();
         var command = new CliEditorialTurnCommand(() => { sourceCreates++; return Fixtures.Basic(); }, () => selected, () => { },
             new StringReader("n\ny\ny\nn\ny\n"), commandOutput);
@@ -1405,20 +1506,21 @@ static class Checks
         Equal(0, calls);
         Equal(0, sourceCreates);
         command.Execute("synthetic question");
-        Equal(1, calls);
+        Equal(2, calls);
         Equal(1, sourceCreates);
         True(commandOutput.ToString().Contains("bounded selected package excerpts"));
         command.Execute("another synthetic question");
-        Equal(2, calls);
+        Equal(4, calls);
 
         selected = new WireProvider("chatgpt:fixture-b")
         {
-            Generate = (_, _) => { calls++; return Task.FromResult("""{"handles":[],"question_type":null}"""); }
+            Generate = (wire, _) => { calls++; return Task.FromResult(wire.InputJson.Contains("\"task\":\"augury\"") ?
+                """{"handles":[],"question_type":null}""" : """{"text":"No echo answered.","citations":[]}"""); }
         };
         command.Execute("next synthetic question");
-        Equal(2, calls);
+        Equal(4, calls);
         command.Execute("next synthetic question");
-        Equal(3, calls);
+        Equal(6, calls);
         True(commandOutput.ToString().Contains("Recent packet chat context will also be sent"));
         return Task.CompletedTask;
     }
@@ -1663,9 +1765,10 @@ sealed class Generator : IEditorialGeneration
     internal Func<EditorialRequest, CancellationToken, Task<SelectionProposal>> Select { get; set; } =
         (_, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.Unknown, Judgment.Unknown) { QuestionType = EditorialQuestionType.Interpretive });
     internal Func<EditorialStage, EditorialRequest, CancellationToken, Task<AnswerProposal>> Compose { get; set; } =
-        (_, request, _) => Task.FromResult(Answer(request));
+        (stage, request, _) => Task.FromResult(stage == EditorialStage.NullReading ?
+            new AnswerProposal("Synthetic null reading.", []) : Answer(request));
     internal static AnswerProposal Answer(EditorialRequest request) =>
-        new("This is an original synthetic response for the offline fixture.", [request.Evidence[0].Handle], Judgment.True, Judgment.Unknown) { EvidenceState = EditorialEvidenceState.Strong };
+        new("This is an original synthetic response for the offline fixture.", request.Evidence.IsEmpty ? [] : [request.Evidence[0].Handle], Judgment.True, Judgment.Unknown) { EvidenceState = EditorialEvidenceState.Strong };
     public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken)
     {
         Calls.Add((EditorialStage.Augury, request));
@@ -1729,7 +1832,8 @@ sealed class WireProvider(string identity) : IEditorialJsonProvider, IEditorialS
 {
     public string? SelectionIdentity { get; } = identity;
     public Func<EditorialWireRequest, CancellationToken, Task<string>> Generate { get; set; } =
-        (_, _) => Task.FromResult("""{"handles":[],"question_type":null}""");
+        (wire, _) => Task.FromResult(wire.InputJson.Contains("\"task\":\"augury\"") ?
+            """{"handles":[],"question_type":null}""" : """{"text":"No echo answered.","citations":[]}""");
     public Task<string> GenerateAsync(EditorialWireRequest request, CancellationToken cancellationToken) =>
         Generate(request, cancellationToken);
 }

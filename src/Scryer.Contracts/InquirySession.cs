@@ -77,7 +77,7 @@ public sealed record EditorialOffer(EditorialOfferId Id, string Label)
 }
 public sealed record EditorialCitation(string Label, string? SubsectionTitle);
 public enum EditorialCapabilityStatus { Available, Unavailable, RecoveryRequired }
-public enum EditorialTurnStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle }
+public enum EditorialTurnStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle, NullReading }
 public enum EditorialTurnStageStatus { Pending, Running, Succeeded, Skipped, Failed, Cancelled }
 public enum EditorialTurnStatus { Running, Completed, Partial, Failed, Cancelled }
 public enum EditorialTurnSubmissionStatus

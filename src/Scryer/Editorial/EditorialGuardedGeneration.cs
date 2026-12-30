@@ -42,7 +42,7 @@ public sealed class EditorialGuardedGeneration : IIncrementalEditorialGeneration
 
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken)
     {
-        if (stage is not (EditorialStage.Scry or EditorialStage.Apocrypha or EditorialStage.Speculate))
+        if (stage is not (EditorialStage.Scry or EditorialStage.Apocrypha or EditorialStage.Speculate or EditorialStage.NullReading))
             return Task.FromException<AnswerProposal>(new EditorialException(EditorialFailure.InvalidProposal));
         return InvokeAsync(stage, request,
             json => EditorialJsonProtocol.ParseAnswer(stage, json, request, policy), cancellationToken);
@@ -52,7 +52,7 @@ public sealed class EditorialGuardedGeneration : IIncrementalEditorialGeneration
         Action<string> onText, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(onText);
-        if (stage is not (EditorialStage.Scry or EditorialStage.Apocrypha or EditorialStage.Speculate))
+        if (stage is not (EditorialStage.Scry or EditorialStage.Apocrypha or EditorialStage.Speculate or EditorialStage.NullReading))
             throw new EditorialException(EditorialFailure.InvalidProposal);
         var wire = EditorialJsonProtocol.CreateRequest(stage, request, policy);
         if (RecoveryRequired) throw new EditorialException(EditorialFailure.Recovery);

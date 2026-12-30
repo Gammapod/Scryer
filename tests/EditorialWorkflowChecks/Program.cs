@@ -98,7 +98,7 @@ sealed class Generation : IEditorialGeneration
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken token)
     {
         if (stage == EditorialStage.Scry) LastScry = request;
-        return Task.FromResult(new AnswerProposal("An original response.", ["e1"])
+        return Task.FromResult(new AnswerProposal("An original response.", stage == EditorialStage.NullReading ? [] : ["e1"])
         { EvidenceState = stage == EditorialStage.Scry ? EditorialEvidenceState.Partial : EditorialEvidenceState.None });
     }
 }

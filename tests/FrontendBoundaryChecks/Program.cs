@@ -70,6 +70,21 @@ if (!EditorialResponsePresentation.RepresentedByProjection(nullLine, nullTurn) |
     throw new Exception("A Null Reading appears once in its current projection and remains in earlier history.");
 Console.WriteLine("CONTRACT Null Reading origin is presented in current and historical responses passed");
 
+// EDITORIAL-DESKTOP-SESSION: current stage failures expose a safe explanation,
+// while unrecognized data is never echoed into the player-facing state.
+var runningStage = new EditorialTurnStageOutcome(EditorialTurnStage.NullReading, EditorialTurnStageStatus.Running, "");
+var failedStage = runningStage with { Status = EditorialTurnStageStatus.Failed, Reason = "provider_failure" };
+if (SessionWindow.StageLine(runningStage) != "NULLREADING...…" ||
+    SessionWindow.StageLine(failedStage) != "NULLREADING...Failed — Provider request failed." ||
+    SessionWindow.StageLine(failedStage with { Reason = "invalid_proposal" }) !=
+        "NULLREADING...Failed — Response or request validation failed." ||
+    SessionWindow.StageLine(failedStage with { Reason = "private unexpected detail" }) !=
+        "NULLREADING...Failed — Reason unavailable." ||
+    SessionWindow.StageLine(failedStage with { Reason = "" }) !=
+        "NULLREADING...Failed — Reason unavailable.")
+    throw new Exception("Stage failure must replace running status with a safe explanation, without echoing unknown data.");
+Console.WriteLine("CONTRACT editorial stage failure explanation passed");
+
 // EDITORIAL-DESKTOP-SESSION: validated display labels remain read-only and
 // historical citations are not duplicated by the current response projection.
 var citedTurn = editorialTurn with

@@ -306,6 +306,29 @@ Check(incrementalResult.Turn?.Responses.Single() is
     { Text: "A provisional editorial answer.", Status: EditorialTurnResponseStatus.Accepted, Origin: EditorialResponseOrigin.Generated },
     "incremental text becomes accepted only after validation");
 
+var nullIncremental = new IncrementalGeneration();
+var nullIncrementalSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(new Sources { EmptySearch = true }, nullIncremental));
+using var nullIncrementalView = nullIncrementalSession.Attach();
+var nullIncrementalTask = nullIncrementalSession.SubmitEditorialTurnAsync("synthetic null stream");
+await nullIncremental.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+nullIncremental.Emit("A provisional ");
+nullIncremental.Emit("editorial answer.");
+InquirySnapshot nullIncrementalSnapshot = nullIncrementalView.Initial;
+using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+{
+    while (nullIncrementalSnapshot.EditorialTurn?.Responses.Any(r =>
+        r.Status == EditorialTurnResponseStatus.Provisional && r.Text == "A provisional editorial answer.") != true)
+        nullIncrementalSnapshot = await nullIncrementalView.Updates.ReadAsync(timeout.Token);
+}
+Check(nullIncrementalSnapshot.EditorialTurn?.Responses.Single() is
+    { Mode: EditorialResponseMode.Scry, Status: EditorialTurnResponseStatus.Provisional, Origin: EditorialResponseOrigin.NullReading },
+    "null reading provisional stream retains origin");
+nullIncremental.Release.TrySetResult();
+Check((await nullIncrementalTask).Turn?.Responses.Single() is
+    { Status: EditorialTurnResponseStatus.Accepted, Origin: EditorialResponseOrigin.NullReading },
+    "null reading stream accepted after validation");
+
 var cancellingGeneration = new BlockingGeneration();
 var cancellingSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
     new EditorialRunner(new Sources(), cancellingGeneration));
@@ -364,6 +387,58 @@ foreach (var (incomplete, invalid) in new[] { (false, false), (true, false), (fa
         $"mock {(openRouter ? "OpenRouter" : "ChatGPT")} fragmented escapes and termination are validated (incomplete={incomplete}, invalid={invalid})");
 }
 
+foreach (var openRouter in new[] { false, true })
+{
+    using var handler = new NullReadingChatHandler(openRouter);
+    using var client = new HttpClient(handler);
+    IEditorialJsonProvider provider = openRouter
+        ? new OpenRouterEditorialProvider(client, "synthetic-key", "synthetic-model")
+        : new ChatGptEditorialProvider(client, "synthetic-token", "synthetic-model");
+    var topicSource = new TopicSources();
+    var guarded = new EditorialGuardedGeneration(() => provider, () => { });
+    var realPathSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+        new EditorialRunner(topicSource, guarded));
+    var firstTurn = await realPathSession.SubmitEditorialTurnAsync("synthetic researched turn");
+    Check(firstTurn.Status == EditorialTurnSubmissionStatus.Completed, "mock provider seeds direct research");
+    topicSource.EmptySearch = true;
+    for (var turn = 0; turn < 2; turn++)
+    {
+        var turnResult = await realPathSession.SubmitEditorialTurnAsync($"synthetic empty search {turn}");
+        var nullStage = turnResult.Turn!.Stages.Single(s => s.Stage == EditorialTurnStage.NullReading);
+        Check(turnResult.Status == EditorialTurnSubmissionStatus.Completed &&
+            turnResult.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Dowsing && s.Reason == "no_offers") &&
+            turnResult.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Augury && s.Reason == "empty_selection") &&
+            turnResult.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Oracle && s.Status == EditorialTurnStageStatus.Succeeded) &&
+            nullStage.Status == EditorialTurnStageStatus.Succeeded &&
+            turnResult.Turn.Responses.Single().Origin == EditorialResponseOrigin.NullReading,
+            $"mock {(openRouter ? "OpenRouter" : "ChatGPT")} repeated no-fresh-result Null Reading (reason={nullStage.Reason})");
+    }
+    Check(handler.NullCalls == 2 && handler.CheckedSchema,
+        "mock provider receives each Null Reading once with bounded schema and instructions");
+}
+
+foreach (var (answer, httpFailure) in new[]
+{
+    ("""{ "text":"Bad citation.", "citations":["e1"] }""", false),
+    (System.Text.Json.JsonSerializer.Serialize(new { text = new string('x', 1001), citations = Array.Empty<string>() }), false),
+    ("", true)
+})
+{
+    using var handler = new NullReadingChatHandler(false, answer, httpFailure);
+    using var client = new HttpClient(handler);
+    var provider = new ChatGptEditorialProvider(client, "synthetic-token", "synthetic-model");
+    var guarded = new EditorialGuardedGeneration(() => provider, () => { });
+    var noEvidenceSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+        new EditorialRunner(new Sources { EmptySearch = true }, guarded));
+    var failure = await noEvidenceSession.SubmitEditorialTurnAsync("synthetic invalid null answer");
+    Check(failure.Status == EditorialTurnSubmissionStatus.Failed &&
+        failure.Turn!.Responses.All(r => r.Status != EditorialTurnResponseStatus.Accepted) &&
+        failure.Turn.Stages.Single(s => s.Stage == EditorialTurnStage.NullReading).Reason ==
+            (httpFailure ? "chatgpt_http_400_invalid_request" : "invalid_proposal") &&
+        handler.NullCalls == 1,
+        "mock ChatGPT null errors fail separately without retry");
+}
+
 Console.WriteLine("Desktop editorial API checks passed.");
 
 static void Check(bool condition, string name)
@@ -402,6 +477,7 @@ sealed class Sources : IEditorialSources
 
 sealed class TopicSources : IEditorialSources
 {
+    public bool EmptySearch { get; set; }
     public List<string> Queries { get; } = [];
     public List<string> Resolved { get; } = [];
     public string PackageId => "topic-fixture";
@@ -421,11 +497,69 @@ sealed class TopicSources : IEditorialSources
              new("edge", article, neighbor, "related", "fixture", []),
              ..(duplicates ? new[] { new SourceEdge("edge2", article, other, "related", "fixture", []) } : [])]);
     }
-    public ImmutableArray<SourceKey> Search(string query, int limit) { Queries.Add(query); return [section]; }
+    public ImmutableArray<SourceKey> Search(string query, int limit) { Queries.Add(query); return EmptySearch ? [] : [section]; }
     public ResolvedSource Resolve(SourceKey source, int maxCharacters)
     {
         Resolved.Add(source.Article);
         return new("Synthetic evidence about a cobalt marker.", false);
+    }
+}
+
+sealed class NullReadingChatHandler(bool openRouter, string? nullOutput = null, bool httpFailure = false) : HttpMessageHandler
+{
+    private int selections;
+    public int NullCalls { get; private set; }
+    public bool CheckedSchema { get; private set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
+        var root = body.RootElement;
+        var inputText = openRouter ? root.GetProperty("messages")[1].GetProperty("content").GetString()! :
+            root.GetProperty("input")[0].GetProperty("content").GetString()!;
+        using var input = System.Text.Json.JsonDocument.Parse(inputText);
+        var task = input.RootElement.GetProperty("task").GetString();
+        var response = task switch
+        {
+            "augury" => ++selections == 1 ? """{"handles":["e1"],"question_type":"determinate"}""" :
+                """{"handles":[],"question_type":null}""",
+            "scry" => """{"text":"Synthetic earlier answer.","citations":["e1"],"evidence_state":"weak"}""",
+            "null_reading" => NullResponse(input.RootElement, root),
+            _ => throw new InvalidOperationException("Unexpected task.")
+        };
+        if (task == "null_reading" && httpFailure)
+            return new HttpResponseMessage(System.Net.HttpStatusCode.BadRequest)
+            { Content = new StringContent("""{"error":{"type":"invalid_request_error","code":"invalid_request_error","message":"synthetic error"}}""") };
+        static string Event(object value) => "data: " + System.Text.Json.JsonSerializer.Serialize(value) + "\n\n";
+        var stream = openRouter ?
+            Event(new { choices = new[] { new { delta = new { content = response } } } }) +
+            Event(new { choices = new[] { new { finish_reason = "stop", delta = new { } } } }) + "data: [DONE]\n\n" :
+            Event(new { type = "response.output_text.delta", delta = response }) +
+            Event(new { type = "response.completed" });
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(stream) };
+    }
+    private string NullResponse(System.Text.Json.JsonElement input, System.Text.Json.JsonElement root)
+    {
+        NullCalls++;
+        var reason = input.GetProperty("reason").GetString();
+        if ((reason != "empty_selection" && reason != "no_offers") ||
+            (reason == "empty_selection" && input.GetProperty("oracle_labels")[0].GetString() != "Synthetic neighbor") ||
+            input.TryGetProperty("evidence", out _) || input.TryGetProperty("question_type", out _) ||
+            input.TryGetProperty("evidence_state", out _))
+            throw new InvalidOperationException("Invalid synthetic Null Reading request.");
+        var instructions = openRouter ? root.GetProperty("messages")[0].GetProperty("content").GetString()! :
+            root.GetProperty("instructions").GetString()!;
+        var format = openRouter ? root.GetProperty("response_format").GetProperty("json_schema") :
+            root.GetProperty("text").GetProperty("format");
+        var schema = format.GetProperty("schema");
+        CheckedSchema = format.GetProperty("strict").GetBoolean() &&
+            schema.GetProperty("required").GetArrayLength() == 2 &&
+            !schema.GetProperty("additionalProperties").GetBoolean() &&
+            schema.GetProperty("properties").GetProperty("citations").GetProperty("type").GetString() == "array" &&
+            !schema.GetProperty("properties").TryGetProperty("evidence_state", out _) &&
+            instructions.Contains("citations must be an empty array", StringComparison.Ordinal) &&
+            instructions.Contains("1000 UTF-16 code units", StringComparison.Ordinal);
+        if (!CheckedSchema) throw new InvalidOperationException("Unexpected synthetic Null Reading schema.");
+        return nullOutput ?? """{"text":"No matching echo answered; consider the nearby topic.","citations":[]}""";
     }
 }
 
@@ -468,8 +602,9 @@ sealed class Generation : IEditorialGeneration, IEditorialSelectionIdentity
         CancellationToken cancellationToken)
     {
         AnswerCalls++;
-        return Task.FromResult(new AnswerProposal(ResponseText, ["e1"],
-            Judgment.True, Judgment.False) { EvidenceState = EditorialEvidenceState.Strong });
+        return Task.FromResult(new AnswerProposal(ResponseText, stage == EditorialStage.NullReading ? [] : ["e1"],
+            Judgment.True, Judgment.False) { EvidenceState = stage == EditorialStage.NullReading ?
+                EditorialEvidenceState.None : EditorialEvidenceState.Strong });
     }
 }
 
@@ -507,7 +642,8 @@ sealed class IncrementalGeneration : IIncrementalEditorialGeneration, IEditorial
         emit = onText;
         Entered.TrySetResult();
         await Release.Task.WaitAsync(cancellationToken);
-        return new("A provisional editorial answer.", ["e1"], Judgment.True, Judgment.False) { EvidenceState = EditorialEvidenceState.Strong };
+        return new("A provisional editorial answer.", stage == EditorialStage.NullReading ? [] : ["e1"], Judgment.True, Judgment.False)
+        { EvidenceState = stage == EditorialStage.NullReading ? EditorialEvidenceState.None : EditorialEvidenceState.Strong };
     }
 }
 

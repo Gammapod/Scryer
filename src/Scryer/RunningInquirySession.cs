@@ -357,9 +357,10 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         lock (gate)
         {
             if (state.Activity != InquiryActivity.EditorialTurn || state.EditorialTurn is not { } turn) return;
-            var mode = Enum.Parse<EditorialResponseMode>(stage.ToString());
+            var mode = stage == EditorialStage.NullReading ? EditorialResponseMode.Scry :
+                Enum.Parse<EditorialResponseMode>(stage.ToString());
             var response = new EditorialTurnResponse(mode, text, [], EditorialTurnResponseStatus.Provisional)
-                { Origin = EditorialResponseOrigin.Generated };
+                { Origin = stage == EditorialStage.NullReading ? EditorialResponseOrigin.NullReading : EditorialResponseOrigin.Generated };
             var existing = -1;
             for (var i = 0; i < turn.Responses.Length; i++)
                 if (turn.Responses[i].Mode == mode) { existing = i; break; }

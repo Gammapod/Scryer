@@ -19,7 +19,15 @@ public static class EditorialJsonProtocol
     {
         ValidateRequest(stage, request, policy);
         static object Response(EditorialResponse r) => new { mode = Mode(r.Mode), text = r.Text };
-        var input = JsonSerializer.Serialize(new
+        var input = stage == EditorialStage.NullReading ? JsonSerializer.Serialize(new
+        {
+            protocol = Version, task = Mode(stage), query = request.Query, reason = request.NullReason,
+            conversation_context = request.History.Select(h => new
+            {
+                query = h.Query, responses = h.Responses.Select(Response)
+            }),
+            research_titles = request.ResearchTitles, oracle_labels = request.OracleLabels
+        }) : JsonSerializer.Serialize(new
         {
             protocol = Version, task = Mode(stage), query = request.Query,
             conversation_context = request.History.Select(h => new
@@ -64,6 +72,7 @@ public static class EditorialJsonProtocol
             EditorialStage.Scry => "scry",
             EditorialStage.Apocrypha => "apocrypha",
             EditorialStage.Speculate => "speculate",
+            EditorialStage.NullReading => "null_reading",
             _ => throw Invalid()
         };
         var instructions = """
@@ -74,6 +83,8 @@ public static class EditorialJsonProtocol
             """ + "\n" + ReadPrompt("contract") + "\n" +
             (stage == EditorialStage.Augury
                 ? $"Select at most {policy.MaxSelected} offered handles relevant to the query. " : "") +
+            (stage == EditorialStage.NullReading
+                ? $"No evidence handles are offered; citations must be an empty array. Keep text within {policy.MaxResponse} UTF-16 code units, including whitespace.\n" : "") +
             ReadPrompt(prompt);
         return new(instructions, input, schema);
     }
@@ -110,7 +121,7 @@ public static class EditorialJsonProtocol
 
     public static AnswerProposal ParseAnswer(EditorialStage stage, string json, EditorialRequest request, EditorialPolicy policy)
     {
-        if (stage is not (EditorialStage.Scry or EditorialStage.Apocrypha or EditorialStage.Speculate)) throw Invalid();
+        if (stage is not (EditorialStage.Scry or EditorialStage.Apocrypha or EditorialStage.Speculate or EditorialStage.NullReading)) throw Invalid();
         ValidateRequest(stage, request, policy);
         var factual = stage == EditorialStage.Scry;
         var proposal = Read(json, factual ? ["text", "citations", "evidence_state"] : ["text", "citations"], root =>
@@ -187,6 +198,7 @@ public static class EditorialJsonProtocol
     {
         EditorialStage.Augury => "augury", EditorialStage.Scry => "scry",
         EditorialStage.Apocrypha => "apocrypha", EditorialStage.Speculate => "speculate",
+        EditorialStage.NullReading => "null_reading",
         _ => throw Invalid()
     };
 
@@ -224,6 +236,17 @@ public static class EditorialJsonProtocol
             }
         }
         Text(request.Query, policy.MaxQuery);
+        if (request.ResearchTitles.IsDefault || request.OracleLabels.IsDefault) throw Invalid();
+        if (stage == EditorialStage.NullReading)
+        {
+            if (request.NullReason is not ("no_offers" or "empty_selection") ||
+                !request.Evidence.IsEmpty || !request.ResponsePrefix.IsEmpty ||
+                request.OracleLabels.Length > policy.OracleLimit) throw Invalid();
+            Text(request.NullReason, 32);
+            foreach (var title in request.ResearchTitles) Text(title, 513);
+            foreach (var label in request.OracleLabels) Text(label, 513);
+        }
+        else if (request.NullReason is not null || !request.ResearchTitles.IsEmpty || !request.OracleLabels.IsEmpty) throw Invalid();
         var previousTurn = 0;
         foreach (var h in request.History)
         {

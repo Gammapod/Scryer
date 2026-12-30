@@ -18,21 +18,51 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Now
 
+### Editorial failure visibility
+
+- The desktop displays recognized sanitized stage failure explanations and a
+  generic fallback for other reasons. Synthetic `FrontendBoundaryChecks` cover
+  formatting; native rendering and actual provider failures remain unverified.
+
 ### Null Reading presentation contract
 
-- The backend and CLI distinguish application-authored Null Readings from
+- Offline investigation of two user-reported failed Null Readings found that
+  both provider transport allowlists rejected `null_reading` locally before
+  HTTP, with `invalid_proposal`. Both now allow that task; instructions also
+  explicitly state empty citations and the configured answer limit. Synthetic
+  desktop tests reproduce the reported stage sequence over two turns through
+  each mocked streaming adapter, and test invalid output and HTTP failure with
+  no retry. The real turns' reasons are not established by the report.
+  `EditorialDesktopChecks`, `EditorialRunnerChecks`
+  (51), `EditorialProtocolChecks` (10), `EditorialGuardChecks` (11), both
+  editorial adapter checks, `Scryer.Tests` (530), and `TwoCallChecks` pass
+  offline. No provider or real vault was accessed. Live compatibility and model
+  compliance remain unverified; consider safe, actionable failure-reason
+  presentation separately.
+- Null Reading now generates after Oracle for a normal empty combined pool or
+  validated empty selection, using bounded conversation, recent research titles
+  and actual Oracle labels rather than current unselected bodies or raw graph.
+  It uses the user-supplied prompt and the existing guarded provider selection,
+  validation and failure handling. See `NULL-READING boundary` in
+  [invariants](invariants.md). `EditorialRunnerChecks` (51),
+  `EditorialWorkflowChecks`, `EditorialDesktopChecks`, `EditorialProtocolChecks`,
+  `EditorialGuardChecks`, `EditorialPackageChecks` (15), both editorial adapter checks, `DesktopHostChecks`,
+  `FrontendBoundaryChecks`, `Scryer.Tests` (530), and `TwoCallChecks` pass
+  offline with synthetic fixtures and mocked HTTP. Live providers, model quality,
+  real-vault behavior and native rendering remain unverified.
+  The package fixture's Setext-heading comparisons now normalize line endings;
+  its first Windows run exposed the prior CRLF-sensitive assertion.
+- The backend and CLI distinguish generated Null Readings from
   generated Scry via `EditorialResponseOrigin`; the session preserves it on
   current responses and historical transcript entries. See
   [editorial workflow](editorial-workflow.md) for the exact contract and stage
-  reason distinctions. `EditorialRunnerChecks` (50), `EditorialDesktopChecks`
-  and `EditorialWorkflowChecks` pass offline. The desktop view has not yet been
-  updated to consume the origin; coordinate that work with UX and verify native
-  rendering separately.
+  reason distinctions. The desktop view uses the origin; verify native rendering
+  separately.
 
 ### Editorial workflow revision
 
 - The working tree implements combined recent/fresh selection, bounded Augury
-  previews, question type and evidence state policy, and distinct local Null
+  previews, question type and evidence state policy, and distinct generated Null
   Readings. Fresh search remains capped at 20 but the combined pool is bounded
   by aggregate text and serialization limits, not by 20. Offline
   `EditorialWorkflowChecks` covers the >20 pool, deduplication and preview
@@ -232,7 +262,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Editorial evidence selection and previews
 
-- Desktop presents application-authored Null Readings with a distinct origin-based
+- Desktop presents generated Null Readings with a distinct origin-based
   label in current responses and history. `FrontendBoundaryChecks` passes synthetic
   presentation checks; native rendering and interaction remain unverified.
 - Evaluate candidate ordering and text-budget competition, especially history

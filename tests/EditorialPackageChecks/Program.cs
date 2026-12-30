@@ -395,11 +395,11 @@ void HeadingContext()
     var duplicates = source.Graph.Nodes.Where(n => n.Heading == "Duplicate").ToArray();
     Check(duplicates.Length == 2);
     var context = source.ContextFor(duplicates[0].Key);
-    Check(context.Select(k => source.Graph.Nodes.Single(n => n.Key == k).Heading)
+    Check(context.Select(k => source.Graph.Nodes.Single(n => n.Key == k).Heading.Replace("\r\n", "\n"))
         .SequenceEqual(new[] { "(preamble)", "Parent\n======", "Branch" }));
     Check(source.ContextFor(duplicates[1].Key).SequenceEqual(context));
     var leaf = source.Graph.Nodes.Single(n => n.Heading == "Leaf");
-    Check(source.ContextFor(leaf.Key).Select(k => source.Graph.Nodes.Single(n => n.Key == k).Heading)
+    Check(source.ContextFor(leaf.Key).Select(k => source.Graph.Nodes.Single(n => n.Key == k).Heading.Replace("\r\n", "\n"))
         .SequenceEqual(new[] { "(preamble)", "Parent\n======", "Other" }));
     var runner = new EditorialRunner(source, new ContextGeneration());
     var packet = runner.RunAsync("needle").GetAwaiter().GetResult();

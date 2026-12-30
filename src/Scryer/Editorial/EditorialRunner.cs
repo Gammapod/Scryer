@@ -309,11 +309,15 @@ public sealed class EditorialRunner
         else answer = await ModelCall(stage, () => generation.ComposeAsync(stage, projection.Request, token)).ConfigureAwait(false);
         Guard(token); // A late cancellation never accepts generated output.
         EditorialProjectionBuilder.ValidateAnswer(answer, projection, policy);
+        if (stage == EditorialStage.NullReading && answer.EvidenceState != EditorialEvidenceState.None)
+            throw new EditorialException(EditorialFailure.InvalidProposal);
         if (stage == EditorialStage.Scry && answer.EvidenceState is not (EditorialEvidenceState.Weak or EditorialEvidenceState.Partial or EditorialEvidenceState.Strong))
             throw new EditorialException(EditorialFailure.InvalidProposal);
         Save(Current with
         {
-            Responses = Current.Responses.Add(new(stage, answer.Text, answer.Citations) { Origin = EditorialResponseOrigin.Generated }),
+            Responses = Current.Responses.Add(new(stage == EditorialStage.NullReading ? EditorialStage.Scry : stage,
+                answer.Text, answer.Citations) { Origin = stage == EditorialStage.NullReading ?
+                    EditorialResponseOrigin.NullReading : EditorialResponseOrigin.Generated }),
             Sufficient = stage == EditorialStage.Scry ? answer.Sufficient : Current.Sufficient,
             Interpretation = stage == EditorialStage.Scry ? answer.Interpretation : Current.Interpretation,
             EvidenceState = stage == EditorialStage.Scry ? answer.EvidenceState : Current.EvidenceState
@@ -340,8 +344,6 @@ public sealed class EditorialRunner
                 var candidates = p.Offers.Concat(Research.DirectSections).Distinct().ToImmutableArray();
                 if (candidates.IsEmpty)
                 {
-                    Save(Current with { Responses = Current.Responses.Add(new(EditorialStage.Scry,
-                        "Null Reading: no evidence candidates were found.", []) { Origin = EditorialResponseOrigin.NullReading }) });
                     return Skip(stage, "no_offers");
                 }
                 var projection = Project(stage, candidates, token);
@@ -361,9 +363,6 @@ public sealed class EditorialRunner
                 var (direct, adjacent) = EditorialGraphs.Select(graph, expanded);
                 Save(Current with { Selected = selected, DirectEvidence = expanded, Direct = direct, Adjacent = adjacent,
                     FollowUp = selection.FollowUp, Hypothetical = selection.Hypothetical, QuestionType = selection.QuestionType });
-                if (selected.IsEmpty)
-                    Save(Current with { Responses = Current.Responses.Add(new(EditorialStage.Scry,
-                        "Null Reading: no offered evidence was selected.", []) { Origin = EditorialResponseOrigin.NullReading }) });
                 return selected.IsEmpty ? "empty_selection" : "selection_validated";
             }
             case EditorialStage.Scry:
@@ -411,6 +410,39 @@ public sealed class EditorialRunner
                 var suggestions = policy.RankOracle(graph, research);
                 Save(Current with { Suggestions = suggestions });
                 return suggestions.IsEmpty ? "no_adjacent_candidates" : "ranked_adjacent";
+            }
+            case EditorialStage.NullReading:
+            {
+                var augury = p.Stages.Single(s => s.Stage == EditorialStage.Augury);
+                if (!((augury.Status == StageStatus.Skipped && augury.Reason == "no_offers") ||
+                      (augury.Status == StageStatus.Succeeded && augury.Reason == "empty_selection")))
+                    return Skip(stage, "not_null_reading");
+                var labels = EditorialTopicDisplay.Suggestions(graph, p);
+                var budget = (long)policy.MaxContext - p.Query.Length - augury.Reason.Length - labels.Sum(label => (long)label.Length);
+                if (budget < 0) throw new EditorialException(EditorialFailure.ContextBudget);
+                var titleBuilder = ImmutableArray.CreateBuilder<string>();
+                foreach (var title in Recent.SkipLast(1).Reverse().SelectMany(packet => packet.Selected)
+                    .Select(key => EditorialTopicDisplay.Label(graph, key)).Distinct(StringComparer.Ordinal))
+                    if (title.Length <= budget) { titleBuilder.Add(title); budget -= title.Length; }
+                var historyBuilder = new List<EditorialChat>();
+                foreach (var packet in Recent.SkipLast(1).Where(packet => !packet.IsStaticOpening).Reverse())
+                {
+                    var size = (long)packet.Query.Length + packet.Responses.Sum(response =>
+                        (long)response.Mode.ToString().Length + response.Text.Length + response.Citations.Sum(c => (long)c.Length));
+                    if (size > budget) break;
+                    historyBuilder.Add(new EditorialChat(packet.Turn, packet.Query, packet.Responses));
+                    budget -= size;
+                }
+                historyBuilder.Reverse();
+                var request = new EditorialRequest(p.Query, historyBuilder.ToImmutableArray(), [], [])
+                {
+                    NullReason = augury.Reason, ResearchTitles = titleBuilder.ToImmutable(), OracleLabels = labels
+                };
+                // The same protocol budget applies to injected and provider-backed generators.
+                _ = EditorialJsonProtocol.CreateRequest(stage, request, policy);
+                var projection = new EditorialProjection(stage, request, [], []);
+                await AnswerAsync(stage, projection, token).ConfigureAwait(false);
+                return "answer_validated";
             }
             default: throw new InvalidOperationException("Unknown editorial stage.");
         }

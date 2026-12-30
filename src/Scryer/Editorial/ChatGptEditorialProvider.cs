@@ -125,7 +125,7 @@ public sealed class ChatGptEditorialProvider : IIncrementalEditorialJsonProvider
         Object(input.RootElement);
         Object(schema.RootElement);
         if (String(input.RootElement, "protocol") != EditorialJsonProtocol.Version ||
-            String(input.RootElement, "task") is not ("augury" or "scry" or "apocrypha" or "speculate")) throw Invalid();
+            String(input.RootElement, "task") is not ("augury" or "scry" or "apocrypha" or "speculate" or "null_reading")) throw Invalid();
         var body = JsonSerializer.SerializeToUtf8Bytes(new
         {
             model,

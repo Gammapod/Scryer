@@ -812,7 +812,7 @@ public sealed class SessionWindow : Window
         return line;
     }
 
-    private static string StageLine(EditorialTurnStageOutcome stage)
+    public static string StageLine(EditorialTurnStageOutcome stage)
     {
         var label = stage.Stage switch
         {
@@ -834,7 +834,12 @@ public sealed class SessionWindow : Window
                 _ => "Successful"
             },
             EditorialTurnStageStatus.Skipped => $"Skipped — {ExplainEditorialSkip(stage.Reason)}",
-            EditorialTurnStageStatus.Failed => "Failed",
+            EditorialTurnStageStatus.Failed => stage.Reason switch
+            {
+                "provider_failure" => "Failed — Provider request failed.",
+                "invalid_proposal" => "Failed — Response or request validation failed.",
+                _ => "Failed — Reason unavailable."
+            },
             EditorialTurnStageStatus.Cancelled => "Cancelled",
             _ => "Pending"
         };

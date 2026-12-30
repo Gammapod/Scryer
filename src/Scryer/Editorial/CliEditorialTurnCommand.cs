@@ -47,7 +47,7 @@ public sealed class CliEditorialTurnCommand(
 
         if (!approvedSelections.Contains(identity))
         {
-            output.WriteLine($"Editorial turns in this session send questions, bounded selected package excerpts, and recent editorial chat to {identity}.");
+            output.WriteLine($"Editorial turns in this session send questions, bounded selected package excerpts, recent editorial chat, research titles and Oracle topic labels to {identity}.");
             if (!Confirm("Allow editorial turns to this provider/model for this session? [y/N] ")) return;
             approvedSelections.Add(identity);
         }

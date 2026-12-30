@@ -432,6 +432,8 @@ try
         request.Disclosure.Contains("inquiries", StringComparison.OrdinalIgnoreCase) &&
         request.Disclosure.Contains("graph information", StringComparison.OrdinalIgnoreCase) &&
         request.Disclosure.Contains("conversation history", StringComparison.OrdinalIgnoreCase) &&
+        request.Disclosure.Contains("recent research titles", StringComparison.OrdinalIgnoreCase) &&
+        request.Disclosure.Contains("Oracle topic labels", StringComparison.OrdinalIgnoreCase) &&
         request.Disclosure.Contains("article bodies", StringComparison.OrdinalIgnoreCase),
         "disclosure identifies selection, recipient, shared data, multiple calls and cost");
 

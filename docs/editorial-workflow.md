@@ -41,6 +41,9 @@ superseded by the implementation and invariants.
   uses its title. The view presents offers in Current Offers and experimental
   citation links with accepted responses. Session tests do not establish native
   rendering, interaction or live behavior.
+- The desktop stage display presents recognized sanitized failure reasons and
+  uses a generic fallback for unknown reasons; it does not expose raw provider
+  errors. These messages do not by themselves establish a root cause.
 - `EditorialRunner` owns packet orchestration; `IEditorialSources` supplies
   package-backed search, graph and bodies, and `IEditorialGeneration` supplies
   proposals. The host owns their lifetimes, authorization and provider lease.
@@ -54,7 +57,7 @@ at a time. Hosts must drain accepted work before releasing its resources.
 
 ## State machine and provisional policy
 
-`Dowsing → Augury → Scry → Apocrypha → Speculate → Oracle → terminal`
+`Dowsing → Augury → Scry → Apocrypha → Speculate → Oracle → Null Reading → terminal`
 
 Each stage records pending, running, succeeded, skipped, failed or cancelled
 with a bounded reason. A turn ends completed, partial, failed or cancelled.
@@ -68,19 +71,20 @@ Skipped stages are not successful generated answers.
 | Apocrypha | Requires partial or strong Scry evidence and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. |
 | Speculate | Runs for interpretive questions with non-none evidence, or determinate questions with partial evidence. Its direct evidence is the current selection and context. |
 | Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the recent direct core. Each candidate is assigned to the most recent turn whose directly selected articles connect to it. Newer turns rank first; within a turn, rank by distinct connections to that turn's core, inverse core degree, then stable article path. |
+| Null Reading | Generates only after a normal empty combined pool or validated empty selection and completed Oracle; otherwise skipped. |
 
-An empty combined pool or an empty validated selection produces a deterministic
-Null Reading with different text; operational failures are not Null Readings.
+An empty combined pool or an empty validated selection requests a generated
+Null Reading after Oracle; operational failures are not Null Readings.
 The CLI labels these `[Null Reading]`, rather than `[Scry]`. The session contract
 exposes `EditorialResponseOrigin` on each `EditorialTurnResponse.Origin` and on
-historical `InquiryLine.EditorialOrigin`: `NullReading` is application-authored,
+historical `InquiryLine.EditorialOrigin`: `NullReading` is generated for that outcome,
 `Generated` is a model response (including provisional or interrupted fragments),
 `StaticOpening` is the local opening, and `Unknown` is the safe default for
 externally constructed or older responses. `EditorialOrigin` is null on
 non-editorial transcript lines. Null Readings retain mode `Scry` for compatibility;
 their origin, not their text, identifies them. Current responses and transcript
-lines retain the origin on late attachment. The view has not yet been updated
-to consume it.
+lines retain the origin on late attachment. Provisional Null Reading fragments
+also carry this origin; failed or cancelled fragments are interrupted.
 
 For an ordinarily completed no-evidence turn, Augury is `Skipped` with
 `no_offers` when the **combined** pool is empty; if Augury selected nothing,
@@ -106,26 +110,33 @@ noncooperative dependencies can delay cancellation or drain.
 
 ## Protocol, evidence and validation
 
-`EditorialJsonProtocol` sends `editorial.v1` requests only for Augury, Scry,
-Apocrypha and Speculate. It projects the literal query, ordered prior
+`EditorialJsonProtocol` sends `editorial.v1` requests for Augury, Scry,
+Apocrypha, Speculate and Null Reading. Ordinary requests project the literal query, ordered prior
 conversation, accepted current-turn response prefix, and offered evidence
 handles, titles, headings and text. Conversation and prefixes are untrusted
 context, **not evidence**; prior citations are omitted. Local source identities,
 graphs, permissions and retrieval diagnostics are not sent, but source text
 itself is not scrubbed of authored content.
 
-The input object contains `protocol`, `task`, `query`, `conversation_context`,
+Ordinary input contains `protocol`, `task`, `query`, `conversation_context`,
 `response_prefix` and `evidence`; each offered evidence object has `handle`,
 `title`, `heading` and `text`. Tasks are `augury`, `scry`, `apocrypha` and
-`speculate`. The response shapes are:
+`speculate`. Null Reading instead sends `task: null_reading`, the query,
+`reason`, recent conversation, `research_titles` and the actual ordered
+`oracle_labels`. It sends no current evidence bodies, source identities, raw
+graph, scores, question type or evidence state. Recent titles and conversation
+can be omitted under the aggregate context limit; Oracle labels must all fit.
+Prior conversation may itself contain earlier generated claims and remains
+untrusted context, not evidence. The response shapes are:
 
 ```json
 {"handles":["e1"],"question_type":"determinate"}
 {"text":"A bounded answer.","citations":["e1"],"evidence_state":"partial"}
 {"text":"A creative response.","citations":["e1"]}
+{"text":"A null reading.","citations":[]}
 ```
 
-These are respectively Augury, Scry, and either creative stage. All shown
+These are respectively Augury, Scry, either creative stage, and Null Reading. All shown
 fields are required; question type is null exactly for an empty selection.
 Empty selection and citation arrays are allowed. The response schemas
 use a portable strict subset with no additional properties; cardinality,

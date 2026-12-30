@@ -522,25 +522,38 @@ grounding or disclosure safety.
 
 ### EDITORIAL-DESKTOP-SESSION — Optional in-process editorial capability
 
+Desktop stage failure presentation maps recognized sanitized reason codes to
+fixed explanations and uses a generic fallback for unknown or empty reasons,
+without displaying raw reason strings. `tests/FrontendBoundaryChecks` checks
+`CONTRACT editorial stage failure explanation passed` using synthetic stage
+formatting; it does not establish native rendering or diagnose an actual provider
+failure.
+
 Each current `EditorialTurnResponse.Origin` and accepted transcript
 `InquiryLine.EditorialOrigin` carries `EditorialResponseOrigin`: `Generated`,
 `NullReading`, `StaticOpening`, or safe default `Unknown`. Non-editorial
 transcript entries use null. Null Readings remain mode/response ID Scry for
 compatibility; their explicit origin is authoritative, including on late attach
-and historical transcript entries. Generated provisional and interrupted responses
+and historical transcript entries. Null Reading provisional and interrupted responses
+also retain `NullReading` origin. Other generated provisional and interrupted responses
 have `Generated` origin. The CLI and Desktop render Null Reading with a separate
 label; the Desktop uses origin rather than response text. `tests/FrontendBoundaryChecks`
 checks `CONTRACT Null Reading origin is presented in current and historical responses
 passed` using synthetic presentation fixtures, not native rendering.
 For a normally completed empty pool Augury is skipped `no_offers`; for a validated
 empty selection it succeeds `empty_selection`; Scry skips `no_selected_evidence`.
-Dowsing `no_offers` alone refers only to fresh search. Failure retains failed
-stage/reason and downstream `upstream_failure`, not a Null Reading. Stage
+Dowsing `no_offers` alone refers only to fresh search. After Oracle, a separate
+NullReading stage requests and validates a generated response for either normal
+outcome; it skips on other outcomes. Its failure is reported separately and does
+not create an accepted response. Failure retains failed stage/reason and
+downstream `upstream_failure`, not a Null Reading. Stage
 outcomes are current-turn data, not retained per historical transcript line.
 `tests/EditorialDesktopChecks` checks both null outcomes, current/transcript/late
 attachment, static and generated origin, provisional origin, and synthetic
-provider/search/invalid-selection failures; `tests/EditorialRunnerChecks` checks
-CLI labels and failure reasons. The view has not been changed or visually tested.
+provider/search/invalid-selection failures; `null reading provisional stream retains
+origin` and `null reading stream accepted after validation` cover synthetic
+incremental Null Reading. `tests/EditorialRunnerChecks` checks
+CLI labels and failure reasons. Native presentation has not been visually tested.
 
 Coordinated desktop sessions implement the optional `IEditorialInquirySession`;
 ordinary/offline sessions without an editorial provider report `Unavailable`.
@@ -1357,6 +1370,43 @@ this synthetic runner is not the article-frontmatter authoring schema.
 
 ### EDITORIAL-CORE — Isolated C# packet runner and package adapter
 
+**NULL-READING boundary:** After Oracle has completed or normally skipped, only
+an empty combined pool (`no_offers`) or validated empty selection
+(`empty_selection`) invokes the selected provider. The request contains the
+bounded current query, reason, recent prior conversation, recent selected
+research display titles and the actual ordered Oracle display labels. Titles
+and older conversation may be omitted to fit the context limit; all Oracle
+labels must fit or the stage fails. It sends no current unselected bodies,
+source identities, raw graph, ranking scores, question type or evidence state.
+The response has text and empty citations, with no evidence-state field; normal
+answer validation and provider health, selection, cancellation and recovery
+guards apply. There is no retry or fallback. The user-supplied
+`null_reading.md` prompt is embedded unchanged. Oracle labels and model output
+are not evidence of grounding. `NULL-READING empty outcomes generate after Oracle`
+and `NULL-READING context and separate failures` in `EditorialRunnerChecks`
+exercise synthetic empty outcomes, actual labels, request shape, prompt,
+separate provider/recovery/invalid-output failures and late cancellation.
+The CLI, desktop and workflow tests exercise accepted provenance with synthetic
+generators; these do not establish live provider compatibility, model quality,
+secrecy or native rendering.
+
+The ChatGPT and OpenRouter transport task allowlists include `null_reading`.
+The Null Reading instructions explicitly require empty citations and the configured
+response text limit; the portable schema itself allows string array items and
+runtime validation still enforces empty citations and the UTF-16 limit. Prompt
+instructions do not guarantee that a provider complies. The desktop stage text
+does not expose the raw sanitized `invalid_proposal` reason; the current session
+contract retains it. `tests/EditorialDesktopChecks` checks `mock ChatGPT repeated
+no-fresh-result Null Reading`, the corresponding `mock OpenRouter` check, and
+`mock provider receives each Null Reading once with bounded schema and
+instructions` across two consecutive turns with synthetic prior research and
+mocked streaming HTTP. `mock ChatGPT null errors fail separately without retry`
+checks a fabricated citation, oversized answer and mocked HTTP 400. Before the
+allowlist fix the ChatGPT repeated-turn check failed with `invalid_proposal`
+before reaching mocked HTTP. This reproduces one possible cause of a reported
+live failure; it does not establish the real failure reason or live schema
+compatibility.
+
 Working-tree workflow revision: Augury combines fresh offers with recent direct
 sections, deduplicated by identity, fresh first; prior-only entries have no body
 and at most `MaxItems` fresh entries receive previews. `MaxOffers` limits fresh
@@ -1366,11 +1416,11 @@ direct research. Selected questions have determinate or interpretive type; empty
 selection has null type and evidence state none. Scry supplies weak, partial or
 strong; Apocrypha requires partial or strong and the existing eligibility and
 connectivity gates. Speculate uses current direct evidence for interpretive
-non-none or determinate partial. Empty pool and empty selection produce different
-local Null Readings; errors remain failures. `tests/EditorialWorkflowChecks`
+non-none or determinate partial. Empty pool and empty selection request generated
+Null Readings after Oracle; errors remain failures. `tests/EditorialWorkflowChecks`
 covers synthetic reselection, history-only preview, more than 20 candidates,
 overlap deduplication, the eight-preview boundary, policy table, wire parsing,
-both Null Readings and provider failure. `EditorialRunnerChecks` (50),
+both Null Readings and provider failure. `EditorialRunnerChecks` (51),
 `EditorialProtocolChecks` (10), `EditorialGuardChecks` (11),
 `EditorialChatGptChecks` (13), `EditorialOpenRouterChecks` (10),
 `EditorialPackageChecks` (15), `EditorialDesktopChecks`, and `DesktopHostChecks`
@@ -1404,7 +1454,7 @@ degrees, and ordinal article path. Each article appears at most once, with at
 most five results; an empty selection leaves earlier research eligible. Edges
 are undirected for this purpose; duplicate relationships and self-links do not
 increase degree. These are navigation heuristics, not relevance or factual claims.
-The C# runner visits six stages in order, records skip/failure reasons and keeps
+The C# runner visits seven stages in order, records skip/failure reasons and keeps
 immutable running/terminal packets as its history. Recent/chat/research views are
 derived; response prefixes are context, not evidence. Deterministic policies and
 bounded projections are separate from source and generation adapters. Article
@@ -1421,10 +1471,11 @@ not protect against hostile file replacement. Dispose the adapter after the
 runner finishes; the runner does not own its adapters.
 
 **Verification:** `dotnet run --project tests/EditorialRunnerChecks`
-passes 50 named checks. Key traces:
+passes 51 named checks. Key traces:
 
-- Order and judgments: `six stages execute in fixed order`,
-  `no evidence and empty selection skip generation`,
+- Order and judgments: `editorial stages execute in fixed order`,
+  `NULL-READING empty outcomes generate after Oracle`,
+  `NULL-READING context and separate failures`,
   `evidence states and invalid enum rejection`.
 - Validation and budgets: `selection handles must be offered unique and bounded`,
   `answers reject invalid citations empty unsafe and copied bodies`,

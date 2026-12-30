@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace Scryer.Editorial;
 
-public enum EditorialStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle }
+public enum EditorialStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle, NullReading }
 public enum StageStatus { Pending, Running, Succeeded, Skipped, Failed, Cancelled }
 public enum TurnStatus { Running, Completed, Partial, Failed, Cancelled }
 public enum Judgment { Unknown, False, True }
@@ -60,7 +60,12 @@ public sealed record OfferedEvidence(string Handle, string Title, string Heading
 // Data only. Provider adapters must label conversation/prefix as untrusted context,
 // not evidence; they must not serialize local Projection.Source/graph/metadata.
 public sealed record EditorialRequest(string Query, ImmutableArray<EditorialChat> History,
-    ImmutableArray<EditorialResponse> ResponsePrefix, ImmutableArray<OfferedEvidence> Evidence);
+    ImmutableArray<EditorialResponse> ResponsePrefix, ImmutableArray<OfferedEvidence> Evidence)
+{
+    public string? NullReason { get; init; }
+    public ImmutableArray<string> ResearchTitles { get; init; } = [];
+    public ImmutableArray<string> OracleLabels { get; init; } = [];
+}
 public sealed record SelectionProposal(ImmutableArray<string> Handles, Judgment FollowUp, Judgment Hypothetical)
 {
     public EditorialQuestionType? QuestionType { get; init; }

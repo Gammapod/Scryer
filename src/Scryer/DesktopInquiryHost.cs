@@ -61,7 +61,8 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         "multiple downstream provider calls during an inquiry. " +
         "Inquiries, selected excerpts or full article bodies, graph information, and conversation history " +
         "may be sent to the selected provider, OpenAI or OpenRouter. The optional editorial-turn workflow makes " +
-        "multiple provider calls and keeps a separate in-memory packet history that may also be sent. " +
+        "multiple provider calls and keeps a separate in-memory packet history that may also be sent, " +
+        "including recent research titles and Oracle topic labels. " +
         "Usage may be paid or count against your plan. " +
         "Availability, model behavior, accuracy, and cost are not guaranteed. " +
         "Provider settings can manage accounts and discover models; discovery requires separate authorization. " +
