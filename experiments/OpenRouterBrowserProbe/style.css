@@ -1,0 +1,5 @@
+body { color: #e1f4e2; background: #101b17; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 48rem; margin: 1.5rem auto; padding: 0 1rem; }
+button { font: inherit; padding: .5rem .8rem; margin: .3rem .5rem .3rem 0; }
+input { font: inherit; padding: .4rem; max-width: 100%; }
+#status { white-space: pre-wrap; }

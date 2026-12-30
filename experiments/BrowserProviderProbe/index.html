@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Scryer browser callback probe</title>
+  <link rel="stylesheet" href="probe.css">
+</head>
+<body>
+  <main>
+    <h1>Browser callback probe</h1>
+    <p>Local simulation only: no provider, account, credential, or network request is involved.</p>
+    <p id="context"></p>
+    <button id="start" type="button">Test simulated sign-in popup</button>
+    <button id="cancel" type="button" disabled>Cancel test</button>
+    <p id="status" role="status" aria-live="polite">Ready.</p>
+    <p>This checks a same-origin popup and dummy callback only. It does not test OpenRouter, a real OAuth redirect, or provider CORS.</p>
+  </main>
+  <script type="module" src="probe.js"></script>
+</body>
+</html>

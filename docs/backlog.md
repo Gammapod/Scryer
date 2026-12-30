@@ -14,9 +14,113 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `ae96cd0` — Evidence now also sends parent sections.
+**Latest existing commit:** `83663ec` — Changed citations to be more useful.
 
 ## Now
+
+### Distribution experiment
+
+- First local Windows x64 feedback test: compiled only `tests/fixtures/example`
+  and published a self-contained desktop ZIP under `artifacts/distribution-spike`.
+  It is an unsigned synthetic test, not a release. `BundledPreparationChecks`,
+  `DesktopHostChecks` and `FrontendBoundaryChecks` passed with offline fixtures;
+  the published executable, clean-machine operation, native UI and providers
+  remain unverified. No provider calls were made.
+- The pinned SDK selected runtime pack 10.0.11 for the initial script build.
+  A separate manual publish explicitly requested 10.0.16; its restore assets
+  record that runtime pack. The existing bundling script does not enforce a
+  patched runtime. Independently verify the embedded runtime and remedy the
+  packaging workflow before distribution; the earlier unpatched output is not
+  for distribution. Restore can access the network.
+- Follow the user's initial offline packaged-app test with provider setup
+  verification and a browser feasibility spike. Web host, browser-compatible provider flows,
+  itch channels and butler publishing are not implemented. Review authorized
+  content, dependency advisories, licenses and signing before a public build.
+- User requested prioritizing browser provider setup feasibility before any
+  substantial shared-UI refactor. Investigate provider-supported browser OAuth,
+  browser requests and itch embedding separately; do not use credentials or make
+  provider requests without explicit authorization. A production architecture,
+  backend or provider choice has not been decided.
+- Initial investigation: both current desktop OAuth flows depend on loopback
+  listeners and native credential stores, neither usable as-is in a browser.
+  OpenRouter documents an HTTPS-callback PKCE flow and warns against persisting
+  its spend-capable key in browser storage. Its documented flow does not establish
+  CORS or callback behavior in an itch embed. itch hosts HTML games in an iframe.
+  Ordinary ChatGPT plan sign-in for a third-party browser app is not established;
+  ChatGPT and OpenAI API billing are separate. No real OAuth or provider calls
+  were made. The user has an OpenRouter account and is creating a private itch
+  project. A static `experiments/BrowserProviderProbe` ZIP tests only a
+  credential-free same-origin dummy popup and callback, including synthetic
+  origin/source/state/cancel checks in `probe-checks.cjs` (passed with Node).
+  The user reports the same-origin dummy popup and callback passed in a Chrome
+  itch embed. This is one browser and upload, not evidence of real provider
+  redirects, CORS, credential security or inference. `html-classic.itch.zone`
+  is the observed frame origin, not a per-project security guarantee. A real
+  OAuth attempt may create a remote spend-capable key and needs explicit
+  authorization and a separate credential-handling design.
+- User explicitly approved a real OpenRouter sign-in probe, with no inference.
+  `experiments/OpenRouterBrowserProbe` is a disposable static PKCE popup/callback
+  and separately activated exchange, with transient in-memory handling and
+  manual remote revocation guidance. The Node `probe-checks.cjs` passed against
+  synthetic state, code, key and mocked fetch; this does not establish real
+  OAuth, CORS, iframe behavior or security. The user must check remote keys
+  even on an ambiguous failure. The experiment requests but cannot guarantee
+  a one-hour expiry and $1 limit; confirm in the provider UI.
+- The user reports opening the live OpenRouter authorization from the private
+  itch embed, signing in, observing one-hour/$1 defaults and revoking the test
+  key. The user also confirms the matching callback and successful code exchange
+  displayed by the probe, with screenshots. This is one user-observed Chrome
+  session on the private itch embed, and evidence that this exchange endpoint
+  worked from that origin then; it does not establish inference CORS/streaming,
+  other browsers, safe persistent credential storage or production security.
+  The user then authorized one final OpenRouter experiment: one separately
+  initiated streaming inference with a fixed synthetic prompt and an exact
+  user-entered model, with no automatic retry. The updated disposable probe
+  retains the issued key in memory for at most five minutes before that action
+  and drops its reference after the attempt; it cannot securely erase strings.
+  `OpenRouterBrowserProbe/probe-checks.cjs` passes mocked exchange and stream
+  checks, not live inference or security. The user reports the same generic
+  failure or incomplete-stream message with `prime-intellect/intellect-4:free`
+  and `langchain/raven-1:free`. The probe suppresses error details; this does
+  not distinguish CORS, HTTP/provider rejection, model availability, timeout,
+  stream shape, output limits or parser assumptions. The user designated this
+  the final OpenRouter test and confirms the keys were revoked; do not assume
+  further live requests are authorized. Offline inspection found the probe
+  requires both `stop` and `[DONE]` and uses a 32-token budget, while Scryer's
+  editorial adapter accepts either termination indication and requests 3,072
+  tokens with a structured schema. These differences could affect outcomes but
+  do not establish the cause of either reported failure.
+- User reports the extracted synthetic executable opened the bundled package
+  with their existing ChatGPT selection; the display described the connection as
+  not verified. The separate `--offline` launcher opened without a provider,
+  settings or enabled editorial input, consistent with the documented offline
+  host. The user subsequently reports a successful live ChatGPT inquiry,
+  citation and Further Exploration follow-ups, and Null Reading in this package.
+  This is one user-reported provider session with a synthetic fixture; it does
+  not establish fresh-account setup, other providers or clean-machine behavior.
+  The packaged UI displayed `VERSION UNAVAILABLE` despite the opening showing
+  v0.6.0; the view hard-codes the placeholder separately from the host's version.
+  UI messaging for explicit offline mode is unclear.
+- `experiments/BrowserHello` is a standalone static Avalonia 11.3.7 browser
+  hello-world, without engine, vault or provider. Installed the .NET `wasm-tools`
+  workload (10.0.16) and restored dependencies; Release build and publish succeeded.
+  The user reports the published page rendered and its interaction button worked.
+  The spike now embeds the compiled example fixture and has a browser-side
+  read-only SQLite integrity and FTS5 query button. Release publish succeeded
+  with WASM0001 warnings about unsupported varargs `sqlite3_db_config` calls;
+  the user reports the browser integrity and FTS5 check passed. A new button
+  invokes the actual `SqliteKnowledgeSearch` on the synthetic fixture; publish
+  succeeded after disabling SDK self-contained executable-reference validation
+  for this experiment, with IL2026 trimming warnings for search JSON decoding
+  as well as WASM0001. The user reports Scryer search failed with the generic
+  package-unavailable error; that wrapper masks multiple possible causes. The
+  next diagnostic build experimentally enables JSON reflection and adds separate
+  schema, exact search SQL, JSON and empty-query probes. The user reports that
+  this build passed Scryer search and all displayed probes in their browser.
+  Reflection configuration is a plausible explanation, not a proven root cause
+  or evidence that the trimmed application is generally safe.
+  This does not establish general search behavior, a suitable production project
+  boundary, the shared view, provider support or itch hosting.
 
 ### Editorial failure visibility
 

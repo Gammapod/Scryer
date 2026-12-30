@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>OpenRouter sign-in experiment</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>OpenRouter sign-in experiment</h1>
+    <p>This is an experimental, private test—not Scryer. It contacts OpenRouter only after you choose to continue. After sign-in, a separate button sends one synthetic prompt to the exact model you enter; it can consume credits.</p>
+    <p>Authorizing and exchanging can create a <strong>spend-capable key</strong>. The test does not save or display it. Closing this page does not revoke it: review and revoke the test key in your OpenRouter account afterward, even if the test fails or is interrupted.</p>
+    <p>The browser, extensions, itch hosting, and scripts sharing this origin are part of the trust boundary. This probe is not a security guarantee. No Scryer vault content is used.</p>
+    <button id="start" type="button">1. Open OpenRouter authorization</button>
+    <button id="exchange" type="button" disabled>2. Exchange authorization code</button>
+    <p><label for="model">Exact OpenRouter model ID (check pricing before use):</label>
+      <input id="model" type="text" autocomplete="off" maxlength="256" placeholder="provider/model"></p>
+    <p>Test prompt: <code>Reply with OK.</code></p>
+    <button id="inference" type="button" disabled>3. Send one test inference</button>
+    <button id="cancel" type="button" disabled>Cancel and discard</button>
+    <p id="status" role="status" aria-live="polite">Ready. No request has been made.</p>
+    <p>After the test, check your OpenRouter key management page for a new key labeled <strong>Scryer browser test</strong> and revoke it there. Do not paste keys or authorization codes into chat.</p>
+  </main>
+  <script type="module" src="probe.js"></script>
+</body>
+</html>
