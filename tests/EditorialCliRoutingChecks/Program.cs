@@ -1,5 +1,6 @@
 using ScourStore;
 using Scryer;
+using Scryer.Editorial;
 
 static void Check(bool condition, string message)
 {
@@ -11,8 +12,28 @@ var output = new StringWriter();
 var parser = new RecordingParser();
 var lookup = new RecordingLookup();
 var editorial = new List<string>();
+var exports = 0;
 var records = RecordStore.FromPlaintext([new("a", "public.log", "log", "north", "exact\nbody\n")]).CreateSession();
-var shell = new Shell(output, parser, lookup, records: records, editorialTurn: editorial.Add, editorialCli: true);
+var shell = new Shell(output, parser, lookup, records: records, editorialTurn: editorial.Add, editorialCli: true,
+    editorialExport: () => exports++);
+shell.Execute("export");
+Check(exports == 1 && editorial.Count == 0, "export routes locally without an inquiry");
+var cancelledOutput = new StringWriter();
+var cancelledExport = new CliEditorialTurnCommand(() => throw new Exception("source accessed"),
+    () => throw new Exception("provider accessed"), () => throw new Exception("health accessed"),
+    new StringReader("\n"), cancelledOutput);
+cancelledExport.Export();
+Check(cancelledOutput.ToString().Contains("cancelled") && !cancelledOutput.ToString().Contains("Export choice"),
+    "single-scope export cancels without accessing sources or provider");
+var disclosureOutput = new StringWriter();
+var disclosureExport = new CliEditorialTurnCommand(() => throw new Exception("source accessed"),
+    () => throw new Exception("provider accessed"), () => throw new Exception("health accessed"),
+    new StringReader("\n"), disclosureOutput);
+disclosureExport.Export();
+var disclosure = disclosureOutput.ToString();
+Check(disclosure.Contains("SENSITIVE") && disclosure.Contains("questions, answers") &&
+    disclosure.Contains("secrets") && disclosure.Contains("not exact wire") &&
+    disclosure.Contains("cancelled"), "packet export discloses sensitive content before path and cancellation writes nothing");
 
 shell.Execute("  What is the lantern?  ");
 shell.Execute("editorial_scry A second question");

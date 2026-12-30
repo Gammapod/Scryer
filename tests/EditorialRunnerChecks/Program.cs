@@ -38,7 +38,9 @@ var checks = new (string Name, Func<Task> Run)[]
     ("USAGE opt-in call schema failure and cancellation", Checks.UsageCalls),
     ("USAGE selected adapter identity and unsafe model", Checks.UsageIdentity),
     ("METRICS rolling snapshot and privacy", Checks.MetricsRolling),
-    ("METRICS failure cancellation and disabled", Checks.MetricsFailures),
+    ("EXPORT retained packets metrics and create-only save", Checks.Export),
+    ("EXPORT running snapshot is detached", Checks.ExportRunning),
+    ("METRICS failure and cancellation", Checks.MetricsFailures),
     ("METRICS selected identity without stderr", Checks.MetricsIdentity),
     ("METRICS optional usage is per call", Checks.MetricsUsage),
     ("USAGE invalid diagnostic element is nonfatal", Checks.UsageInvalidElement),
@@ -98,6 +100,68 @@ return failures == 0 ? 0 : 1;
 
 static class Checks
 {
+    public static async Task Export()
+    {
+        var previous = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
+        Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [Fixtures.Key("A", 1)];
+        EditorialRunner runner;
+        try { runner = new EditorialRunner(source, new Generator()); }
+        finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", previous); }
+        runner.Initialize("private opening text");
+        for (var i = 1; i <= 12; i++)
+            await runner.RunAsync($"private question {i} \" <untrusted>");
+        var snapshot = runner.ExportSnapshot;
+        if (snapshot.Schema != 2 || snapshot.Packets.Length != 13 || snapshot.Metrics.RecentTurns.Length != 10)
+            throw new Exception("Export missed retained packets or window changed.");
+        var firstTurn = snapshot.Packets[1];
+        if (firstTurn.GetProperty("Query").GetString() != "private question 1 \" <untrusted>" ||
+            firstTurn.GetProperty("Metrics").GetProperty("Turn").GetInt32() != 1 ||
+            !firstTurn.GetProperty("Responses").EnumerateArray().Any(r =>
+                r.GetProperty("Text").GetString() == "This is an original synthetic response for the offline fixture.") ||
+            firstTurn.GetProperty("Projections").GetArrayLength() == 0 ||
+            !firstTurn.GetProperty("Projections").GetRawText().Contains("Synthetic source body", StringComparison.Ordinal) ||
+            snapshot.Packets[12].GetProperty("Metrics").GetProperty("Turn").GetInt32() != 12)
+            throw new Exception("Retained questions, responses, projections or older metrics missing.");
+        var directory = Path.Combine(Path.GetTempPath(), "scryer-export-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var path = Path.Combine(directory, "export.json");
+            EditorialExportFile.SaveNew(path, snapshot);
+            var first = File.ReadAllText(path);
+            try { EditorialExportFile.SaveNew(path, snapshot); throw new Exception("Overwrote destination."); }
+            catch (IOException) { }
+            if (File.ReadAllText(path) != first || Directory.GetFiles(directory).Length != 1)
+                throw new Exception("Destination changed or temporary file remained.");
+            using var document = JsonDocument.Parse(first);
+            if (document.RootElement.GetProperty("Packets")[1].GetProperty("Query").GetString()
+                != "private question 1 \" <untrusted>") throw new Exception("Untrusted text changed.");
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+    public static async Task ExportRunning()
+    {
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [Fixtures.Key("A", 1)];
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<SelectionProposal>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var generator = new Generator { Select = (_, _) => { entered.SetResult(); return release.Task; } };
+        var runner = new EditorialRunner(source, generator);
+        runner.Initialize("opening");
+        var pending = runner.RunAsync("running question");
+        await entered.Task;
+        var captured = runner.ExportSnapshot;
+        if (captured.Packets[1].GetProperty("Status").GetString() != "Running" ||
+            captured.Packets[1].GetProperty("Metrics").ValueKind != JsonValueKind.Null)
+            throw new Exception("Running packet was misrepresented.");
+        release.SetResult(new(["e1"], Judgment.Unknown, Judgment.Unknown) { QuestionType = EditorialQuestionType.Interpretive });
+        await pending;
+        if (captured.Packets[1].GetProperty("Status").GetString() != "Running" ||
+            runner.ExportSnapshot.Packets[1].GetProperty("Status").GetString() == "Running")
+            throw new Exception("Snapshot changed after capture.");
+    }
     internal static async Task OpeningGuardedHistory()
     {
         var source = Fixtures.Create(Enumerable.Range(0, 12)
@@ -338,6 +402,9 @@ static class Checks
             Equal(EditorialMetricTurnCompletion.Interrupted, interrupted.Completion);
             True(interrupted.Outcome is null && snapshot.TurnDuration is null);
             True(!JsonSerializer.Serialize(snapshot).Contains("private"));
+            var exported = runner.ExportSnapshot.Packets.Single();
+            Equal("private query", exported.GetProperty("Query").GetString());
+            Equal("Interrupted", exported.GetProperty("Metrics").GetProperty("Completion").GetString());
         }
         finally { Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", prior); }
     }
@@ -428,7 +495,7 @@ static class Checks
         var prior = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
         try
         {
-            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", null);
             var runner = new EditorialRunner(Fixtures.Basic(), new IncrementalGenerator());
             var opening = runner.Initialize("Opening.");
             True(opening.Metrics is null);
@@ -466,11 +533,6 @@ static class Checks
         try
         {
             Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", null);
-            var disabled = new EditorialRunner(Fixtures.Basic(), new Generator());
-            await disabled.RunAsync("private");
-            True(disabled.Packets.Single().Metrics is null);
-            True(!disabled.Metrics.Enabled && disabled.Metrics.RecentCompletedTurns.IsEmpty);
-            Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
             var failed = new EditorialRunner(Fixtures.Basic(), new Generator
             {
                 Select = (_, _) => Task.FromException<SelectionProposal>(new Exception("SECRET"))

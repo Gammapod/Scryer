@@ -10,6 +10,43 @@ if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
 
+if (EditorialExportPresentation.CanSave(false, false) ||
+    EditorialExportPresentation.CanSave(true, true) ||
+    !EditorialExportPresentation.CanSave(true, false) ||
+    !EditorialExportPresentation.PacketScope.Contains("All retained turn packets") ||
+    !EditorialExportPresentation.Disclosure.Contains("cloud-synchronized") ||
+    !EditorialExportPresentation.Disclosure.Contains("never overwritten") ||
+    !EditorialExportPresentation.Disclosure.Contains("questions, answers, excerpts, source identifiers and provider information") ||
+    !EditorialExportPresentation.Disclosure.Contains("in-progress packet with null metrics") ||
+    !EditorialExportPresentation.Disclosure.Contains("secrets") ||
+    !EditorialExportPresentation.Disclosure.Contains("not a capture of exact wire") ||
+    !EditorialExportPresentation.SupportsSnapshot(new EditorialExportSnapshot(2,
+        new EditorialMetricsSnapshot(false, 0, [], null, null), [])) ||
+    EditorialExportPresentation.SupportsSnapshot(new EditorialExportSnapshot(1,
+        new EditorialMetricsSnapshot(false, 0, [], null, null), [])))
+    throw new Exception("Export requires explicit scope and accurately discloses unavailable capture and save risks.");
+Console.WriteLine("CONTRACT export scope and disclosure presentation passed");
+
+var exportDirectory = Path.Combine(Path.GetTempPath(), "scryer-frontend-export-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(exportDirectory);
+try
+{
+    var exportPath = Path.Combine(exportDirectory, "session.json");
+    var packet = System.Text.Json.JsonSerializer.SerializeToElement(new { Question = "synthetic question", Metrics = (string?)null });
+    var exportSnapshot = new EditorialExportSnapshot(2, new EditorialMetricsSnapshot(false, 0, [], null, null), [packet]);
+    EditorialExportFile.SaveNew(exportPath, exportSnapshot);
+    var saved = File.ReadAllText(exportPath);
+    if (!saved.Contains("synthetic question") || !saved.Contains("\"Packets\""))
+        throw new Exception("Synthetic packet must be included in the exported snapshot.");
+    var rejected = false;
+    try { EditorialExportFile.SaveNew(exportPath, exportSnapshot); }
+    catch (IOException) { rejected = true; }
+    if (!rejected || File.ReadAllText(exportPath) != saved)
+        throw new Exception("Export must not replace an existing file.");
+}
+finally { Directory.Delete(exportDirectory, true); }
+Console.WriteLine("CONTRACT synthetic packet export is create-only passed");
+
 if (EditorialResponsePresentation.Label(EditorialResponseMode.Scry, EditorialTurnResponseStatus.Provisional) !=
         "[SCRY] · UNVALIDATED" ||
     EditorialResponsePresentation.Label(EditorialResponseMode.Apocrypha, EditorialTurnResponseStatus.Accepted) !=
@@ -303,6 +340,9 @@ if (!string.Join("\n", EditorialMetricsPresentation.Build(null, false, false).In
     !string.Join("\n", EditorialMetricsPresentation.Build(metrics with { Enabled = false }, true, false).Introduction).Contains("disabled or unavailable") ||
     !string.Join("\n", EditorialMetricsPresentation.Build(metrics with { Comparison = metrics.Comparison! with { Latest = null } }, true, false).Introduction).Contains("No ended"))
     throw new Exception("Metrics availability and empty states must be explicit.");
+if (string.Join("\n", EditorialMetricsPresentation.Build(metrics with { Enabled = false }, true, false).Introduction)
+    .Contains("SCRYER_EDITORIAL_METRICS", StringComparison.Ordinal))
+    throw new Exception("Metrics availability must not suggest obsolete environment configuration.");
 Console.WriteLine("CONTRACT editorial metrics report states and values passed");
 
 var graphTurns = new[]

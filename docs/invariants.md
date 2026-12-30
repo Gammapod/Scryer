@@ -81,19 +81,18 @@ the ordered full intro, session logging, warnings and startup failure. These
 checks use synthetic sources, hosts and providers. They do not establish native
 rendering, live sign-in, live provider compatibility, grounding or secrecy.
 
-### EDITORIAL-METRICS — Optional session-local recent-turn report
+### EDITORIAL-METRICS — Session-local recent-turn report
 
-Set `SCRYER_EDITORIAL_METRICS=1` before constructing the editorial runner to
-collect per-turn metrics independently of both stderr experiments.
-It is disabled by default. `IEditorialMetricsSession.EditorialMetrics` on the
+Editorial runners collect per-turn metrics by default, independently of both
+stderr experiments; `SCRYER_EDITORIAL_METRICS` is no longer required or read.
+`IEditorialMetricsSession.EditorialMetrics` on the
 desktop session and its settings coordinator returns a detached snapshot; callers
 can read it after attaching or later, but it does not publish change notifications.
 Each ended runner turn's immutable packet owns its optional finalized metrics;
 the rolling report is derived from packet history. Static opening, pre-packet
 rejection and in-progress packets have no finalized metrics. Packet history has
-no retention cap, so enabled metrics remain in memory beyond the report window,
-until the runner/session is released; disabling collection leaves them absent.
-It retains at most ten ended runner turns, including failed and cancelled
+no retention cap, so metrics remain in memory beyond the report window,
+until the runner/session is released. The report retains at most ten ended runner turns, including failed and cancelled
 turns and unexpectedly interrupted turns; pre-packet rejection and in-progress turns
 are excluded. `RecentTurns` exposes that window with `Completion` and nullable
 final `Outcome`. An exception escaping after packet creation marks the entry
@@ -123,8 +122,8 @@ Stages with no observation are omitted. These do not measure
 rendering or isolate network latency. No question, response, source, exception,
 credential or path is intentionally retained; timing, usage and selected model
 still reveal activity and configuration, and this is not a privacy guarantee.
-The report lives only as long as the session/runner and is not persisted by the
-application. Collection and snapshot failures are nonfatal; a failed snapshot
+The report lives only as long as the session/runner unless explicitly exported as
+described under EDITORIAL-EXPORT. Collection and snapshot failures are nonfatal; a failed snapshot
 returns disabled. The experimental desktop Turn metrics button in Debug opens a
 panel that pulls this contract on opening and refresh, and after awaited editorial
 submissions and offer selections. Its stage table compares the latest ended turn
@@ -146,7 +145,7 @@ rolls forward. An expandable secondary total
 duration bar chart presents recent ended turns with durations and outcome text;
 bars start at zero and scale to the longest shown.
 Expandable recent-turn details include failed and interrupted turns. There is no
-export or new provider call. No automatic
+new provider call. No automatic
 notification is supplied for changes from another attachment. It is not telemetry.
 
 The optional `Comparison` provides the latest ended turn and a baseline of
@@ -164,7 +163,7 @@ Disabled snapshots have null `Comparison`; enabled empty snapshots have a null
 latest and an empty baseline.
 
 **Tests:** `tests/EditorialRunnerChecks` checks `METRICS rolling snapshot and
-privacy`, `METRICS failure cancellation and disabled`, `METRICS optional usage
+privacy` (including twelve turns with the environment variable unset), `METRICS failure and cancellation`, `METRICS optional usage
 is per call`, and `METRICS selected identity without stderr`;
 `tests/EditorialDesktopChecks` checks `late attachment
 reads session-local metrics`. These are synthetic or mocked checks, not live
@@ -186,6 +185,47 @@ chart decoration hit-test settings, not native input, rendering or contrast.
 `tests/EditorialRunnerChecks` checks `METRICS latest versus preceding baseline`
 with synthetic timestamps, partial usage, eviction, failures, interruption and
 ambiguous multiple calls; it does not establish live fragment timing or rendering.
+
+### EDITORIAL-EXPORT — Explicit local diagnostic save
+
+The CLI `export` command and desktop Debug controls' Export session dialog offer
+retained editorial packets and metrics. Schema-2 JSON contains the complete
+serialized retained packet objects at the snapshot boundary, including the
+static opening, questions, accepted responses and citations, stage outcomes and
+diagnostic references, projections and source excerpts, source identities and
+graphs, policy, provider selection, and each packet's own optional metrics.
+The separate `Metrics` report remains bounded to the latest ten ended turns;
+packet metrics are not limited to that report window. Collection is on by default,
+and missing values are not zero.
+
+The runner captures one immutable packet-list version before serializing; a
+concurrent turn can therefore appear at an intermediate stage, including after
+a terminal status but before finalized metrics are attached. In-progress
+metrics are not exported. Interrupted turns retain any packet and finalized
+interrupted metrics actually recorded. Pre-packet rejections, display-only
+provisional fragments, discarded or rejected proposals, and unretained transport
+payloads are absent. Packets and projections are not exact wire transcripts,
+and the export is not a complete record of every provider interaction.
+All packet content is untrusted and can contain sensitive text, including
+secrets entered by a user or present in source material, model output or
+misconfigured identifiers; there is no redaction or confidentiality guarantee.
+Review before sharing and do not execute or blindly trust exported content.
+
+The user is told the scope and chooses the path explicitly. Saving creates a private
+same-directory temporary file, flushes it, and moves it without overwriting an
+existing destination; Unix creation requests user-only permissions. Windows
+permissions follow the directory. Direct UNC and Windows mapped network paths
+are rejected, but mounts and synchronized folders may transmit files and are
+not reliably detected. A crash may leave the temporary file; filesystem power-loss
+durability, hostile directory races and confidentiality are not established.
+No export operation makes a provider request. Saving is synchronous.
+
+**Tests:** `EditorialRunnerChecks` checks `EXPORT retained packets metrics and
+create-only save` with twelve synthetic turns and `EXPORT running snapshot is
+detached`. `EditorialCliRoutingChecks` checks local routing, sensitive disclosure,
+cancellation and the single export scope. `FrontendBoundaryChecks` checks synthetic scope
+and disclosure presentation. These do not establish native dialogs, arbitrary
+filesystem behavior, live provider output or a confidentiality audit.
 
 ### EDITORIAL-TIMING — Opt-in local structured timing experiment
 

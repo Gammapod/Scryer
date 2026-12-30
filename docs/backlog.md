@@ -273,19 +273,25 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Editorial timing experiment
 
-- The opt-in collector now attaches finalized per-turn metrics to immutable
+- The default collector attaches finalized per-turn metrics to immutable
   editorial packets, including interrupted turns, and derives the existing
   ten-ended-turn report from them. Packet history is uncapped, so metrics remain
   in memory beyond the rolling display. Static openings, in-progress turns and
-  disabled collection have no metrics. Offline `EditorialRunnerChecks` (51),
+  collection failures have no metrics. Offline `EditorialRunnerChecks` (51),
   `EditorialDesktopChecks` and `FrontendBoundaryChecks` pass with synthetic
   fixtures and mocked HTTP. Native rendering and live providers remain unverified.
   See `EDITORIAL-METRICS` for boundaries.
-- Future export should offer a choice of metrics/turn results, exact prompts and
-  responses, or both. No export is implemented; exact provider prompt/response
-  capture may require separate work and a disclosure, consent and retention design.
-  Existing packet projections are not a guarantee of exact wire payloads.
-- An opt-in in-memory recent-turn metrics snapshot is available through
+- CLI and desktop offer an explicit create-only sensitive export of retained
+  editorial packets, including actual results, projections, and all retained
+  packet-associated metrics rather than just the ten-turn report. Existing packet
+  projections are not exact wire payloads. In-flight packets may be partial and metrics
+  absent; unretained provider output and pre-packet rejections are not captured.
+  See `EDITORIAL-EXPORT` for privacy, interruption and filesystem boundaries.
+  Offline `EditorialRunnerChecks` (53), `EditorialCliRoutingChecks`,
+  `EditorialDesktopChecks` and `FrontendBoundaryChecks` pass with synthetic
+  fixtures; native dialog interaction remains unverified. The user reported a
+  successful short export; the exported file was not inspected.
+- An in-memory recent-turn metrics snapshot is available through
   `IEditorialMetricsSession` independently of stderr; see `EDITORIAL-METRICS`
   for its ten-turn window, backend-calculated stage/call aggregates, interrupted
   turn status, pull interface, test trace and limitations. The desktop Debug
@@ -302,7 +308,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   include a historical selection, and stage durations can include observed skipped
   or failed stages. A selection may expire as the window rolls forward. Points
   also have hover tooltips. The charts use the existing bounded ten-ended-turn snapshot,
-  make no new provider calls, and have no export. The view refreshes after editorial actions; synthetic
+  make no new provider calls. The view refreshes after editorial actions; synthetic
   `FrontendBoundaryChecks` includes `CONTRACT turn duration chart presentation
   passed`, `CONTRACT stage duration line chart points passed`, and
   `CONTRACT selected stage point details passed`.

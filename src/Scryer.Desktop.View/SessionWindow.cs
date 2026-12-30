@@ -212,6 +212,12 @@ public sealed class SessionWindow : Window
         debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(themePicker);
         debugHeading.Children.Add(metricsButton);
+        if (session is IEditorialExportSession exportSession)
+        {
+            var exportButton = new Button { Content = "Export session" };
+            exportButton.Click += async (_, _) => await new EditorialExportWindow(exportSession).ShowDialog(this);
+            debugHeading.Children.Add(exportButton);
+        }
         var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
         var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
             BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0), Child = debugContent };

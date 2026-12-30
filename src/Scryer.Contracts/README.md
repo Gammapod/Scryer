@@ -135,9 +135,9 @@ Detailed host integration behavior and limitations are in
 When the session implements `IEditorialMetricsSession`, read its
 `EditorialMetrics` property to pull a detached, session-local snapshot after
 attachment or later. It does not publish notifications; refresh explicitly,
-including after awaited editorial actions. Collection is disabled by default:
-set `SCRYER_EDITORIAL_METRICS=1` before constructing the editorial runner.
-Disabled or failed snapshots report `Enabled == false`.
+including after awaited editorial actions. Editorial runners collect metrics by
+default, without an environment flag. Unavailable or failed snapshots report
+`Enabled == false`.
 
 The bounded window contains up to ten ended runner turns, including failed,
 cancelled and interrupted turns; in-progress and pre-packet rejections are not

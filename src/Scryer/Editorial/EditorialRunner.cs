@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Scryer;
 
 namespace Scryer.Editorial;
@@ -26,8 +28,7 @@ public sealed class EditorialRunner
         this.sources = sources ?? throw new ArgumentNullException(nameof(sources));
         this.generation = generation ?? throw new ArgumentNullException(nameof(generation));
         this.timing = timing ?? EditorialTiming.FromEnvironment();
-        if (Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS") == "1")
-            metrics = new EditorialMetricsCollector();
+        metrics = new EditorialMetricsCollector();
         this.policy = policy ?? new();
         this.policy.Validate();
         graph = sources.Graph;
@@ -36,6 +37,17 @@ public sealed class EditorialRunner
     }
 
     public ImmutableArray<EditorialPacket> Packets => Volatile.Read(ref packets).ToImmutableArray();
+    public EditorialExportSnapshot ExportSnapshot
+    {
+        get
+        {
+            var captured = Packets;
+            var report = metrics?.Snapshot(captured.Where(p => p.Metrics is not null).Select(p => p.Metrics!))
+                ?? EditorialMetricsCollector.Disabled;
+            var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };
+            return new(2, report, captured.Select(p => JsonSerializer.SerializeToElement(p, options)).ToImmutableArray());
+        }
+    }
     public EditorialMetricsSnapshot Metrics
     {
         get

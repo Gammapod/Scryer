@@ -35,7 +35,7 @@ public static class EditorialMetricsPresentation
         if (snapshot is null) { intro.Add("Metrics snapshot unavailable."); return new(intro, rows, details); }
         if (!snapshot.Enabled)
         {
-            intro.Add("Metrics are disabled or unavailable. Set SCRYER_EDITORIAL_METRICS=1 before starting; snapshot failure also reports disabled.");
+            intro.Add("Metrics are disabled or unavailable. A snapshot failure can also report metrics as disabled.");
             return new(intro, rows, details);
         }
         if (inProgress) intro.Add("A turn is in progress; the report updates after it ends.");

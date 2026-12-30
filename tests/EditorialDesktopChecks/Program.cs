@@ -5,7 +5,7 @@ using Scryer.Editorial;
 var previousMetrics = Environment.GetEnvironmentVariable("SCRYER_EDITORIAL_METRICS");
 try
 {
-    Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
+    Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", null);
     var metricsSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
         new EditorialRunner(new Sources(), new Generation()));
     await metricsSession.SubmitEditorialTurnAsync("private metrics query");

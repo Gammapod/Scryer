@@ -542,7 +542,7 @@ try
     var shell = PackageWorkflow.CreateShell(package.Path, output, null, selectedComposer, records,
         ManageProvider, researchTraceEnabled ? message => Console.Error.WriteLine($"[dev] {message}") : null,
         timingTraceEnabled ? message => Console.Error.WriteLine($"[timing] {message}") : null, provisionalDisplay,
-        editorialTurn: editorialCommand.Execute, editorialCli: true);
+        editorialTurn: editorialCommand.Execute, editorialCli: true, editorialExport: editorialCommand.Export);
     Action<string?>? recordInput = sessionOutput is null ? null : line =>
         sessionOutput.RecordInput(line is not null && System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*read(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
             ? "[read input redacted]" : line);

@@ -25,6 +25,24 @@ public sealed class CliEditorialTurnCommand(
         Render(packet);
     }
 
+    public void Export()
+    {
+        output.WriteLine("SENSITIVE: This exports all retained packets, including questions, answers, source excerpts and identifiers, projected requests, diagnostics, provider/model information and per-turn metrics when available. Content is untrusted and may include secrets or private material. Projections are not exact wire prompts/responses. A running turn may be incomplete; metrics can be disabled or unavailable. Review before sharing. Mounted or synchronized folders may transmit files. Existing files are not overwritten; a crash may leave a temporary file.");
+        output.Write("New local file path (empty cancels): ");
+        output.Flush();
+        var path = input.ReadLine()?.Trim();
+        if (string.IsNullOrEmpty(path)) { output.WriteLine("Export cancelled."); return; }
+        try
+        {
+            EditorialExportFile.SaveNew(path, GetRunner().ExportSnapshot);
+            output.WriteLine("Export saved. Review it before sharing.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            output.WriteLine("Export failed; no existing destination was overwritten. A temporary file may remain after interruption.");
+        }
+    }
+
     public void Execute(string query)
     {
         IEditorialJsonProvider? provider;

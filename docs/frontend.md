@@ -58,9 +58,8 @@ offers account and model operations with separate approvals; editorial identity
 changes require explicit context-transfer confirmation.
 
 The experimental Turn metrics button in Debug opens a read-only, session-local
-report of up to ten finalized or interrupted editorial turns. Set
-`SCRYER_EDITORIAL_METRICS=1` before launch to collect metrics; collection is
-independent of stderr logging. The stage table compares the latest ended turn
+report of up to ten finalized or interrupted editorial turns. Collection is
+on by default and independent of stderr logging. The stage table compares the latest ended turn
 with host-calculated medians from up to nine preceding ended turns, excluding
 the latest; medians include sample counts and available failed or interrupted
 observations. It presents stage and call durations, input/output tokens and
