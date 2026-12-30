@@ -249,6 +249,28 @@ if (ProviderMenuPresentation.CanSwitch(recoverableSaved, false))
     throw new Exception("A provider requiring recovery must not offer switching.");
 Console.WriteLine("CONTRACT credential-only and recovery presentation passed");
 
+// A host can advertise only OpenRouter or include ChatGPT as unsupported.
+var openRouterOnly = new ProviderCapabilitiesSnapshot(
+    [new ProviderCapability("OpenRouter", ProviderPlatformSupport.Supported, false, null,
+        ModelDiscoverySupport.Available, true, true, false, true)
+    { SupportsConnection = true, SupportsSavedModelChange = true }], null);
+var openRouter = openRouterOnly.Providers.Single();
+var unsupportedChat = capability with { PlatformSupport = ProviderPlatformSupport.Unsupported };
+var unknownChat = capability with { PlatformSupport = ProviderPlatformSupport.Unknown };
+if (ProviderMenuPresentation.ActiveName(openRouterOnly) != "Offline" ||
+    ProviderMenuPresentation.PlatformState(openRouter) is not null ||
+    !ProviderMenuPresentation.CanConnect(openRouter, false) ||
+    ProviderMenuPresentation.CanChooseModel(openRouter, false) ||
+    ProviderMenuPresentation.PlatformState(unsupportedChat) != "This provider is not supported on this platform." ||
+    ProviderMenuPresentation.PlatformState(unknownChat) != "Platform support for this provider is unknown; settings actions are unavailable." ||
+    ProviderMenuPresentation.CanChooseModel(unsupportedChat, false) ||
+    ProviderMenuPresentation.CanRemove(unsupportedChat, false) ||
+    ProviderMenuPresentation.CanChooseModel(unknownChat, false) ||
+    ProviderMenuPresentation.CanRemove(unknownChat, false) ||
+    ProviderMenuPresentation.CanConnect(unknownChat with { HasLocalCredential = false }, false))
+    throw new Exception("OpenRouter-only and unsupported or unknown platform states must remain distinct and capability-gated.");
+Console.WriteLine("CONTRACT OpenRouter-only provider platform presentation passed");
+
 var metrics = new EditorialMetricsSnapshot(true, 10,
     [new(7, 123.5,
         [new(EditorialTurnStage.Augury, EditorialTurnStageStatus.Failed, 1, 99, null),

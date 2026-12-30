@@ -41,7 +41,7 @@ public sealed class StagedCredentialCommit : IDisposable
 
     /// <summary>Takes ownership of the staged key on successful construction.</summary>
     public static StagedCredentialCommit ForOpenRouter(OpenRouterStagedKey staged,
-        OpenRouterWindowsKeyStore store, TimeSpan lifetime)
+        IOpenRouterKeyStore store, TimeSpan lifetime)
     {
         ArgumentNullException.ThrowIfNull(staged);
         ArgumentNullException.ThrowIfNull(store);

@@ -42,7 +42,8 @@ internal static class Program
         {
             try
             {
-                var snapshot = LegacyDesktopImport.ResolveSnapshot(SavedSettingsDirectory(), ConfirmLegacyImport);
+                var snapshot = LegacyDesktopImport.ResolveSnapshot(SavedSettingsDirectory(), ConfirmLegacyImport,
+                    allowLegacyImport: OperatingSystem.IsWindows());
                 var selected = LegacyDesktopImport.Selection(snapshot.Configuration ?? DurableProviderConfiguration.Offline);
                 Func<Task<RequestedSelection>> read = () => Task.FromResult(selected);
                 request = args.Length == 0 ? SavedLaunch.ResolveBundled(read) : args[0] == "--dev-compile"
@@ -173,7 +174,8 @@ internal static class LegacyDesktopImport
     internal static RequestedSelection Resolve(string directory, Func<string, bool> approve)
         => Selection(ResolveSnapshot(directory, approve).Configuration ?? DurableProviderConfiguration.Offline);
 
-    internal static ConfigurationSnapshot ResolveSnapshot(string directory, Func<string, bool> approve)
+    internal static ConfigurationSnapshot ResolveSnapshot(string directory, Func<string, bool> approve,
+        bool allowLegacyImport = true)
     {
         var store = new ProviderConfigurationStore(directory);
         string? legacy;
@@ -182,6 +184,7 @@ internal static class LegacyDesktopImport
             if (store.RecoveryRequired) throw new InvalidOperationException("Provider settings require recovery.");
             var current = store.LoadIfPresent();
             if (current is not null) return new(current);
+            if (!allowLegacyImport) return new(null);
             legacy = store.ReadLegacyChatGptModel();
         }
         if (legacy is null) return new(null);

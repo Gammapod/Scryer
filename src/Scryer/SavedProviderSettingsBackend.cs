@@ -26,6 +26,7 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
     private readonly Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverRouter;
     private readonly Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverChat;
     private readonly Func<ProviderConfiguration, IEditorialJsonProvider>? createEditorialProvider;
+    private readonly Func<string, bool> supportsProvider;
     private readonly HashSet<string> connectionRecovery = new(StringComparer.Ordinal);
     private volatile bool recoveryRequired;
     public bool SupportsRemoval => removal is not null;
@@ -85,6 +86,64 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
             });
     }
 
+    public static SavedProviderSettingsBackend CreateMacOpenRouter(string directory, SelectedComposer selected, HttpClient client,
+        ProviderConfigurationStore.ProviderLease sessionLease)
+    {
+        if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
+        return CreateOpenRouterOnlyCore(directory, selected, client, sessionLease, new OpenRouterMacKeyStore(),
+            token => new OpenRouterOAuthStaging(client).StageAsync(token));
+    }
+
+    // The injectable implementation exercises the same backend without real
+    // credentials, Keychain, browser or network.
+    internal static SavedProviderSettingsBackend CreateOpenRouterOnlyCore(string directory, SelectedComposer selected,
+        HttpClient client, ProviderConfigurationStore.ProviderLease sessionLease, IOpenRouterKeyStore router,
+        Func<CancellationToken, Task<OpenRouterStagedKey>> stage)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(router);
+        ArgumentNullException.ThrowIfNull(stage);
+        var store = new ProviderConfigurationStore(directory);
+        if (!store.OwnsLease(sessionLease)) throw new ArgumentException("A matching live provider lease is required.", nameof(sessionLease));
+        var settings = ProviderReasoningSettings.Load(directory);
+        async Task<StagedCredentialCommit> Stage(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            if (router.HasKey) throw new ProviderExistingCredentialException();
+            var key = await stage(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                return StagedCredentialCommit.ForOpenRouter(key, router, TimeSpan.FromMinutes(10));
+            }
+            catch { key.Dispose(); throw; }
+        }
+        async Task<IPendingProviderConnection> Connect(string provider, CancellationToken token)
+        {
+            if (provider != "openrouter") throw new NotSupportedException();
+            return new PendingProviderConnection(provider, await Stage(token).ConfigureAwait(false));
+        }
+        async Task<IPendingProviderSetup> Setup(ProviderConfiguration configuration, CancellationToken token)
+        {
+            if (configuration.Provider != "openrouter") throw new NotSupportedException();
+            ProviderConfigurationStore.ValidateModel(configuration.Model);
+            if (store.Load().OpenRouterModel is not null) throw new InvalidOperationException("Provider already configured.");
+            return new PendingWindowsProviderSetup(configuration, store, await Stage(token).ConfigureAwait(false));
+        }
+        return new SavedProviderSettingsBackend(store, selected, configuration =>
+        {
+            if (configuration.Provider != "openrouter" || !router.HasKey) throw new InvalidOperationException("Saved provider credentials are unavailable.");
+            return new OpenRouterComposer(router.Load(), client, model: configuration.Model,
+                requestLowReasoning: () => settings.IsLow(configuration.Model));
+        }, new WindowsProviderCredentialRemoval(_ => throw new NotSupportedException(), router.Delete),
+            Setup, Connect, provider => provider == "openrouter" && router.HasKey, sessionLease,
+            token => OpenRouterModelDiscovery.ListAsync(client, router, token), null,
+            configuration => configuration.Provider == "openrouter" && router.HasKey
+                ? new OpenRouterEditorialProvider(client, router.Load(), configuration.Model)
+                : throw new InvalidOperationException("Saved provider credentials are unavailable."),
+            provider => provider == "openrouter");
+    }
+
     public SavedProviderSettingsBackend(ProviderConfigurationStore store, SelectedComposer selected,
         Func<ProviderConfiguration, IEntryComposer> createComposer, WindowsProviderCredentialRemoval? removal = null,
         Func<ProviderConfiguration, CancellationToken, Task<IPendingProviderSetup>>? setup = null,
@@ -93,7 +152,8 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
         ProviderConfigurationStore.ProviderLease? sessionLease = null,
         Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverRouter = null,
         Func<CancellationToken, Task<ModelDiscoveryResult>>? discoverChat = null,
-        Func<ProviderConfiguration, IEditorialJsonProvider>? createEditorialProvider = null)
+        Func<ProviderConfiguration, IEditorialJsonProvider>? createEditorialProvider = null,
+        Func<string, bool>? supportsProvider = null)
     {
         this.store = store ?? throw new ArgumentNullException(nameof(store));
         if (sessionLease is not null && !store.OwnsLease(sessionLease))
@@ -108,6 +168,7 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
         this.discoverRouter = discoverRouter;
         this.discoverChat = discoverChat;
         this.createEditorialProvider = createEditorialProvider;
+        this.supportsProvider = supportsProvider ?? (provider => provider is "chatgpt" or "openrouter");
         if (selected.Current is not null) throw new ArgumentException("Backend must start offline.", nameof(selected));
         using var lease = sessionLease?.Borrow() ?? store.AcquireLease();
         recoveryRequired = store.RecoveryRequired;
@@ -277,7 +338,7 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
 
     public async Task<ActivationResult> ConnectAsync(string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken)
     {
-        if (!SupportsConnection || provider is not ("chatgpt" or "openrouter"))
+        if (!SupportsConnection || !supportsProvider(provider))
             return new(ProviderOperationStatus.Unsupported, PriorConfigurationState.Unchanged);
         ProviderConfigurationStore.ProviderLease lease;
         try { lease = AcquireCurrent(); }
@@ -350,6 +411,7 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
 
     public async Task<IPreparedProvider?> PrepareNewAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
+        if (!supportsProvider(configuration.Provider)) throw new NotSupportedException();
         using var lease = AcquireCurrent();
         if (setup is null) throw new NotSupportedException();
         lock (sync)
@@ -371,6 +433,7 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
 
     public Task<IPreparedProvider?> PrepareModelChangeAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
+        if (!supportsProvider(configuration.Provider)) throw new NotSupportedException();
         using var lease = AcquireCurrent();
         cancellationToken.ThrowIfCancellationRequested();
         if (configuration.Provider is not ("chatgpt" or "openrouter")) throw new ArgumentException("Unsupported provider.");
@@ -522,7 +585,7 @@ public sealed class SavedProviderSettingsBackend : IProviderSettingsBackend, IPr
 
     public async Task<RemovalResult> RemoveConfirmedAsync(string provider, CancellationToken cancellationToken)
     {
-        if (removal is null || provider is not ("chatgpt" or "openrouter"))
+        if (removal is null || !supportsProvider(provider))
             return new(ProviderOperationStatus.Unsupported, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
         ProviderConfigurationStore.ProviderLease lease;
         try { lease = AcquireCurrent(requireSame: true); }

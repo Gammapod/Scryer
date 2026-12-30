@@ -27,6 +27,9 @@ internal static class LegacyImportTests
             var store = new ProviderConfigurationStore(directory);
             File.WriteAllText(Path.Combine(directory, "provider-selection.json"),
                 """{"Provider":"chatgpt","ChatGptModel":"synthetic-model"}""");
+            Check(LegacyDesktopImport.ResolveSnapshot(directory, _ => throw new Exception("Unexpected import prompt"),
+                allowLegacyImport: false).Configuration is null && store.LoadIfPresent() is null);
+            Console.WriteLine("MAC-ROUTER skips Windows legacy import without writing");
             Check(RealSessionHost.Program.InterpretLegacyImportAnswer(6));
             Check(!RealSessionHost.Program.InterpretLegacyImportAnswer(7));
             foreach (var answer in new[] { 0, 2, -1 })

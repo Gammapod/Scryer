@@ -38,6 +38,8 @@ recovery, logging and distribution. Offline mode is not an OS network sandbox.
   and local inspection. Authors should also consult the local
   [authorship guide](Contents/Authorship%20Guide.md), if available.
 - [Operations](docs/operations.md): CLI and desktop use, safety and testing.
+- [Cross-platform compatibility](docs/cross-platform.md): platform feasibility,
+  evidence and outstanding verification.
 - [Invariants and test trace](docs/invariants.md): maintained behavioral
   boundaries and the scope of named checks. Read before changing behavior.
 - [Backlog](docs/backlog.md): current priorities and planned work. Read before

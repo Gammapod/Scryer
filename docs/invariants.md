@@ -425,6 +425,36 @@ offline startup, independent of this seam. OpenRouter documents key deletion as 
 management key; direct users to its key-management interface rather than claiming
 local deletion revokes a key.
 
+The experimental macOS host selects an OpenRouter-only backend using the
+default Keychain store, shared OAuth staging and exact-model coordination.
+ChatGPT is unsupported and a saved ChatGPT selection fails without fallback.
+Normal macOS startup skips the Windows-only legacy ChatGPT import offer without
+writing a selection. OpenRouter connection stages in the browser, commits only
+the credential under the existing marker and lease, and does not activate a
+model; selection and removal retain their separate approvals. Local removal
+does not revoke the remote key. These are implementation paths, not verified
+macOS or live-provider support.
+
+**macOS synthetic trace:** `tests/SavedProviderBackendChecks` reports
+`MAC-ROUTER unsupported ChatGPT cannot stage`, `connection stores key without
+activating`, `model proposal does not activate`, `activation selects exact
+model`, `restore rejects changed model`, `restore accepts exact approved
+selection`, `removal disconnects and requires remote action`, `unsupported
+removal makes no protected write`, `ambiguous credential write blocks retry`,
+and `saved ChatGPT fails without fallback` (each prefixed `MAC-ROUTER`).
+The same suite checks `MAC-ROUTER new account stays staged` and
+`MAC-ROUTER new account activation commits exact model`.
+`tests/ProviderCoordinatorChecks` reports `PLATFORM macOS supports only
+OpenRouter`, `PLATFORM unsupported typed operations rejected`, `PLATFORM macOS
+OpenRouter operations reach backend`, `PLATFORM coordinator rejects unsupported
+provider`, and `PLATFORM Windows supports both providers`.
+`experiments/RealSessionHost.OfflineTests` reports `MAC-ROUTER skips Windows
+legacy import without writing`. `tests/FrontendBoundaryChecks` reports
+`CONTRACT OpenRouter-only provider platform presentation passed`, covering
+synthetic supported, unsupported and unknown display states. These use injected platform settings, synthetic
+stores and no provider calls; they do not exercise native Keychain, browser,
+desktop factory on macOS, native rendering or provider compatibility.
+
 **Tests:** `dotnet run --project tests/ProviderCoordinatorChecks`: `COORD prepare
 does not activate`, `COORD stale approval rejected`, `COORD decline preserves
 prior`, `COORD approval activates`, `COORD failed activation preserves prior
@@ -732,10 +762,12 @@ authorization and does not prove no remote credential was issued. Both primitive
 are used by the opt-in Windows settings backend; neither alone commits credentials,
 handles account replacement, or approves inference.
 
-`StagedCredentialCommit` is a separate single-use host-owned create-only Windows
+`StagedCredentialCommit` is a separate single-use host-owned create-only
 credential write, with a bounded lifetime and an explicit cancellation cutoff
 immediately before the synchronous save. A storage exception is indeterminate,
 not proof of success or failure; no automatic credential deletion or retry occurs.
+The OpenRouter commit accepts an `IOpenRouterKeyStore`; this is an integration
+seam, not a macOS desktop settings implementation or proof of Keychain behavior.
 The two stores are not atomic. `SetupConfigurationCommit` offers a credential-then-configuration commit
 and explicitly indeterminate outcomes. The caller must serialize access and keep
 the host offline for non-success; recovery requires independent verification of
@@ -761,7 +793,10 @@ exchange, invalid state, cancellation, timeout, disposal and listener reuse. The
 are offline tests, not live provider compatibility or a security audit.
 `dotnet run --project tests/StagedCredentialCommit.OfflineTests` exercises
 `Staged credential offline checks passed.` using synthetic delegates and, on
-Windows, create-only stores; it does not establish multi-store recovery. The typed
+Windows, create-only stores. `OPENROUTER-STAGED-STORE platform store commit
+boundary passed` checks a synthetic interface store for no pre-commit write,
+create-only failure, cancellation and single use. It does not establish macOS
+Keychain behavior or multi-store recovery. The typed
 service offers credential-only connection and a connected-without-model snapshot;
 connection does not activate a composer, and first-model selection requires a
 separate proposal and approval. A write-ahead marker blocks typed backend changes

@@ -97,4 +97,35 @@ if (OperatingSystem.IsWindows())
     }
     finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
 }
+// OPENROUTER-STAGED-STORE: a platform store receives only an approved,
+// create-only commit; an ambiguous write is never retried.
+IOpenRouterKeyStore fakeStore = new FixtureRouterStore();
+var fixture = (FixtureRouterStore)fakeStore;
+using (var staged = StagedCredentialCommit.ForOpenRouter(new OpenRouterStagedKey("synthetic"), fakeStore, TimeSpan.FromSeconds(5)))
+{
+    Check(fixture.Writes == 0);
+    Check(staged.Commit() == CredentialCommitOutcome.Committed);
+    Check(fixture.Writes == 1 && fixture.Load() == "synthetic");
+    Used(staged);
+}
+using (var staged = StagedCredentialCommit.ForOpenRouter(new OpenRouterStagedKey("other"), fakeStore, TimeSpan.FromSeconds(5)))
+    Check(staged.Commit() == CredentialCommitOutcome.Indeterminate && fixture.Load() == "synthetic");
+using (var staged = StagedCredentialCommit.ForOpenRouter(new OpenRouterStagedKey("cancelled"), fakeStore, TimeSpan.FromSeconds(5)))
+    Check(staged.Commit(new CancellationToken(true)) == CredentialCommitOutcome.Cancelled && fixture.Writes == 2);
+Console.WriteLine("OPENROUTER-STAGED-STORE platform store commit boundary passed");
 Console.WriteLine("Staged credential offline checks passed.");
+
+sealed class FixtureRouterStore : IOpenRouterKeyStore
+{
+    private string? key;
+    public int Writes { get; private set; }
+    public bool HasKey => key is not null;
+    public void SaveNew(string value)
+    {
+        Writes++;
+        if (key is not null) throw new InvalidOperationException();
+        key = value;
+    }
+    public string Load() => key ?? throw new InvalidOperationException();
+    public bool Delete() { var existed = key is not null; key = null; return existed; }
+}

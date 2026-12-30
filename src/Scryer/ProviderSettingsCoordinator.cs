@@ -89,7 +89,7 @@ public interface IPreparedProvider : IDisposable
 
 // All access to the enclosed session and backend must go through this wrapper.
 // Calls are rejected while another action/settings operation is in progress.
-public sealed class ProviderSettingsCoordinator(IInquirySession session, IProviderSettingsBackend backend, TimeSpan? proposalLifetime = null)
+public sealed class ProviderSettingsCoordinator(IInquirySession session, IProviderSettingsBackend backend, TimeSpan? proposalLifetime = null, SavedProviderPlatform? platform = null)
     : IInquirySession, IEditorialInquirySession, IEditorialMetricsSession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -104,13 +104,22 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     private bool disposed;
     private Task? shutdown;
     private IProviderSettingsCapabilities? capabilities;
+    private readonly SavedProviderPlatform providerPlatform = platform ??
+        (OperatingSystem.IsWindows() ? SavedProviderPlatform.Windows :
+         OperatingSystem.IsMacOS() ? SavedProviderPlatform.MacOS : SavedProviderPlatform.Unsupported);
+    // Generic injected coordinators retain their existing platform-independent
+    // seam; a platform policy can be explicitly supplied by the host. Production
+    // platform backends independently reject unsupported provider operations.
+    private bool SupportsProvider(string provider) => platform is null
+        ? provider is "chatgpt" or "openrouter"
+        : SavedProviderCapabilities.SupportsProvider(providerPlatform, provider);
     public EditorialCapabilityStatus EditorialAvailability =>
         session is IEditorialInquirySession editorial
             ? editorial.EditorialAvailability : EditorialCapabilityStatus.Unavailable;
 
     public IProviderSettingsCapabilities ProviderSettings =>
         LazyInitializer.EnsureInitialized(ref capabilities,
-            () => new SavedProviderCapabilities(this, OperatingSystem.IsWindows()));
+            () => new SavedProviderCapabilities(this, providerPlatform));
 
     public InquiryView Attach() => session.Attach();
     public EditorialMetricsSnapshot EditorialMetrics =>
@@ -119,11 +128,11 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public bool SupportsRemoval => backend is IProviderRemovalBackend { SupportsRemoval: true };
     public bool SupportsNewAccount => backend is IProviderSetupBackend { SupportsNewAccount: true };
     public bool SupportsConnection => backend is IProviderConnectionBackend { SupportsConnection: true };
-    public bool SupportsDiscovery(string provider) => backend is IProviderDiscoveryBackend discovery && discovery.SupportsDiscovery(provider);
+    public bool SupportsDiscovery(string provider) => SupportsProvider(provider) && backend is IProviderDiscoveryBackend discovery && discovery.SupportsDiscovery(provider);
     public async Task<ModelDiscoveryResult> DiscoverAsync(string provider, bool networkAuthorized, CancellationToken cancellationToken)
     {
         if (!networkAuthorized) return new(ProviderOperationStatus.Canceled, []);
-        if (backend is not IProviderDiscoveryBackend discovery || !discovery.SupportsDiscovery(provider))
+        if (!SupportsProvider(provider) || backend is not IProviderDiscoveryBackend discovery || !discovery.SupportsDiscovery(provider))
             return new(ProviderOperationStatus.Unsupported, []);
         if (!Enter()) return new(ProviderOperationStatus.Busy, []);
         try
@@ -141,7 +150,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     }
     public async Task<ActivationResult> ConnectAsync(string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken cancellationToken)
     {
-        if (backend is not IProviderConnectionBackend { SupportsConnection: true } connection)
+        if (!SupportsProvider(provider) || backend is not IProviderConnectionBackend { SupportsConnection: true } connection)
             return new(ProviderOperationStatus.Unsupported, PriorConfigurationState.Unchanged);
         if (!Enter()) return new(ProviderOperationStatus.Busy, PriorConfigurationState.Unchanged);
         try
@@ -157,20 +166,20 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public Task<ProviderSetupProposal?> PrepareModelChangeAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        if (backend is not IProviderModelChangeBackend modelChange) throw new NotSupportedException();
+        if (!SupportsProvider(configuration.Provider) || backend is not IProviderModelChangeBackend modelChange) throw new NotSupportedException();
         return StageAsync(token => modelChange.PrepareModelChangeAsync(configuration, token), cancellationToken, configuration);
     }
     public Task<ProviderSetupProposal?> PrepareNewAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        if (backend is not IProviderSetupBackend { SupportsNewAccount: true } setup)
+        if (!SupportsProvider(configuration.Provider) || backend is not IProviderSetupBackend { SupportsNewAccount: true } setup)
             throw new NotSupportedException();
         return StageAsync(token => setup.PrepareNewAsync(configuration, token), cancellationToken, configuration);
     }
 
     public async Task<RemovalResult> RemoveConfirmedAsync(string provider, ProviderConfiguration? configuration, CancellationToken cancellationToken)
     {
-        if (backend is not IProviderRemovalBackend { SupportsRemoval: true } removal)
+        if (!SupportsProvider(provider) || backend is not IProviderRemovalBackend { SupportsRemoval: true } removal)
             return new(ProviderOperationStatus.Unsupported, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
         if (!Enter())
             return new(ProviderOperationStatus.Busy, LocalRemovalOutcome.Retained, RemoteRevocationOutcome.NotAttempted, PriorConfigurationState.Unchanged);
@@ -269,6 +278,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public Task<ProviderSetupProposal?> PrepareAsync(ProviderConfiguration configuration, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        if (!SupportsProvider(configuration.Provider)) throw new NotSupportedException();
         return StageAsync(token => backend.PrepareAsync(configuration, token), cancellationToken, configuration);
     }
 
@@ -294,7 +304,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
                 prepared.Dispose();
                 return null;
             }
-            if (prepared.Configuration is null || (expected is not null && prepared.Configuration != expected) || string.IsNullOrWhiteSpace(prepared.Disclosure))
+            if (prepared.Configuration is null || !SupportsProvider(prepared.Configuration.Provider) || (expected is not null && prepared.Configuration != expected) || string.IsNullOrWhiteSpace(prepared.Disclosure))
             {
                 prepared.Dispose();
                 throw new InvalidOperationException("Invalid prepared provider proposal.");
@@ -354,7 +364,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
     public Task<ProviderSettingsResult> SetOfflineAsync() => Mutate(backend.SetOfflineAsync);
     public Task<ProviderSettingsResult> RemoveAsync(string provider)
     {
-        if (provider is not ("openrouter" or "chatgpt")) throw new ArgumentException("Unsupported provider.", nameof(provider));
+        if (!SupportsProvider(provider)) throw new ArgumentException("Unsupported provider.", nameof(provider));
         return Mutate(() => backend.RemoveAsync(provider));
     }
 

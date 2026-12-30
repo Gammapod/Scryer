@@ -4,6 +4,13 @@ namespace Scryer.Desktop.View;
 
 public static class ProviderMenuPresentation
 {
+    public static string? PlatformState(ProviderCapability provider) => provider.PlatformSupport switch
+    {
+        ProviderPlatformSupport.Supported => null,
+        ProviderPlatformSupport.Unsupported => "This provider is not supported on this platform.",
+        _ => "Platform support for this provider is unknown; settings actions are unavailable."
+    };
+
     public static string AccountState(ProviderCapability provider, bool recoveryRequired)
     {
         if (recoveryRequired || provider.ConnectionRecoveryRequired) return "Recovery required; account status unavailable";

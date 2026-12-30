@@ -122,14 +122,14 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
     }
 
     /// <summary>
-    /// Opt-in Windows settings host; owns the provider lease through shutdown.
+    /// Opt-in platform settings host; owns the provider lease through shutdown.
     /// </summary>
     public static DesktopInquiryHost StartOfflineWithSavedSettings(string packagePath, bool approved, string settingsDirectory)
     {
         if (!approved) throw new InvalidOperationException("Explicit approval of the package is required.");
         var store = new ProviderConfigurationStore(settingsDirectory);
         return StartCoordinatedCore(packagePath,
-            (selected, client, lease) => SavedProviderSettingsBackend.CreateWindows(settingsDirectory, selected, client, lease!),
+            (selected, client, lease) => CreatePlatformSettings(settingsDirectory, selected, client, lease!),
             () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }), store);
     }
 
@@ -142,7 +142,7 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         {
             if (store.Load().SelectedProvider != "offline")
                 throw new InvalidOperationException("Saved provider selection changed; no fallback.");
-            return SavedProviderSettingsBackend.CreateWindows(settingsDirectory, selected, client, lease!);
+            return CreatePlatformSettings(settingsDirectory, selected, client, lease!);
         }, () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }), store);
     }
 
@@ -156,7 +156,7 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
     {
         if (!approved) throw new InvalidOperationException("Explicit approval of the provider configuration is required.");
         return StartApprovedConfigurationCore(packagePath, approvedConfiguration, settingsDirectory,
-            (selected, client, lease) => SavedProviderSettingsBackend.CreateWindows(settingsDirectory, selected, client, lease),
+            (selected, client, lease) => CreatePlatformSettings(settingsDirectory, selected, client, lease),
             () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }), packageDetails);
     }
 
@@ -192,8 +192,16 @@ public sealed class DesktopInquiryHost : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(selection);
         if (!approved) throw new InvalidOperationException("Explicit approval of the provider selection is required.");
         return StartApprovedCoordinatedCore(packagePath, selection, settingsDirectory,
-            (selected, client, lease) => SavedProviderSettingsBackend.CreateWindows(settingsDirectory, selected, client, lease),
+            (selected, client, lease) => CreatePlatformSettings(settingsDirectory, selected, client, lease),
             () => new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }), packageDetails);
+    }
+
+    private static SavedProviderSettingsBackend CreatePlatformSettings(string directory, SelectedComposer selected,
+        HttpClient client, ProviderConfigurationStore.ProviderLease lease)
+    {
+        if (OperatingSystem.IsWindows()) return SavedProviderSettingsBackend.CreateWindows(directory, selected, client, lease);
+        if (OperatingSystem.IsMacOS()) return SavedProviderSettingsBackend.CreateMacOpenRouter(directory, selected, client, lease);
+        throw new PlatformNotSupportedException("Provider settings are unavailable on this platform.");
     }
 
     internal static DesktopInquiryHost StartApprovedCoordinatedCore(string packagePath, ProviderConfiguration selection,

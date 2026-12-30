@@ -72,6 +72,38 @@ Check((await offerHost.SelectEditorialOfferAsync(offerId, confirmation)).Status 
     offerSession.Calls == 1 && offerSession.LastId == offerId && offerSession.LastConfirmation == confirmation,
     "COORD offer selection preserves id, confirmation and result");
 
+var platformBackend = new PlatformBackend();
+using var macHost = new ProviderSettingsCoordinator(new FakeSession(), platformBackend,
+    platform: SavedProviderPlatform.MacOS);
+var macCaps = macHost.ProviderSettings.Snapshot().Providers;
+Check(macCaps.Single(p => p.Provider == "openrouter").PlatformSupport == ProviderPlatformSupport.Supported &&
+    macCaps.Single(p => p.Provider == "openrouter").SupportsConnection &&
+    macCaps.Single(p => p.Provider == "openrouter").ModelDiscovery == ModelDiscoverySupport.Available &&
+    macCaps.Single(p => p.Provider == "chatgpt").PlatformSupport == ProviderPlatformSupport.Unsupported &&
+    !macCaps.Single(p => p.Provider == "chatgpt").SupportsConnection &&
+    macCaps.Single(p => p.Provider == "chatgpt").ModelDiscovery == ModelDiscoverySupport.Unavailable,
+    "PLATFORM macOS supports only OpenRouter");
+Check((await macHost.ProviderSettings.ConnectAccountAsync("chatgpt", null, default)).Status == ProviderOperationStatus.Unsupported &&
+    (await macHost.ProviderSettings.DiscoverModelsAsync("chatgpt", true, default)).Status == ProviderOperationStatus.Unsupported &&
+    (await macHost.ProviderSettings.PrepareNewAccountAsync(config, null, default)).Status == ProviderOperationStatus.Unsupported &&
+    (await macHost.ConnectAsync("chatgpt", null, default)).Status == ProviderOperationStatus.Unsupported &&
+    (await macHost.DiscoverAsync("chatgpt", true, default)).Status == ProviderOperationStatus.Unsupported &&
+    platformBackend.Calls == 0,
+    "PLATFORM unsupported typed operations rejected");
+Check((await macHost.ProviderSettings.ConnectAccountAsync("openrouter", null, default)).Status == ProviderOperationStatus.Succeeded &&
+    (await macHost.ProviderSettings.DiscoverModelsAsync("openrouter", true, default)).Status == ProviderOperationStatus.Succeeded &&
+    platformBackend.Calls == 2, "PLATFORM macOS OpenRouter operations reach backend");
+try
+{
+    await macHost.PrepareAsync(config, default);
+    throw new Exception("PLATFORM coordinator accepted unsupported provider");
+}
+catch (NotSupportedException) { Console.WriteLine("PLATFORM coordinator rejects unsupported provider"); }
+using var windowsHost = new ProviderSettingsCoordinator(new FakeSession(), new FakeBackend(),
+    platform: SavedProviderPlatform.Windows);
+Check(windowsHost.ProviderSettings.Snapshot().Providers.All(p => p.PlatformSupport == ProviderPlatformSupport.Supported),
+    "PLATFORM Windows supports both providers");
+
 sealed class FakeBackend : IProviderSettingsBackend
 {
     public ProviderConfiguration? Active;
@@ -109,6 +141,24 @@ sealed class FakeSession : IInquirySession
     public Task<bool> SubmitActionAsync(InquiryAction action) => SubmitInquiryAsync("");
     public Task<bool> SelectRecordAsync(long menuId, int number) => SubmitInquiryAsync("");
     public Task<bool> SelectRelatedTopicAsync(long menuId, int number) => SubmitInquiryAsync("");
+}
+sealed class PlatformBackend : IProviderSettingsBackend, IProviderConnectionBackend, IProviderDiscoveryBackend, IProviderSetupBackend
+{
+    public int Calls;
+    public bool SupportsConnection => true;
+    public bool SupportsNewAccount => true;
+    public bool SupportsDiscovery(string provider) => true;
+    public ProviderSettingsSnapshot Snapshot() => new(null, []);
+    public Task<ActivationResult> ConnectAsync(string provider, IProgress<ProviderOperationProgress>? progress, CancellationToken token)
+    { Calls++; return Task.FromResult(new ActivationResult(ProviderOperationStatus.Succeeded, PriorConfigurationState.Unchanged)); }
+    public Task<ModelDiscoveryResult> DiscoverAsync(string provider, CancellationToken token)
+    { Calls++; return Task.FromResult(new ModelDiscoveryResult(ProviderOperationStatus.Succeeded, [])); }
+    public Task<IPreparedProvider?> PrepareAsync(ProviderConfiguration config, CancellationToken token)
+    { Calls++; return Task.FromResult<IPreparedProvider?>(new Prepared(config, () => { })); }
+    public Task<IPreparedProvider?> PrepareNewAsync(ProviderConfiguration config, CancellationToken token) => PrepareAsync(config, token);
+    public Task ActivateAsync(IPreparedProvider prepared) => Task.CompletedTask;
+    public Task SetOfflineAsync() => Task.CompletedTask;
+    public Task RemoveAsync(string provider) => Task.CompletedTask;
 }
 
 sealed class FakeEditorialSession : IInquirySession, IEditorialInquirySession

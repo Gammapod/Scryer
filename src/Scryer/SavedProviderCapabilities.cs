@@ -1,9 +1,19 @@
 namespace Scryer;
 
+public enum SavedProviderPlatform { Unsupported, Windows, MacOS }
+
 // Capabilities reflect the injected coordinator; unsupported operations are not simulated.
-public sealed class SavedProviderCapabilities(IProviderSettings settings, bool windowsCredentialsAvailable)
+public sealed class SavedProviderCapabilities(IProviderSettings settings, SavedProviderPlatform platform)
     : IProviderSettingsCapabilities
 {
+    public SavedProviderCapabilities(IProviderSettings settings, bool windowsCredentialsAvailable)
+        : this(settings, windowsCredentialsAvailable ? SavedProviderPlatform.Windows : SavedProviderPlatform.Unsupported) { }
+
+    internal static bool SupportsProvider(SavedProviderPlatform platform, string provider) =>
+        provider == "openrouter" && platform is SavedProviderPlatform.Windows or SavedProviderPlatform.MacOS ||
+        provider == "chatgpt" && platform == SavedProviderPlatform.Windows;
+
+    private bool SupportsProvider(string provider) => SupportsProvider(platform, provider);
     private readonly SemaphoreSlim operations = new(1, 1);
     private readonly object sync = new();
     private readonly Dictionary<Guid, ProviderConfiguration> proposals = [];
@@ -22,20 +32,21 @@ public sealed class SavedProviderCapabilities(IProviderSettings settings, bool w
     private ProviderCapability Capability(string provider, ProviderSettingsSnapshot snapshot)
     {
         var config = snapshot.Saved.SingleOrDefault(x => x.Provider == provider);
-        return new(provider, windowsCredentialsAvailable ? ProviderPlatformSupport.Supported : ProviderPlatformSupport.Unsupported,
-            config is not null, config, !snapshot.RecoveryRequired && settings is IProviderDiscoveryCoordinator discovery && discovery.SupportsDiscovery(provider)
+        var supported = SupportsProvider(provider);
+        return new(provider, supported ? ProviderPlatformSupport.Supported : ProviderPlatformSupport.Unsupported,
+            config is not null, config, supported && !snapshot.RecoveryRequired && settings is IProviderDiscoveryCoordinator discovery && discovery.SupportsDiscovery(provider)
                 ? ModelDiscoverySupport.Available : ModelDiscoverySupport.Unavailable,
-            windowsCredentialsAvailable && !snapshot.RecoveryRequired && settings is IProviderSetupCoordinator { SupportsNewAccount: true },
-            windowsCredentialsAvailable && !snapshot.RecoveryRequired,
-            windowsCredentialsAvailable && !snapshot.RecoveryRequired && settings is IProviderSetupCoordinator { SupportsNewAccount: true },
-            windowsCredentialsAvailable && !snapshot.RecoveryRequired && settings is IProviderRemovalCoordinator { SupportsRemoval: true })
+            supported && !snapshot.RecoveryRequired && settings is IProviderSetupCoordinator { SupportsNewAccount: true },
+            supported && !snapshot.RecoveryRequired,
+            supported && !snapshot.RecoveryRequired && settings is IProviderSetupCoordinator { SupportsNewAccount: true },
+            supported && !snapshot.RecoveryRequired && settings is IProviderRemovalCoordinator { SupportsRemoval: true })
         {
             SupportsSavedModelChange = (config is not null || snapshot.ConnectedProviders.Contains(provider)) &&
-                !snapshot.ConnectionRecoveryProviders.Contains(provider) && windowsCredentialsAvailable && !snapshot.RecoveryRequired &&
+                !snapshot.ConnectionRecoveryProviders.Contains(provider) && supported && !snapshot.RecoveryRequired &&
                 settings is IProviderModelChangeCoordinator { SupportsSavedModelChange: true },
             HasLocalCredential = snapshot.ConnectedProviders.Contains(provider),
             ConnectionRecoveryRequired = snapshot.ConnectionRecoveryProviders.Contains(provider),
-            SupportsConnection = windowsCredentialsAvailable && !snapshot.RecoveryRequired &&
+            SupportsConnection = supported && !snapshot.RecoveryRequired &&
                 settings is IProviderConnectionCoordinator { SupportsConnection: true }
         };
     }
@@ -47,7 +58,7 @@ public sealed class SavedProviderCapabilities(IProviderSettings settings, bool w
         try
         {
             if (cancellationToken.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, PriorConfigurationState.Unchanged);
-            if (!windowsCredentialsAvailable || settings is not IProviderConnectionCoordinator { SupportsConnection: true } coordinator)
+            if (!SupportsProvider(provider) || settings is not IProviderConnectionCoordinator { SupportsConnection: true } coordinator)
                 return new(ProviderOperationStatus.Unsupported, PriorConfigurationState.Unchanged);
             var result = await coordinator.ConnectAsync(provider, progress, cancellationToken).ConfigureAwait(false);
             if (result.Status != ProviderOperationStatus.Busy)
@@ -70,7 +81,7 @@ public sealed class SavedProviderCapabilities(IProviderSettings settings, bool w
         if (!operations.Wait(0)) return new(ProviderOperationStatus.Busy, []);
         try
         {
-            if (settings is not IProviderDiscoveryCoordinator discovery || !discovery.SupportsDiscovery(provider))
+            if (!SupportsProvider(provider) || settings is not IProviderDiscoveryCoordinator discovery || !discovery.SupportsDiscovery(provider))
                 return new(ProviderOperationStatus.Unsupported, []);
             return await discovery.DiscoverAsync(provider, networkAuthorized, cancellationToken).ConfigureAwait(false);
         }
@@ -86,8 +97,7 @@ public sealed class SavedProviderCapabilities(IProviderSettings settings, bool w
             if (cancellationToken.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, null, PriorConfigurationState.Unchanged);
             var snapshot = settings.Snapshot();
             if (snapshot.RecoveryRequired) return new(ProviderOperationStatus.RecoveryRequired, null, PriorConfigurationState.Offline);
-            if (!windowsCredentialsAvailable || settings is not IProviderSetupCoordinator { SupportsNewAccount: true } setup ||
-                configuration.Provider is not ("chatgpt" or "openrouter"))
+            if (!SupportsProvider(configuration.Provider) || settings is not IProviderSetupCoordinator { SupportsNewAccount: true } setup)
                 return new(ProviderOperationStatus.Unsupported, null, PriorConfigurationState.Unchanged);
             if (snapshot.Saved.Any(x => x.Provider == configuration.Provider))
                 return new(ProviderOperationStatus.ExistingAccount, null, PriorConfigurationState.Unchanged);
@@ -119,7 +129,7 @@ public sealed class SavedProviderCapabilities(IProviderSettings settings, bool w
         try
         {
             if (cancellationToken.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, null, PriorConfigurationState.Unchanged);
-            if (!windowsCredentialsAvailable || provider is not ("chatgpt" or "openrouter"))
+            if (!SupportsProvider(provider))
                 return new(ProviderOperationStatus.Unsupported, null, PriorConfigurationState.Unchanged);
             var snapshot = settings.Snapshot();
             if (snapshot.RecoveryRequired) return new(ProviderOperationStatus.RecoveryRequired, null, PriorConfigurationState.Offline);
@@ -150,9 +160,8 @@ public sealed class SavedProviderCapabilities(IProviderSettings settings, bool w
             if (cancellationToken.IsCancellationRequested) return new(ProviderOperationStatus.Canceled, null, PriorConfigurationState.Unchanged);
             var snapshot = settings.Snapshot();
             if (snapshot.RecoveryRequired) return new(ProviderOperationStatus.RecoveryRequired, null, PriorConfigurationState.Offline);
-            if (configuration is null || !windowsCredentialsAvailable ||
+            if (configuration is null || !SupportsProvider(configuration.Provider) ||
                 settings is not IProviderModelChangeCoordinator { SupportsSavedModelChange: true } coordinator ||
-                configuration.Provider is not ("chatgpt" or "openrouter") ||
                 (!snapshot.Saved.Any(x => x.Provider == configuration.Provider) &&
                  !snapshot.ConnectedProviders.Contains(configuration.Provider)))
                 return new(ProviderOperationStatus.Unsupported, null, PriorConfigurationState.Unchanged);
@@ -234,8 +243,7 @@ public sealed class SavedProviderCapabilities(IProviderSettings settings, bool w
         try
         {
             if (cancellationToken.IsCancellationRequested) return Task.FromResult(new RemovalPreparationResult(ProviderOperationStatus.Canceled, null));
-            if (!windowsCredentialsAvailable || settings is not IProviderRemovalCoordinator { SupportsRemoval: true } ||
-                provider is not ("chatgpt" or "openrouter"))
+            if (!SupportsProvider(provider) || settings is not IProviderRemovalCoordinator { SupportsRemoval: true })
                 return Task.FromResult(new RemovalPreparationResult(ProviderOperationStatus.Unsupported, null));
             var snapshot = settings.Snapshot();
             var configuration = snapshot.Saved.SingleOrDefault(x => x.Provider == provider);

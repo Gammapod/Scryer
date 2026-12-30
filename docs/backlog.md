@@ -14,12 +14,74 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `83663ec` — Changed citations to be more useful.
+**Latest existing commit:** `f1b55e9` — Messing around with agent permissions.
 
 ## Now
 
+### macOS provider settings and build
+
+- The user wants to focus on macOS first: investigate and implement compatible
+  provider settings, then verify the Mac build pipeline, then have the user test
+  execution on a Mac. Provider coverage and exact Mac architecture remain to be
+  determined. No macOS support or successful native test is established.
+- Evaluate an OpenRouter-first slice using the existing experimental macOS
+  Keychain store and shared settings coordination. The desktop factory, account
+  setup and removal currently contain Windows-specific dependencies; preserve
+  explicit approval, exclusive lease, recovery and exact provider/model choice.
+  ChatGPT credential storage and refresh need a separate macOS design; do not
+  imply that OpenRouter work supplies ChatGPT support. Use synthetic offline
+  tests before native Keychain and explicitly authorized live provider checks.
+- First preparation slice: the staged OpenRouter credential commit accepts the
+  existing `IOpenRouterKeyStore` instead of only the Windows store, retaining
+  create-only, single-use and indeterminate-write behavior. The new synthetic
+  `OPENROUTER-STAGED-STORE platform store commit boundary passed` check failed
+  to compile before the seam changed and passes afterward;
+  `StagedCredentialCommit.OfflineTests`, `TypedProviderSetupChecks` and
+  `OpenRouterStagingChecks` pass offline. This does not yet connect macOS
+  Keychain to desktop settings at that checkpoint.
+- The working tree now routes normal macOS desktop settings to an experimental
+  OpenRouter-only Keychain backend with shared staged OAuth, model selection,
+  discovery and confirmed removal; ChatGPT is unsupported and never a fallback.
+  Synthetic `MAC-ROUTER` checks in `SavedProviderBackendChecks`, platform
+  checks in `ProviderCoordinatorChecks`, and the legacy-import check in
+  `RealSessionHost.OfflineTests` pass on Windows. The new backend/platform
+  checks failed to compile before their respective APIs existed. See
+  [invariants](invariants.md#settings-seam--provider-settings-coordination)
+  for the exact trace and limitations. No Mac, real Keychain, browser or
+  provider was tested. Verify the Mac publish pipeline and native offline
+  behavior next; live provider authorization remains separate.
+  Offline Windows runs also passed `TypedProviderSetupChecks`,
+  `TypedProviderRemovalChecks`, `ModelDiscoveryChecks`, `DesktopHostChecks`,
+  `FrontendBoundaryChecks`, `StagedCredentialCommit.OfflineTests`,
+  `OpenRouterStagingChecks`, `Scryer.Tests` (530) and `TwoCallChecks`.
+  `SavedProviderBackendChecks` emits a CS0436 test-host `Program` warning.
+- macOS synthetic cross-publish experiment: on Windows, compiled only
+  `tests/fixtures/example` (two files, four sections, zero warnings) and
+  published self-contained, multi-file `osx-arm64` and `osx-x64` desktop builds
+  under `artifacts/macos-feasibility`. Explicitly selected runtime pack
+  10.0.16; each output's `libcoreclr.dylib` and `System.Private.CoreLib.dll`
+  match the corresponding local 10.0.16 runtime pack by SHA-256, and the exact
+  synthetic SQLite bytes occur in `Scryer.dll`. Mach-O headers match the
+  intended architectures and ZIP CRC checks pass. ZIPs include both builds'
+  complete outputs and offline launch instructions. These checks do not
+  independently authenticate the NuGet package, cover all bundled dependencies
+  or establish native execution, current advisory status or release safety.
+  Single-file trial outputs also exist, but native runtime bytes were not
+  independently verified there; do not use them for this test.
+- Next: user tests the matching unsigned, unnotarized multi-file ZIP on a Mac
+  offline, restores the executable bit if necessary and reports OS, architecture
+  and results. Native Keychain, browser OAuth and provider use need separate
+  checks and authorization. Signing, notarization, distribution and
+  clean-machine behavior are separate questions.
+
 ### Distribution experiment
 
+- The user has de-prioritized web/itch in favor of exploring macOS/Linux desktop
+  and Android/iPhone possibilities. See the active
+  [cross-platform matrix](cross-platform.md) for present evidence, missing
+  hosts and proposed offline-first experiments. Platform order and support
+  commitments are not yet decided. Browser results below are retained as
+  historical experiment evidence, not the next priority.
 - First local Windows x64 feedback test: compiled only `tests/fixtures/example`
   and published a self-contained desktop ZIP under `artifacts/distribution-spike`.
   It is an unsigned synthetic test, not a release. `BundledPreparationChecks`,
@@ -32,12 +94,11 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   patched runtime. Independently verify the embedded runtime and remedy the
   packaging workflow before distribution; the earlier unpatched output is not
   for distribution. Restore can access the network.
-- Follow the user's initial offline packaged-app test with provider setup
-  verification and a browser feasibility spike. Web host, browser-compatible provider flows,
+- Provider setup verification remains open. Web host, browser-compatible provider flows,
   itch channels and butler publishing are not implemented. Review authorized
   content, dependency advisories, licenses and signing before a public build.
-- User requested prioritizing browser provider setup feasibility before any
-  substantial shared-UI refactor. Investigate provider-supported browser OAuth,
+- Previous browser priority is superseded by the platform focus above. If resumed,
+  investigate provider-supported browser OAuth,
   browser requests and itch embedding separately; do not use credentials or make
   provider requests without explicit authorization. A production architecture,
   backend or provider choice has not been decided.

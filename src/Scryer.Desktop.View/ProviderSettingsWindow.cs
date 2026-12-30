@@ -93,6 +93,8 @@ internal sealed class ProviderSettingsWindow : UserControl
             {
             var saved = provider.SavedConfiguration;
             content.Children.Add(new TextBlock { Text = activeName == name ? "Status: Currently active" : "Status: Currently inactive", TextWrapping = TextWrapping.Wrap });
+            if (ProviderMenuPresentation.PlatformState(provider) is { } platformState)
+                content.Children.Add(new TextBlock { Text = platformState, TextWrapping = TextWrapping.Wrap });
             content.Children.Add(new TextBlock { Text = ProviderMenuPresentation.AccountState(provider, snapshot.RecoveryRequired), TextWrapping = TextWrapping.Wrap });
             if (activeName == name || ProviderMenuPresentation.CanSwitch(provider, snapshot.RecoveryRequired))
             {

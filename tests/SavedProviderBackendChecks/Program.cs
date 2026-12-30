@@ -15,6 +15,7 @@ try
     await CliSessionTests.RunAsync(dir);
     await CliStandaloneCredentialTests.RunAsync(dir);
     await ChatGptDecisionExperimentChecks.RunAsync(dir);
+    await MacOpenRouterBackendChecks.RunAsync(Path.Combine(dir, "mac-router"));
     var store = new ProviderConfigurationStore(dir);
     var restoreDir = Path.Combine(dir, "restore-startup");
     var restoreStore = new ProviderConfigurationStore(restoreDir);

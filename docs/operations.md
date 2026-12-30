@@ -56,8 +56,11 @@ dotnet run --project src/Scryer.Desktop -- --offline --dev-compile
 requires an embedded precompiled package and never falls back to compilation.
 `--offline` uses no saved provider selection or provider connection; without
 `--dev-compile` it still requires the embedded package. Retired `--settings`
-forms are rejected. Normal Windows startup enables settings and restores only
-an exact saved selection, never a substitute. Source/extraction and the resulting
+forms are rejected. Normal Windows startup enables settings for both providers;
+the experimental macOS host enables OpenRouter only and has not been tested on
+a Mac. Both restore only an exact saved selection, never a substitute. On macOS
+the Windows-only legacy ChatGPT import is skipped; a saved ChatGPT desktop
+selection fails rather than falling back. Source/extraction and the resulting
 package/session require separate approvals; saved selection is not consent.
 Verify the displayed absolute source path before approving: a different working
 directory can contain a different `Contents`, and files may change concurrently.
@@ -194,6 +197,38 @@ later for CVE-2026-128145), verify the bundled runtime, and rebuild and
 redistribute existing executables. The desktop documentation also identifies
 high-severity advisory GHSA-xrw6-gwf8-vvr9 for a transitive dependency; assess
 and remediate before distribution.
+
+### macOS synthetic desktop cross-publish experiment
+
+The desktop helper above currently accepts only `win-x64`. The following
+manual experiment was run on Windows for both `osx-arm64` and `osx-x64`; it
+does not establish native Mac execution or a release pipeline. It explicitly
+uses the synthetic fixture rather than the default vault. Choose fresh output
+paths and check each command's exit status:
+
+```powershell
+dotnet build src/Scryer/Scryer.csproj -c Release
+dotnet src/Scryer/bin/Release/net10.0/Scryer.dll --compile-vault tests/fixtures/example <fresh-package.sqlite>
+dotnet publish src/Scryer.Desktop/Scryer.Desktop.csproj -c Release -r osx-arm64 --self-contained true -t:Rebuild `
+  -p:RuntimeFrameworkVersion=10.0.16 -p:PublishSingleFile=false -p:DebugType=embedded `
+  "-p:BundledKnowledgePath=<absolute-package-path>" -o <fresh-output-directory>
+```
+
+Use `osx-x64` in a separate output for an Intel Mac. The experiment verified
+both runtime configuration versions and hashes of `libcoreclr.dylib` and
+`System.Private.CoreLib.dll` against the corresponding locally restored
+10.0.16 runtime packs; it did not independently authenticate those packs or
+check all dependencies. Review current advisories and independently verify
+the selected runtime before any later build or distribution.
+
+The resulting synthetic ZIPs are under `artifacts/macos-feasibility` and
+contain the complete multi-file output plus instructions. After extraction on
+the matching Mac, keep files together, run `chmod u+x Scryer.Desktop` if
+needed, and start `./Scryer.Desktop --offline` from that directory. The app is
+unsigned and not notarized: macOS may block it. Record the exact error rather
+than disabling system-wide protections. Offline mode does not expose provider
+settings and is not an OS network sandbox. No native execution, fresh machine,
+live provider, signing or distribution behavior has yet been verified.
 
 ## Historical detail
 
