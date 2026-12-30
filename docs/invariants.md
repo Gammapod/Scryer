@@ -1472,7 +1472,7 @@ this synthetic runner is not the article-frontmatter authoring schema.
 **NULL-READING boundary:** After Oracle has completed or normally skipped, only
 an empty combined pool (`no_offers`) or validated empty selection
 (`empty_selection`) invokes the selected provider. The request contains the
-bounded current query, reason, recent prior conversation, recent selected
+bounded current query, reason, recent prior conversation, recent cited
 research display titles and the actual ordered Oracle display labels. Titles
 and older conversation may be omitted to fit the context limit; all Oracle
 labels must fit or the stage fails. It sends no current unselected bodies,
@@ -1511,7 +1511,8 @@ sections, deduplicated by identity, fresh first; prior-only entries have no body
 and at most `MaxItems` fresh entries receive previews. `MaxOffers` limits fresh
 search, not the combined projection; aggregate text and serialized request bounds
 still apply and can omit later history or reject a request. Reselection becomes current
-direct research. Selected questions have determinate or interpretive type; empty
+turn evidence but only accepted citations become cross-turn direct research.
+Selected questions have determinate or interpretive type; empty
 selection has null type and evidence state none. Scry supplies weak, partial or
 strong; Apocrypha requires partial or strong and the existing eligibility and
 connectivity gates. Speculate uses current direct evidence for interpretive
@@ -1531,8 +1532,8 @@ After validated Augury, exact `Selected` identities remain distinct from
 structural context. The SQLite adapter determines heading ancestors in compiled
 section order with the compiler's Markdown parser, including Setext headings,
 and adds a nonblank preamble. Siblings and descendants are not included.
-Sources without the optional context capability remain selection-only. Scry,
-direct research and Speculate use these individually citable sections;
+Sources without the optional context capability remain selection-only. Scry
+and Speculate use these individually citable sections;
 Apocrypha applies its existing permission and connectivity gates. Selected
 sections are projected before added context for the current selection.
 Projection limits may omit context or even selected sections, and record omissions.
@@ -1545,12 +1546,24 @@ ancestors, duplicate headings, a Setext heading, siblings, all three downstream
 stages and an item budget. This does not establish real-vault quality, provider
 behavior or all malformed-package cases.
 
-Oracle excludes all articles directly selected in the recent packet window and
+The research view derives direct sections from accepted Scry, Apocrypha and
+Speculate citations resolved against their own stage projections. Uncited selected
+sections and uncited structural context do not become direct research; cited
+adjacent sections can. Graph adjacency is rebuilt around cited articles, with
+turn/role provenance. Accepted citations contribute immediately, including to
+same-turn Oracle, and remain after a later failure or cancellation. No citation
+or rejected output adds no new core. The static opening's article seeds remain
+the exception and follow the same recent-packet expiry. The packet's selection
+graphs remain available as turn-local data and are not themselves the research
+view. Null Reading research titles likewise use prior citations and opening seeds.
+Citations establish scope, not support or factual truth.
+
+Oracle excludes all articles directly cited in the recent packet window and
 assigns each remaining adjacent article to the latest turn with a connected
-directly selected article. Newer turns rank first, then the number of distinct
+directly cited article. Newer turns rank first, then the number of distinct
 connections to that turn's core, the sum of inverse full-package distinct core
 degrees, and ordinal article path. Each article appears at most once, with at
-most five results; an empty selection leaves earlier research eligible. Edges
+most five results; a turn without citations leaves earlier research eligible. Edges
 are undirected for this purpose; duplicate relationships and self-links do not
 increase degree. These are navigation heuristics, not relevance or factual claims.
 The C# runner visits seven stages in order, records skip/failure reasons and keeps
@@ -1570,7 +1583,7 @@ not protect against hostile file replacement. Dispose the adapter after the
 runner finishes; the runner does not own its adapters.
 
 **Verification:** `dotnet run --project tests/EditorialRunnerChecks`
-passes 53 named checks. Key traces:
+passes 54 named checks. Key traces:
 
 - Order and judgments: `editorial stages execute in fixed order`,
   `NULL-READING empty outcomes generate after Oracle`,
@@ -1580,14 +1593,15 @@ passes 53 named checks. Key traces:
   `answers reject invalid citations empty unsafe and copied bodies`,
   `context item and body budgets record omissions`.
 - Packet/history: `multi-turn direct-only research separates history prefix and provenance`,
+  `cited research uses stage-local accepted citations only`,
   `recent window includes exactly current plus nine previous turns`,
   `running and terminal snapshots remain immutable`,
-  `failed composition retains selected research without rejected chat`.
+  `failed composition retains no uncited research or rejected chat`.
 - Rules: `speculation follows question type and evidence state`,
   `apocrypha filters article permissions and provenance edges`,
   `apocrypha requires partial or strong and fitting connected bodies`,
   `oracle uses distinct degree exact fractions ties and top five`, and
-  `oracle prioritizes most recent selected research`. The latter exercises
+  `oracle prioritizes most recent cited research`. The latter exercises
   multi-turn ordering, shared neighbors, per-turn counts, older fill and an
   empty subsequent selection with synthetic sources.
 - Recovery/cancellation: `provider safety adapter and recovery failures never retry`,

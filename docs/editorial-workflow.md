@@ -71,7 +71,7 @@ Skipped stages are not successful generated answers.
 | Scry | Answers from selected sections and structural context, assessing evidence as weak, partial or strong. No selection has evidence state none. |
 | Apocrypha | Requires partial or strong Scry evidence and eligible connected adjacent material that fits the budget. Only explicit article-level `apocrypha_allowed: true` qualifies; missing, invalid and false do not. |
 | Speculate | Runs for interpretive questions with non-none evidence, or determinate questions with partial evidence. Its direct evidence is the current selection and context. |
-| Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the recent direct core. Each candidate is assigned to the most recent turn whose directly selected articles connect to it. Newer turns rank first; within a turn, rank by distinct connections to that turn's core, inverse core degree, then stable article path. |
+| Oracle | Local deterministic navigation, not generation: up to five adjacent articles outside the recent direct core. Each candidate is assigned to the most recent turn whose cited articles connect to it. Newer turns rank first; within a turn, rank by distinct connections to that turn's core, inverse core degree, then stable article path. |
 | Null Reading | Generates only after a normal empty combined pool or validated empty selection and completed Oracle; otherwise skipped. |
 
 An empty combined pool or an empty validated selection requests a generated
@@ -99,7 +99,7 @@ the current turn view and are not retained on historical transcript lines.
 Cancellation and recovery have their own statuses and can interrupt the normal
 stage sequence.
 Policies and thresholds are experimental, not evidence of editorial quality.
-An empty selection contributes no newer core; older candidates can fill remaining
+No accepted citations contributes no newer core; older candidates can fill remaining
 places. All articles directly researched in the recent window remain excluded.
 Degree counts distinct article neighbors in the full package graph, regardless of
 relationship direction; repeated relationships and self-links do not add weight.
@@ -128,6 +128,8 @@ other stages do not receive this field. Tasks are `augury`, `scry`, `apocrypha` 
 `oracle_labels`. It sends no current evidence bodies, source identities, raw
 graph, scores, question type or evidence state. Recent titles and conversation
 can be omitted under the aggregate context limit; Oracle labels must all fit.
+Research titles come from prior accepted citations and the static opening, not
+uncited Augury selections.
 Prior conversation may itself contain earlier generated claims and remains
 untrusted context, not evidence. The response shapes are:
 
@@ -164,6 +166,19 @@ Selected sections precede added context in current-turn projection budgets.
 Omitted context is recorded as usual. Other source
 adapters without structural context retain selection-only behavior. Context is
 additional provider-visible source text, not proof of grounding.
+
+The cross-turn research view is instead built from accepted citations in Scry,
+Apocrypha and Speculate, resolved against each response's own stage projection.
+Only the exact cited sections become direct research; an uncited selection or
+structural ancestor is not automatically promoted. A cited Apocrypha neighbor can
+become a direct core. Local adjacency is rebuilt around those cited articles;
+adjacent sections are not themselves direct research. Accepted citations are
+available to the same turn's Oracle as well as later turns. A later failure or
+cancellation does not erase earlier accepted citations, while rejected or
+provisional output contributes none. The static opening remains an article-level
+seed and ages out under the existing packet window. Packet selection graphs remain
+turn-local records, not the cross-turn research view. A citation does not prove
+that a claim is supported.
 
 The CLI labels do not expose package paths or source bodies, and do not provide
 selection. The desktop presents the latest ordered session offers as selectable

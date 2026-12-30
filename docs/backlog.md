@@ -14,9 +14,18 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `f1b55e9` — Messing around with agent permissions.
+**Latest existing commit:** `3414f1a` — augury now sees aliases.
 
 ## Now
+
+### Citation-based research experiment
+
+- Working-tree experiment: direct research comes from accepted citations in
+  Scry, Apocrypha and Speculate, not uncited selections. The opening remains a
+  seed; same-turn Oracle sees accepted citations. Synthetic tests check the
+  stage-local identity, failure and context boundaries. Evaluate this isolated
+  behavior before deciding whether to retain it or change Null Reading's graph
+  projection. No live provider evaluation is authorized by implementation alone.
 
 ### Augury alias experiment
 
@@ -24,9 +33,8 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   article aliases for fresh and prior-only candidates, without adding them to
   later-stage evidence. Synthetic package and protocol checks cover projection,
   safety and budgets; they do not establish selection quality, disclosure
-  suitability or live provider compatibility. Evaluate whether to retain it
-  before changing research-graph or Null Reading behavior. No live provider
-  evaluation is authorized by the implementation alone.
+  suitability or live provider compatibility. The user confirmed that Augury
+  sees aliases and reported improved results; checkpoint `3414f1a` retains it.
 
 ### macOS provider settings and build
 

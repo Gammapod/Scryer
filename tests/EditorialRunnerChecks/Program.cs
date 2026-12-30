@@ -55,6 +55,7 @@ var checks = new (string Name, Func<Task> Run)[]
     ("answers reject invalid citations empty unsafe and copied bodies", Checks.Answers),
     ("speculation follows question type and evidence state", Checks.Speculation),
     ("multi-turn direct-only research separates history prefix and provenance", Checks.MultipleTurns),
+    ("cited research uses stage-local accepted citations only", Checks.CitedResearch),
     ("recent window includes exactly current plus nine previous turns", Checks.Window),
     ("running and terminal snapshots remain immutable", Checks.Snapshots),
     ("apocrypha filters article permissions and provenance edges", Checks.Apocrypha),
@@ -64,11 +65,11 @@ var checks = new (string Name, Func<Task> Run)[]
     ("late answer cancellation preserves earlier accepted output", Checks.Cancellation),
     ("late selection and pre-cancelled turns accept no output", Checks.SelectionCancellation),
     ("cancellation during resolution stops further source reads", Checks.ResolutionCancellation),
-    ("failed composition retains selected research without rejected chat", Checks.FailedResearch),
+    ("failed composition retains no uncited research or rejected chat", Checks.FailedResearch),
     ("recovery failure takes precedence over simultaneous cancellation", Checks.RecoveryCancellation),
     ("concurrent and reentrant runs are refused", Checks.Busy),
     ("oracle uses distinct degree exact fractions ties and top five", Checks.Oracle),
-    ("oracle prioritizes most recent selected research", Checks.OracleRecency),
+    ("oracle prioritizes most recent cited research", Checks.OracleRecency),
     ("invalid source graph and search results fail closed", Checks.Sources),
     ("provider/model changes require explicit packet-context transfer confirmation", Checks.ContextTransfer),
     ("bound transfer checks exact prior and destination identities at runner start", Checks.BoundTransfer),
@@ -1036,6 +1037,68 @@ static class Checks
             typeof(OfferedEvidence).GetProperties().Select(p => p.Name));
     }
 
+    internal static async Task CitedResearch()
+    {
+        var source = Fixtures.Basic();
+        source.Find = (_, _) => [Fixtures.Key("A", 1), Fixtures.Key("B", 1)];
+        var generator = new Generator
+        {
+            Select = (_, _) => Task.FromResult(new SelectionProposal(["e1", "e2"], Judgment.Unknown, Judgment.Unknown)
+                { QuestionType = EditorialQuestionType.Interpretive }),
+            Compose = (stage, request, _) =>
+            {
+                var target = stage switch { EditorialStage.Scry => "Title A", EditorialStage.Apocrypha => "Title C", _ => "Title B" };
+                var handle = request.Evidence.Single(e => e.Title == target).Handle;
+                return Task.FromResult(new AnswerProposal("Synthetic cited response.", [handle])
+                    { EvidenceState = stage == EditorialStage.Scry ? EditorialEvidenceState.Strong : EditorialEvidenceState.None });
+            }
+        };
+        var runner = new EditorialRunner(source, generator);
+        var packet = await runner.RunAsync("cited research");
+        Equal(TurnStatus.Completed, packet.Status);
+        Sequence(new[] { Fixtures.Key("A", 1), Fixtures.Key("B", 1), Fixtures.Key("C", 1) }, runner.Research.DirectSections);
+
+        generator.Compose = (stage, _, _) => Task.FromResult(new AnswerProposal("No citations.", [])
+            { EvidenceState = stage == EditorialStage.Scry ? EditorialEvidenceState.Strong : EditorialEvidenceState.None });
+        var uncited = new EditorialRunner(source, generator);
+        var empty = await uncited.RunAsync("uncited selection");
+        Equal(TurnStatus.Completed, empty.Status);
+        Equal(StageStatus.Succeeded, Outcome(empty, EditorialStage.Speculate).Status);
+        True(uncited.Research.Graph.Nodes.IsEmpty);
+        Equal("no_research_graph", Outcome(empty, EditorialStage.Oracle).Reason);
+
+        generator.Compose = (stage, request, _) => Task.FromResult(new AnswerProposal("Only one citation.",
+            stage == EditorialStage.Scry ? [request.Evidence[0].Handle] : [])
+            { EvidenceState = stage == EditorialStage.Scry ? EditorialEvidenceState.Strong : EditorialEvidenceState.None });
+        var selective = new EditorialRunner(source, generator);
+        await selective.RunAsync("selected but uncited");
+        Sequence(new[] { Fixtures.Key("A", 1) }, selective.Research.DirectSections);
+        source.Find = (_, _) => [];
+        generator.Select = (request, _) => Task.FromResult(new SelectionProposal(
+            request.Evidence.Take(2).Select(e => e.Handle).ToImmutableArray(), Judgment.Unknown, Judgment.Unknown)
+            { QuestionType = EditorialQuestionType.Interpretive });
+        await selective.RunAsync("prior candidates");
+        var prior = generator.Calls.Last(c => c.Stage == EditorialStage.Augury).Request;
+        Sequence(new[] { "Title A" }, prior.Evidence.Select(e => e.Title));
+        generator.Select = (_, _) => Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
+        await selective.RunAsync("empty follow up");
+        var nullRequest = generator.Calls.Last(c => c.Stage == EditorialStage.NullReading).Request;
+        True(nullRequest.ResearchTitles.Any(t => t.Contains("Title A", StringComparison.Ordinal)));
+        True(nullRequest.ResearchTitles.All(t => !t.Contains("Title B", StringComparison.Ordinal)));
+
+        source.Find = (_, _) => [Fixtures.Key("A", 1), Fixtures.Key("B", 1)];
+        generator.Select = (request, _) => Task.FromResult(new SelectionProposal(
+            request.Evidence.Take(2).Select(e => e.Handle).ToImmutableArray(), Judgment.Unknown, Judgment.Unknown)
+            { QuestionType = EditorialQuestionType.Interpretive });
+        generator.Compose = (stage, request, _) => stage == EditorialStage.Scry
+            ? Task.FromResult(Generator.Answer(request))
+            : Task.FromResult(new AnswerProposal("Invalid draft.", ["invalid"]));
+        var partial = new EditorialRunner(source, generator);
+        var failed = await partial.RunAsync("later failure");
+        Equal(TurnStatus.Partial, failed.Status);
+        Sequence(new[] { Fixtures.Key("A", 1) }, partial.Research.DirectSections);
+    }
+
     internal static async Task Window()
     {
         var source = Fixtures.Create(Enumerable.Range(1, 12).Select(i => ($"N{i:00}", ApocryphaPermission.Denied)));
@@ -1346,7 +1409,7 @@ static class Checks
         var runner = new EditorialRunner(source, generator);
         var first = await runner.RunAsync("failed factual");
         Equal("invalid_proposal", Outcome(first, EditorialStage.Scry).Reason);
-        Sequence(new[] { Fixtures.Key("A", 1) }, runner.Research.DirectSections);
+        True(runner.Research.DirectSections.IsEmpty);
         True(runner.Chat.Single().Responses.IsEmpty);
         source.Find = (_, _) => [Fixtures.Key("B", 1)];
         generator.Select = (_, _) => Task.FromResult(new SelectionProposal(["e1"], Judgment.True, Judgment.Unknown) { QuestionType = EditorialQuestionType.Interpretive });
@@ -1429,7 +1492,10 @@ static class Checks
         };
         var generator = new Generator { Select = (request, _) => Task.FromResult(
             new SelectionProposal(request.Evidence.Where(e => e.Text.Length > 0).Select(e => e.Handle).ToImmutableArray(), Judgment.Unknown, Judgment.Unknown)
-            { QuestionType = request.Evidence.Any(e => e.Text.Length > 0) ? EditorialQuestionType.Interpretive : null }) };
+            { QuestionType = request.Evidence.Any(e => e.Text.Length > 0) ? EditorialQuestionType.Interpretive : null }),
+            Compose = (stage, request, _) => Task.FromResult(new AnswerProposal("Synthetic answer.",
+                stage == EditorialStage.Scry ? request.Evidence.Select(e => e.Handle).ToImmutableArray() : [])
+                { EvidenceState = stage == EditorialStage.Scry ? EditorialEvidenceState.Strong : EditorialEvidenceState.None }) };
         var runner = new EditorialRunner(source, generator);
         await runner.RunAsync("old");
         var latest = await runner.RunAsync("new");

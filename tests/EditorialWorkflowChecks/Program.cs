@@ -127,6 +127,6 @@ sealed class ManyGeneration : IEditorialGeneration
         Task.FromResult(new SelectionProposal(request.Query == "old" ? ["e1", "e2"] : ["e21"],
             Judgment.Unknown, Judgment.Unknown) { QuestionType = EditorialQuestionType.Determinate });
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken token) =>
-        Task.FromResult(new AnswerProposal("A synthetic answer.", [request.Evidence[0].Handle])
+        Task.FromResult(new AnswerProposal("A synthetic answer.", request.Evidence.Select(e => e.Handle).ToImmutableArray())
         { EvidenceState = stage == EditorialStage.Scry ? EditorialEvidenceState.Weak : EditorialEvidenceState.None });
 }

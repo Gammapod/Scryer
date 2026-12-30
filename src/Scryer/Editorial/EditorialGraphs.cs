@@ -54,7 +54,20 @@ internal static class EditorialGraphs
             graph.Filter(n => cores.Contains(n.Key) || neighbors.Contains(Article(n.Key))));
     }
 
-    internal static EditorialResearch Research(ImmutableArray<EditorialPacket> packets)
+    internal static ImmutableArray<SourceKey> CitedSources(EditorialPacket packet)
+    {
+        if (packet.IsStaticOpening) return packet.Selected;
+        return packet.Responses
+            .Where(r => r.Origin != EditorialResponseOrigin.NullReading)
+            .SelectMany(response =>
+            {
+                var projection = packet.Projections.Single(p => p.Stage == response.Mode);
+                return response.Citations.Select(handle => projection.Sources.Single(s => s.Handle == handle).Source);
+            })
+            .Distinct().ToImmutableArray();
+    }
+
+    internal static EditorialResearch Research(SourceGraph package, ImmutableArray<EditorialPacket> packets)
     {
         var nodes = new Dictionary<SourceKey, SourceNode>();
         var edges = new Dictionary<string, SourceEdge>(StringComparer.Ordinal);
@@ -62,7 +75,7 @@ internal static class EditorialGraphs
         var edgeRoles = new Dictionary<string, HashSet<ResearchContribution>>(StringComparer.Ordinal);
         var direct = new HashSet<SourceKey>();
         foreach (var p in packets)
-        foreach (var (role, graph) in new[] { ("direct", p.Direct), ("adjacent", p.Adjacent) })
+        foreach (var (role, graph) in Contributions(p))
         {
             foreach (var n in graph.Nodes)
             {
@@ -88,5 +101,11 @@ internal static class EditorialGraphs
             orderedNodes.Select(n => new NodeProvenance(n.Key, Sorted(roles[n.Key]))).ToImmutableArray(),
             orderedEdges.Select(e => new EdgeProvenance(e.Identity, Sorted(edgeRoles[e.Identity]))).ToImmutableArray(),
             direct.OrderBy(k => k.Article, StringComparer.Ordinal).ThenBy(k => k.Section).ToImmutableArray());
+
+        (string, SourceGraph)[] Contributions(EditorialPacket packet)
+        {
+            var (directGraph, adjacentGraph) = Select(package, CitedSources(packet));
+            return [("direct", directGraph), ("adjacent", adjacentGraph)];
+        }
     }
 }

@@ -71,7 +71,7 @@ public sealed class EditorialRunner
     public ImmutableArray<EditorialPacket> Recent => Packets.TakeLast(policy.RecentPackets).ToImmutableArray();
     public ImmutableArray<EditorialChat> Chat => Recent.Select(p =>
         new EditorialChat(p.Turn, p.Query, p.Responses) { IsStaticOpening = p.IsStaticOpening }).ToImmutableArray();
-    public EditorialResearch Research => EditorialGraphs.Research(Recent);
+    public EditorialResearch Research => EditorialGraphs.Research(graph, Recent);
     public bool RecoveryRequired => Volatile.Read(ref recovery) != 0;
     internal void ValidateQuestion(string query)
     {
@@ -430,8 +430,7 @@ public sealed class EditorialRunner
             }
             case EditorialStage.Speculate:
             {
-                var research = Research;
-                var decision = policy.Speculation(p, !research.DirectSections.IsEmpty);
+                var decision = policy.Speculation(p, !p.DirectEvidence.IsEmpty);
                 if (!decision.Run) return Skip(stage, decision.Reason);
                 var projection = Project(stage, p.DirectEvidence, token);
                 if (projection.Sources.IsEmpty) return Skip(stage, "no_fitting_direct_research");
@@ -456,7 +455,7 @@ public sealed class EditorialRunner
                 var budget = (long)policy.MaxContext - p.Query.Length - augury.Reason.Length - labels.Sum(label => (long)label.Length);
                 if (budget < 0) throw new EditorialException(EditorialFailure.ContextBudget);
                 var titleBuilder = ImmutableArray.CreateBuilder<string>();
-                foreach (var title in Recent.SkipLast(1).Reverse().SelectMany(packet => packet.Selected)
+                foreach (var title in Recent.SkipLast(1).Reverse().SelectMany(packet => EditorialGraphs.CitedSources(packet))
                     .Select(key => EditorialTopicDisplay.Label(graph, key)).Distinct(StringComparer.Ordinal))
                     if (title.Length <= budget) { titleBuilder.Add(title); budget -= title.Length; }
                 var historyBuilder = new List<EditorialChat>();

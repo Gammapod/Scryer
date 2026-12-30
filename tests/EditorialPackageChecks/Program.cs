@@ -448,7 +448,7 @@ void HeadingContext()
     Check(packet.Selected.ToHashSet().SetEquals(duplicates.Select(n => n.Key)));
     Check(packet.DirectEvidence.Take(2).SequenceEqual(packet.Selected));
     Check(packet.DirectEvidence.Length == 5 && packet.DirectEvidence.Distinct().Count() == 5);
-    Check(runner.Research.DirectSections.ToHashSet().SetEquals(packet.DirectEvidence));
+    Check(runner.Research.DirectSections.ToHashSet().SetEquals([context[0]]));
     foreach (var stage in new[] { EditorialStage.Scry, EditorialStage.Apocrypha, EditorialStage.Speculate })
     {
         var projection = packet.Projections.Single(p => p.Stage == stage);
