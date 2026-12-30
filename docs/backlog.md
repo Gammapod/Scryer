@@ -273,6 +273,18 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Editorial timing experiment
 
+- The opt-in collector now attaches finalized per-turn metrics to immutable
+  editorial packets, including interrupted turns, and derives the existing
+  ten-ended-turn report from them. Packet history is uncapped, so metrics remain
+  in memory beyond the rolling display. Static openings, in-progress turns and
+  disabled collection have no metrics. Offline `EditorialRunnerChecks` (51),
+  `EditorialDesktopChecks` and `FrontendBoundaryChecks` pass with synthetic
+  fixtures and mocked HTTP. Native rendering and live providers remain unverified.
+  See `EDITORIAL-METRICS` for boundaries.
+- Future export should offer a choice of metrics/turn results, exact prompts and
+  responses, or both. No export is implemented; exact provider prompt/response
+  capture may require separate work and a disclosure, consent and retention design.
+  Existing packet projections are not a guarantee of exact wire payloads.
 - An opt-in in-memory recent-turn metrics snapshot is available through
   `IEditorialMetricsSession` independently of stderr; see `EDITORIAL-METRICS`
   for its ten-turn window, backend-calculated stage/call aggregates, interrupted

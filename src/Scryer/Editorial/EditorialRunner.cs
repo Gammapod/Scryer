@@ -40,7 +40,7 @@ public sealed class EditorialRunner
     {
         get
         {
-            try { return metrics?.Snapshot() ?? EditorialMetricsCollector.Disabled; }
+            try { return metrics?.Snapshot(Packets.Where(p => p.Metrics is not null).Select(p => p.Metrics!)) ?? EditorialMetricsCollector.Disabled; }
             catch { return EditorialMetricsCollector.Disabled; }
         }
     }
@@ -255,9 +255,21 @@ public sealed class EditorialRunner
                 cancelled ? TurnStatus.Cancelled :
                 failed ? Current.Responses.IsEmpty ? TurnStatus.Failed : TurnStatus.Partial : TurnStatus.Completed });
             metricOutcome = (EditorialTurnStatus)Current.Status;
+            FinishMetrics(metricOutcome);
             return Current;
         }
-        finally { try { metrics?.End(metricOutcome); } catch { } Volatile.Write(ref busy, 0); }
+        finally { FinishMetrics(null); Volatile.Write(ref busy, 0); }
+    }
+
+    private void FinishMetrics(EditorialTurnStatus? outcome)
+    {
+        try
+        {
+            var ended = metrics?.End(outcome);
+            if (ended is not null)
+                Volatile.Write(ref packets, packets.SetItem(packets.Count - 1, Current with { Metrics = ended }));
+        }
+        catch { /* Diagnostics must not affect the turn. */ }
     }
 
     private string Skip(EditorialStage stage, string reason) { Stage(stage, StageStatus.Skipped, reason); return reason; }

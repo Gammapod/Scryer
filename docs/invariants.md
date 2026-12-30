@@ -84,10 +84,15 @@ rendering, live sign-in, live provider compatibility, grounding or secrecy.
 ### EDITORIAL-METRICS — Optional session-local recent-turn report
 
 Set `SCRYER_EDITORIAL_METRICS=1` before constructing the editorial runner to
-collect a read-only in-memory snapshot independently of both stderr experiments.
+collect per-turn metrics independently of both stderr experiments.
 It is disabled by default. `IEditorialMetricsSession.EditorialMetrics` on the
 desktop session and its settings coordinator returns a detached snapshot; callers
 can read it after attaching or later, but it does not publish change notifications.
+Each ended runner turn's immutable packet owns its optional finalized metrics;
+the rolling report is derived from packet history. Static opening, pre-packet
+rejection and in-progress packets have no finalized metrics. Packet history has
+no retention cap, so enabled metrics remain in memory beyond the report window,
+until the runner/session is released; disabling collection leaves them absent.
 It retains at most ten ended runner turns, including failed and cancelled
 turns and unexpectedly interrupted turns; pre-packet rejection and in-progress turns
 are excluded. `RecentTurns` exposes that window with `Completion` and nullable
@@ -166,7 +171,7 @@ reads session-local metrics`. These are synthetic or mocked checks, not live
 usage availability, billing accuracy, rendering or a confidentiality audit.
 `tests/EditorialRunnerChecks` also checks `METRICS aggregate window statistics`,
 `METRICS aggregate partial usage and overflow`, and `METRICS interrupted runner
-is not completed`; these cover deterministic aggregation, eviction, incomplete
+is not completed`; these cover packet ownership, deterministic aggregation, report window eviction, incomplete
 usage, overflow, immutable snapshots and a synthetic escaped observer exception.
 `tests/FrontendBoundaryChecks` checks `CONTRACT editorial metrics report states
 and values passed` using synthetic presentation fixtures. It does not exercise

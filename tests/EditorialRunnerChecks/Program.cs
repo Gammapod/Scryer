@@ -203,7 +203,8 @@ static class Checks
     internal static Task MetricsComparison()
     {
         var collector = new EditorialMetricsCollector();
-        var empty = collector.Snapshot().Comparison!;
+        var turns = new List<EditorialMetricTurn>();
+        var empty = collector.Snapshot(turns).Comparison!;
         True(empty.Latest is null && empty.BaselineTurnCount == 0 && empty.BaselineCalls.Duration is null);
         for (var i = 1; i <= 12; i++)
         {
@@ -216,9 +217,9 @@ static class Checks
             collector.Event(new("first_displayable_fragment", EditorialStage.Scry, null, fragment));
             collector.Call(scope, i == 11 ? StageStatus.Failed : StageStatus.Succeeded);
             if (i != 11) collector.Event(new("stage_end", EditorialStage.Scry, StageStatus.Succeeded, i));
-            collector.End(i == 11 ? null : EditorialTurnStatus.Completed);
+            turns.Add(collector.End(i == 11 ? null : EditorialTurnStatus.Completed)!);
         }
-        var comparison = collector.Snapshot().Comparison!;
+        var comparison = collector.Snapshot(turns).Comparison!;
         Equal(12, comparison.Latest!.Turn);
         Equal("fixture/model", comparison.Latest.Calls.Single().Model!);
         True(comparison.Latest.Calls.Single().FirstSafeProvisionalFromCallStartMilliseconds >= 0);
@@ -239,14 +240,15 @@ static class Checks
             System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds));
         another.Call(a, StageStatus.Failed);
         another.Call(new EditorialUsage.Scope(1, 2, EditorialStage.Scry, t, false), StageStatus.Cancelled);
-        another.End(null);
-        True(another.Snapshot().Comparison!.Latest!.Calls.All(c => c.FirstSafeProvisionalFromCallStartMilliseconds is null));
+        var anotherTurn = another.End(null)!;
+        True(another.Snapshot([anotherTurn]).Comparison!.Latest!.Calls.All(c => c.FirstSafeProvisionalFromCallStartMilliseconds is null));
         return Task.CompletedTask;
     }
 
     internal static Task MetricsAggregatePartial()
     {
         var collector = new EditorialMetricsCollector();
+        var turns = new List<EditorialMetricTurn>();
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
         collector.Begin(1, start);
         collector.Event(new("stage_start", EditorialStage.Scry, StageStatus.Running, 10));
@@ -255,8 +257,8 @@ static class Checks
             { Input = 7, Cost = decimal.MaxValue }, StageStatus.Failed);
         collector.Call(new EditorialUsage.Scope(1, 2, EditorialStage.Scry, start, false)
             { Cost = 1 }, StageStatus.Cancelled);
-        collector.End(null);
-        var snapshot = collector.Snapshot();
+        turns.Add(collector.End(null)!);
+        var snapshot = collector.Snapshot(turns);
         var stage = snapshot.StageSummaries.Single();
         Equal(EditorialTurnStageStatus.Running, stage.Outcomes.Single().Status);
         True(stage.Duration is null);
@@ -270,15 +272,16 @@ static class Checks
         Equal(1, stage.Calls.Outcomes.Single(o => o.Status == EditorialTurnStageStatus.Cancelled).Count);
         True(snapshot.RecentCompletedTurns.IsEmpty && snapshot.RecentTurns.Single().Outcome is null);
         collector.Begin(2, start);
-        collector.End(EditorialTurnStatus.Failed);
+        turns.Add(collector.End(EditorialTurnStatus.Failed)!);
         Equal(1, snapshot.RecentTurns.Length);
-        Equal(EditorialTurnStatus.Failed, collector.Snapshot().RecentTurns[^1].Outcome!.Value);
+        Equal(EditorialTurnStatus.Failed, collector.Snapshot(turns).RecentTurns[^1].Outcome!.Value);
         return Task.CompletedTask;
     }
 
     internal static Task MetricsAggregates()
     {
         var collector = new EditorialMetricsCollector();
+        var turns = new List<EditorialMetricTurn>();
         for (var i = 1; i <= 12; i++)
         {
             var start = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -292,9 +295,9 @@ static class Checks
                 Output = 0
             };
             collector.Call(scope, i % 2 == 0 ? StageStatus.Succeeded : StageStatus.Failed);
-            collector.End(EditorialTurnStatus.Completed);
+            turns.Add(collector.End(EditorialTurnStatus.Completed)!);
         }
-        var snapshot = collector.Snapshot();
+        var snapshot = collector.Snapshot(turns);
         Equal(10, snapshot.RecentTurns.Length);
         var augury = snapshot.StageSummaries.Single(s => s.Stage == EditorialTurnStage.Augury);
         Equal(10, augury.Observations);
@@ -331,6 +334,7 @@ static class Checks
             var snapshot = runner.Metrics;
             True(snapshot.RecentCompletedTurns.IsEmpty);
             var interrupted = snapshot.RecentTurns.Single();
+            Equal(interrupted, runner.Packets.Single().Metrics!);
             Equal(EditorialMetricTurnCompletion.Interrupted, interrupted.Completion);
             True(interrupted.Outcome is null && snapshot.TurnDuration is null);
             True(!JsonSerializer.Serialize(snapshot).Contains("private"));
@@ -426,8 +430,17 @@ static class Checks
         {
             Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
             var runner = new EditorialRunner(Fixtures.Basic(), new IncrementalGenerator());
-            for (var i = 0; i < 12; i++) await runner.RunAsync("private synthetic query");
+            var opening = runner.Initialize("Opening.");
+            True(opening.Metrics is null);
+            for (var i = 0; i < 12; i++)
+            {
+                var packet = await runner.RunAsync("private synthetic query");
+                True(packet.Metrics is not null);
+                Equal(packet.Metrics!, runner.Packets[^1].Metrics!);
+            }
             var snapshot = runner.Metrics;
+            Equal(1, runner.Packets[1].Metrics!.Turn);
+            Equal(runner.Packets[^1].Metrics!, snapshot.RecentTurns[^1]);
             True(snapshot.Enabled);
             Equal(10, snapshot.RecentCompletedTurns.Length);
             Equal(3, snapshot.RecentCompletedTurns[0].Turn);
@@ -455,6 +468,7 @@ static class Checks
             Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", null);
             var disabled = new EditorialRunner(Fixtures.Basic(), new Generator());
             await disabled.RunAsync("private");
+            True(disabled.Packets.Single().Metrics is null);
             True(!disabled.Metrics.Enabled && disabled.Metrics.RecentCompletedTurns.IsEmpty);
             Environment.SetEnvironmentVariable("SCRYER_EDITORIAL_METRICS", "1");
             var failed = new EditorialRunner(Fixtures.Basic(), new Generator

@@ -3,12 +3,11 @@ using System.Diagnostics;
 
 namespace Scryer.Editorial;
 
-// Only fixed-schema values enter this bounded collector; it never receives packets.
+// Only fixed-schema values enter the active-turn collector.
 internal sealed class EditorialMetricsCollector
 {
     internal const int Capacity = 10;
     private readonly object gate = new();
-    private readonly Queue<EditorialMetricTurn> turns = new();
     private readonly Dictionary<EditorialStage, EditorialMetricStage> stages = new();
     private readonly List<EditorialMetricCall> calls = [];
     private int turn;
@@ -58,27 +57,27 @@ internal sealed class EditorialMetricsCollector
         }
     }
 
-    internal void End(EditorialTurnStatus? outcome)
+    internal EditorialMetricTurn? End(EditorialTurnStatus? outcome)
     {
         lock (gate)
         {
-            if (!active) return;
-            turns.Enqueue(new EditorialMetricTurn(turn, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+            if (!active) return null;
+            var result = new EditorialMetricTurn(turn, Stopwatch.GetElapsedTime(started).TotalMilliseconds,
                 stages.OrderBy(x => x.Key).Select(x => x.Value).ToImmutableArray(), calls.ToImmutableArray())
             {
                 Completion = outcome.HasValue ? EditorialMetricTurnCompletion.Finalized : EditorialMetricTurnCompletion.Interrupted,
                 Outcome = outcome
-            });
-            while (turns.Count > Capacity) turns.Dequeue();
+            };
             active = false;
+            return AssociateFragments(result);
         }
     }
 
-    internal EditorialMetricsSnapshot Snapshot()
+    internal EditorialMetricsSnapshot Snapshot(IEnumerable<EditorialMetricTurn> turns)
     {
         lock (gate)
         {
-            var recent = turns.Select(AssociateFragments).ToImmutableArray();
+            var recent = turns.TakeLast(Capacity).ToImmutableArray();
             var completed = recent.Where(t => t.Completion == EditorialMetricTurnCompletion.Finalized).ToImmutableArray();
             var baseline = recent.SkipLast(1).ToImmutableArray();
             var stageSummaries = recent.SelectMany(t => t.Stages).GroupBy(s => s.Stage)

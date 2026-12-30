@@ -152,6 +152,8 @@ public sealed record EditorialPacket(int Turn, string Query, string Package, Edi
     public bool ContextTransferConfirmed { get; init; }
     public ImmutableArray<string> ContextTransferFrom { get; init; } = [];
     public bool IsStaticOpening { get; init; }
+    // Optional local diagnostics, finalized only after the runner turn ends.
+    public EditorialMetricTurn? Metrics { get; init; }
 }
 public sealed record ResearchContribution(int Turn, string Role);
 public sealed record NodeProvenance(SourceKey Source, ImmutableArray<ResearchContribution> Contributions);
