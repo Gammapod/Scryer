@@ -7,7 +7,7 @@ permissions:
   - { action: read, resource: "README.md", effect: allow }
   - { action: read, resource: "docs", effect: allow }
   - { action: read, resource: "docs/*", effect: allow }
-  - { action: read, resource: "src/Scryer/prompts*", effect: allow }
+  - { action: read, resource: "src/Scryer/prompts/editorial*", effect: allow }
   - { action: read, resource: "Contents", effect: allow }
   - { action: read, resource: "Contents/*", effect: allow }
   - { action: glob, resource: "*", effect: allow }
@@ -15,6 +15,7 @@ permissions:
   - { action: edit, resource: "*", effect: deny }
   - { action: edit, resource: "Contents", effect: allow }
   - { action: edit, resource: "Contents/*", effect: allow }
+  - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: allow }
 ---
 

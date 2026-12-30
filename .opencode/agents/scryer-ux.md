@@ -2,24 +2,11 @@
 description: Develops and evaluates Scryer's frontend using the frontend session contract
 mode: all
 permissions:
-  - { action: "*", resource: "*", effect: deny }
   - { action: external_directory, resource: "~/AppData/Local/Temp/opencode/*", effect: allow }
   - { action: read, resource: "~/AppData/Local/Temp/opencode/*", effect: allow }
-  - { action: read, resource: "README.md", effect: allow }
-  - { action: read, resource: "docs", effect: allow }
-  - { action: read, resource: "docs/*", effect: allow }
-  - { action: read, resource: "src/Scryer.Contracts", effect: allow }
-  - { action: read, resource: "src/Scryer.Contracts/*", effect: allow }
-  - { action: read, resource: "src/Scryer.Desktop", effect: allow }
-  - { action: read, resource: "src/Scryer.Desktop/*", effect: allow }
-  - { action: read, resource: "src/Scryer.Desktop.View", effect: allow }
-  - { action: read, resource: "src/Scryer.Desktop.View/*", effect: allow }
-  - { action: edit, resource: "src/Scryer.Desktop.View/*", effect: allow }
-  - { action: read, resource: "tests/DesktopWindowChecks", effect: allow }
-  - { action: read, resource: "tests/DesktopWindowChecks/*", effect: allow }
-  - { action: read, resource: "tests/FrontendBoundaryChecks", effect: allow }
-  - { action: read, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
-  - { action: edit, resource: "tests/FrontendBoundaryChecks/*", effect: allow }
+  - { action: read, resource: "*", effect: allow }
+  - { action: read, resource: "src/Scryer/", effect: deny }
+  - { action: read, resource: "src/Scryer/*", effect: deny }
   - { action: read, resource: "Contents/*", effect: allow }
   - { action: shell, resource: "dotnet *", effect: allow }
   - { action: subagent, resource: "scryer-dev", effect: allow }

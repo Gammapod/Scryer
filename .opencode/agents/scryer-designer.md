@@ -2,7 +2,6 @@
 description: Designs Scryer's discovery experience, pathways, and supporting feature proposals
 mode: all
 permissions:
-  - { action: "*", resource: "*", effect: deny }
   - { action: read, resource: "*", effect: ask }
   - { action: edit, resource: "*", effect: ask }
   - { action: read, resource: "scryer-session.log", effect: allow }
@@ -16,7 +15,7 @@ permissions:
   - { action: grep, resource: "*", effect: allow }
   - { action: shell, resource: "*", effect: deny }
   - { action: shell, resource: "dotnet *", effect: allow }
-  - { action: subagent, resource: "*", effect: deny }
+  - { action: subagent, resource: "scryer-*", effect: deny }
   - { action: subagent, resource: "scryer-author", effect: allow }
   - { action: subagent, resource: "scryer-dev", effect: allow }
   - { action: question, resource: "*", effect: allow }
