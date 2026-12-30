@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="Checks/**/*.cs" />
+    <!-- Experiment: reflection-based JSON includes anonymous engine and fixture types. -->
+    <TrimmerRootAssembly Include="Scryer" />
+    <TrimmerRootAssembly Include="BrowserEngine" />
+    <PackageReference Include="Avalonia.Browser" Version="11.3.7" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.7" />
+    <ProjectReference Include="../../src/Scryer/Scryer.csproj" />
+    <ProjectReference Include="../../src/Scryer.Desktop.View/Scryer.Desktop.View.csproj" />
+    <EmbeddedResource Include="example.sqlite" LogicalName="BrowserEngine.synthetic.sqlite" />
+  </ItemGroup>
+</Project>

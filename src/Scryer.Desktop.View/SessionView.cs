@@ -1,0 +1,1161 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Scryer;
+using System.Globalization;
+
+namespace Scryer.Desktop.View;
+
+public sealed class SessionView : UserControl, IDisposable
+{
+    private readonly IInquirySession session;
+    private readonly InquiryView view;
+    private readonly CancellationTokenSource closed = new();
+    private readonly TextBox input = new() { Watermark = "Try an inquiry, or search for missing" };
+    private readonly TextBox terminalInput = new()
+    {
+        Background = InterfaceThemes.Player[0].Terminal,
+        BorderBrush = InterfaceThemes.Player[0].Terminal,
+        BorderThickness = new Thickness(0),
+        Padding = new Thickness(0),
+        Height = 34,
+        VerticalAlignment = VerticalAlignment.Center,
+        VerticalContentAlignment = VerticalAlignment.Center,
+        CaretBrush = InterfaceThemes.Player[0].Accent,
+        FocusAdorner = null
+    };
+    private readonly TextBlock terminalPlaceholder = new()
+    {
+        Text = "Ask an editorial question…",
+        IsHitTestVisible = false,
+        VerticalAlignment = VerticalAlignment.Center
+    };
+    private readonly Canvas terminalCursorLayer = new() { IsHitTestVisible = false };
+    private readonly TextBlock terminalCursor = new()
+    {
+        Text = "_",
+        IsHitTestVisible = false,
+        IsVisible = false
+    };
+    private readonly TextBlock terminalPrompt = new() { Text = ">", FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly ComboBox mode = new()
+    {
+        ItemsSource = new[] { "Scour", "Editorial turn" }, SelectedIndex = 0
+    };
+    private readonly Button send = new() { Content = "Submit" };
+    private readonly Button providerSettings = new() { Content = "Provider settings" };
+    private readonly TextBlock status = new();
+    private readonly StackPanel conversation = new() { Spacing = 10 };
+    private readonly ScrollViewer transcriptScroll = new();
+    private readonly ScrollViewer stateScroll = new();
+    private readonly StackPanel trace = new() { Spacing = 6 };
+    private readonly StackPanel bootLog = new() { Spacing = 4 };
+    private readonly DispatcherTimer stateAnimation = new() { Interval = TimeSpan.FromMilliseconds(110) };
+    private readonly DispatcherTimer revealAnimation = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    private readonly DispatcherTimer cursorBlink = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private readonly TerminalPromptHistory promptHistory = new();
+    private bool editorialSubmitting;
+    private bool cursorOn = true;
+    private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TerminalReveal> reveals = [];
+    private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TextBlock> revealBlocks = [];
+    private readonly string[] spinnerFrames = ["/", "—", "\\", "|"];
+    private int spinnerFrame;
+    private TextBlock? animatedStateLine;
+    private string animatedStateText = "";
+    private InquiryActivity? lastBootActivity;
+    private readonly Dictionary<(long Turn, EditorialTurnStage Stage), (string State, TextBlock Line)> editorialStageStates = [];
+    private readonly HashSet<long> readyEditorialTurns = [];
+    private readonly StackPanel choices = new() { Spacing = 4 };
+    private readonly TextBlock offerStatus = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly List<Button> editorialOfferLinks = [];
+    private readonly List<Button> citationLinks = [];
+    private EditorialOfferId? displayedFirstEditorialOffer;
+    private readonly Border documentPanel = new() { IsVisible = false };
+    private readonly TextBlock documentBody = new() { TextWrapping = TextWrapping.Wrap };
+    private long? lastOpenedRecordTurn;
+    private InterfaceTheme theme = InterfaceThemes.Player[0];
+    private IBrush Ink => theme.Text;
+    private IBrush Muted => theme.Muted;
+    private IBrush Accent => theme.Accent;
+    private readonly Border terminalSurface = new();
+    private readonly Border stateSurface = new();
+    private readonly Border offersSurface = new();
+    private readonly TextBlock heading = new();
+    private readonly TextBlock terminalHeading = new();
+    private readonly TextBlock stateHeading = new();
+    private readonly TextBlock turnHeading = new();
+    private readonly TextBlock offersHeading = new();
+    private readonly TextBlock documentHeading = new();
+    private readonly TextBlock documentSubtitle = new();
+    private readonly Button closeDocument = new() { Content = "CLOSE  [×]", HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly ComboBox themePicker = new();
+    private InquirySnapshot? latestSnapshot;
+    private bool streamFailed;
+    private TaskCompletionSource<bool>? pendingConfirmation;
+    private ProviderSettingsWindow? settingsPanel;
+    private readonly Border metricsPanel = new() { IsVisible = false };
+    private readonly StackPanel metricsContent = new() { Spacing = 8 };
+    private readonly Button metricsClose = new() { Content = "CLOSE  [×]", HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Button metricsRefresh = new() { Content = "Refresh report" };
+    private readonly HashSet<EditorialTurnStage> chartStages = Enum.GetValues<EditorialTurnStage>().ToHashSet();
+    private (int Turn, EditorialTurnStage Stage)? selectedMetricPoint;
+
+    // Observed only by the offline synthetic capture host.
+    public long AppliedRevision { get; private set; } = -1;
+    public bool IsInputEmpty => string.IsNullOrEmpty(input.Text);
+    public string CurrentThemeName => theme.Name;
+
+    // Synthetic capture selects through the same control as the debug UI.
+    public bool SelectThemeForCapture(string name)
+    {
+        var index = Array.FindIndex(InterfaceThemes.Player, t => t.Name == name);
+        if (index < 0) return false;
+        themePicker.SelectedIndex = index;
+        return true;
+    }
+
+    public SessionView(IInquirySession session)
+    {
+        this.session = session;
+        AutomationProperties.SetName(terminalInput, "Editorial inquiry");
+        AutomationProperties.SetName(input, "Debug inquiry or record search");
+        AutomationProperties.SetName(transcriptScroll, "Session transcript");
+        AutomationProperties.SetName(stateScroll, "Session state");
+        AutomationProperties.SetName(choices, "Current offers");
+        terminalInput.Classes.Add("terminal-prompt-input");
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input"))
+        {
+            Setters =
+            {
+                new Setter(TemplatedControl.BackgroundProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderBrushProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
+                new Setter(TemplatedControl.PaddingProperty, new Thickness(0))
+            }
+        });
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input").Class(":focus"))
+        {
+            Setters =
+            {
+                new Setter(TemplatedControl.BackgroundProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderBrushProperty, theme.Terminal),
+                new Setter(TemplatedControl.BorderThicknessProperty, new Thickness(0)),
+                new Setter(TemplatedControl.PaddingProperty, new Thickness(0))
+            }
+        });
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input")
+            .Class(":focus").Template().OfType<Border>().Name("PART_BorderElement"))
+        {
+            Setters =
+            {
+                new Setter(Border.BackgroundProperty, theme.Terminal),
+                new Setter(Border.BorderBrushProperty, theme.Terminal),
+                new Setter(Border.BorderThicknessProperty, new Thickness(0))
+            }
+        });
+        Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input")
+            .Class(":focus").Template().OfType<TextPresenter>().Name("PART_TextPresenter"))
+        {
+            Setters =
+            {
+                new Setter(TextPresenter.CaretBrushProperty, Brushes.Transparent)
+            }
+        });
+        view = session.Attach();
+        var top = new DockPanel { LastChildFill = true, Margin = new Thickness(24) };
+        var header = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 20) };
+        heading.Text = "SCRYER / VERSION UNAVAILABLE"; heading.FontSize = 11;
+        var headerRow = new DockPanel();
+        var metricsButton = new Button { Content = "Turn metrics" };
+        metricsButton.Click += (_, _) => { RefreshMetrics(); metricsPanel.IsVisible = true; };
+        if (session is IProviderSettingsSession providerSession)
+        {
+            DockPanel.SetDock(providerSettings, Dock.Right);
+            providerSettings.Background = InterfaceThemes.Player[1].Button;
+            providerSettings.Foreground = InterfaceThemes.Player[1].Text;
+            headerRow.Children.Add(providerSettings);
+            providerSettings.Click += (_, _) =>
+            {
+                if (settingsPanel is not null) return;
+                var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)) };
+                top.IsEnabled = false;
+                documentPanel.IsEnabled = false;
+                settingsPanel = new ProviderSettingsWindow(providerSession.ProviderSettings, Confirm,
+                    () => { ((Grid)Content!).Children.Remove(overlay); settingsPanel = null; top.IsEnabled = true; documentPanel.IsEnabled = true; UpdateEditorialInputState(); if (terminalInput.IsEnabled) terminalInput.Focus(); },
+                    () => { UpdateProviderLabel(); UpdateEditorialInputState(); }, !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready)
+                { Margin = new Thickness(20), MaxWidth = 900 };
+                overlay.Children.Add(settingsPanel);
+                ((Grid)Content!).Children.Add(overlay);
+                settingsPanel.Focus();
+            };
+        }
+        headerRow.Children.Add(heading);
+        header.Children.Add(headerRow);
+        DockPanel.SetDock(header, Dock.Top);
+        top.Children.Add(header);
+        var query = new DockPanel { LastChildFill = true };
+        var prompt = new TextBlock { Text = ">", Foreground = InterfaceThemes.DebugAccent, FontSize = 20, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        DockPanel.SetDock(prompt, Dock.Left); query.Children.Add(prompt);
+        DockPanel.SetDock(mode, Dock.Left); query.Children.Add(mode);
+        DockPanel.SetDock(send, Dock.Right); query.Children.Add(send);
+        input.Margin = new Thickness(8, 0, 8, 0);
+        query.Children.Add(input);
+        input.Background = mode.Background = send.Background = InterfaceThemes.DebugSurface;
+        input.Foreground = mode.Foreground = send.Foreground = InterfaceThemes.DebugText;
+        status.Foreground = InterfaceThemes.DebugText;
+        themePicker.ItemsSource = InterfaceThemes.Player.Select(t => t.Name).ToArray(); themePicker.SelectedIndex = 0;
+        themePicker.Background = InterfaceThemes.DebugSurface; themePicker.Foreground = InterfaceThemes.DebugText; themePicker.MinWidth = 120;
+        var debugHeading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        debugHeading.Children.Add(new TextBlock { Text = "DEBUG CONTROLS", Foreground = InterfaceThemes.DebugAccent, FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center });
+        debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
+        debugHeading.Children.Add(themePicker);
+        debugHeading.Children.Add(metricsButton);
+        var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
+        var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
+            BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0), Child = debugContent };
+        DockPanel.SetDock(debugArea, Dock.Bottom);
+        top.Children.Add(debugArea);
+        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*"), ColumnSpacing = 12 };
+        terminalSurface.Padding = new Thickness(18);
+        transcriptScroll.Content = conversation;
+        var terminalPromptRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 14, 0, 0) };
+        DockPanel.SetDock(terminalPrompt, Dock.Left);
+        terminalPromptRow.Children.Add(terminalPrompt);
+        var terminalEntry = new Grid();
+        terminalEntry.Children.Add(terminalInput);
+        terminalEntry.Children.Add(terminalPlaceholder);
+        terminalEntry.Children.Add(terminalCursorLayer);
+        terminalCursorLayer.Children.Add(terminalCursor);
+        terminalPromptRow.Children.Add(terminalEntry);
+        terminalPromptRow.Background = Brushes.Transparent;
+        var terminalLayout = new DockPanel { LastChildFill = true };
+        terminalHeading.Text = "◈  SCRYER"; terminalHeading.FontWeight = FontWeight.Bold;
+        terminalHeading.Margin = new Thickness(0, 0, 0, 12);
+        DockPanel.SetDock(terminalHeading, Dock.Top);
+        terminalLayout.Children.Add(terminalHeading);
+        DockPanel.SetDock(terminalPromptRow, Dock.Bottom);
+        terminalLayout.Children.Add(terminalPromptRow);
+        terminalLayout.Children.Add(transcriptScroll);
+        terminalSurface.Child = terminalLayout;
+        stateHeading.Text = "◈  STATE"; stateHeading.FontWeight = FontWeight.Bold;
+        offersHeading.Text = "◈  FURTHER EXPLORATION"; offersHeading.FontWeight = FontWeight.Bold; offersHeading.Margin = new Thickness(0, 12, 0, 0);
+        stateSurface.Padding = new Thickness(18);
+        var stateHeader = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 12) };
+        DockPanel.SetDock(turnHeading, Dock.Right);
+        stateHeader.Children.Add(turnHeading);
+        stateHeader.Children.Add(stateHeading);
+        stateScroll.Content = new StackPanel { Spacing = 12, Children = { bootLog, trace } };
+        var stateLayout = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(stateHeader, Dock.Top);
+        stateLayout.Children.Add(stateHeader);
+        stateLayout.Children.Add(stateScroll);
+        stateSurface.Child = stateLayout;
+        offersSurface.Padding = new Thickness(18);
+        offersSurface.Child = new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = { offersHeading, choices, offerStatus } } };
+        var rightPanels = new Grid { RowDefinitions = new RowDefinitions("2*,*"), RowSpacing = 12 };
+        rightPanels.Children.Add(stateSurface);
+        Grid.SetRow(offersSurface, 1);
+        rightPanels.Children.Add(offersSurface);
+        Grid.SetColumn(rightPanels, 1);
+        columns.Children.Add(terminalSurface); columns.Children.Add(rightPanels);
+        top.Children.Add(columns);
+        closeDocument.Click += (_, _) => documentPanel.IsVisible = false;
+        var documentLayout = new DockPanel { LastChildFill = true };
+        var documentHeader = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 18) };
+        documentHeader.Children.Add(closeDocument);
+        documentHeading.Text = "RECORD / OPEN DOCUMENT"; documentHeading.FontWeight = FontWeight.Bold;
+        documentSubtitle.Text = "Opened record  //  retained in this session"; documentSubtitle.TextWrapping = TextWrapping.Wrap;
+        documentHeader.Children.Add(documentHeading);
+        documentHeader.Children.Add(documentSubtitle);
+        DockPanel.SetDock(documentHeader, Dock.Top);
+        documentLayout.Children.Add(documentHeader);
+        documentLayout.Children.Add(new ScrollViewer
+        {
+            Content = documentBody,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+        documentPanel.BorderThickness = new Thickness(1);
+        documentPanel.Padding = new Thickness(24);
+        documentPanel.Margin = new Thickness(20);
+        documentPanel.MaxWidth = 900;
+        documentPanel.Child = documentLayout;
+        var layers = new Grid();
+        layers.Children.Add(top);
+        layers.Children.Add(documentPanel);
+        metricsClose.Click += (_, _) => metricsPanel.IsVisible = false;
+        metricsRefresh.Click += (_, _) => RefreshMetrics();
+        var metricsHeader = new StackPanel { Spacing = 8, Children = {
+            metricsClose, new TextBlock { Text = "EDITORIAL TURN METRICS / RECENT WINDOW", FontWeight = FontWeight.Bold },
+            metricsRefresh } };
+        var metricsLayout = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(metricsHeader, Dock.Top);
+        metricsLayout.Children.Add(metricsHeader);
+        metricsLayout.Children.Add(new ScrollViewer { Content = metricsContent, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto });
+        metricsPanel.BorderThickness = new Thickness(1);
+        metricsPanel.Padding = new Thickness(24);
+        metricsPanel.Margin = new Thickness(20);
+        metricsPanel.MaxWidth = 900;
+        metricsPanel.Child = metricsLayout;
+        layers.Children.Add(metricsPanel);
+        Content = layers;
+        themePicker.SelectionChanged += (_, _) =>
+        {
+            if (themePicker.SelectedIndex < 0) return;
+            theme = InterfaceThemes.Player[themePicker.SelectedIndex];
+            ApplyTheme();
+            if (latestSnapshot is not null) Render(latestSnapshot);
+        };
+        ApplyTheme();
+        send.Click += async (_, _) => await Submit();
+        input.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter && send.IsEnabled) { e.Handled = true; await Submit(); }
+        };
+        terminalInput.KeyDown += async (_, e) =>
+        {
+            if (e.Key is Key.Up or Key.Down)
+            {
+                e.Handled = true;
+                terminalInput.Text = e.Key == Key.Up
+                    ? promptHistory.Previous(terminalInput.Text ?? "")
+                    : promptHistory.Next();
+                terminalInput.CaretIndex = terminalInput.Text?.Length ?? 0;
+                UpdateTerminalCursor();
+                return;
+            }
+            if (e.Key != Key.Enter || !terminalInput.IsEnabled) return;
+            e.Handled = true;
+            if (editorialSubmitting || latestSnapshot?.Activity != InquiryActivity.Ready)
+            {
+                status.Text = "Session is busy; your next prompt is ready to send when the session is ready.";
+                return;
+            }
+            var question = terminalInput.Text ?? "";
+            promptHistory.Add(question);
+            terminalInput.Clear();
+            await SubmitEditorialTurn(question, restoreOnBusy: true);
+            UpdateEditorialInputState();
+        };
+        terminalInput.TextChanged += (_, _) =>
+        {
+            UpdateTerminalCursor();
+            terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text) && !terminalInput.IsFocused;
+        };
+        terminalInput.KeyUp += (_, _) => UpdateTerminalCursor();
+        terminalInput.PointerReleased += (_, _) => UpdateTerminalCursor();
+        terminalInput.GotFocus += (_, _) =>
+        {
+            cursorOn = true;
+            cursorBlink.Start();
+            terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text) && !terminalInput.IsFocused;
+            Dispatcher.UIThread.Post(UpdateTerminalCursor);
+        };
+        terminalInput.LostFocus += (_, _) =>
+        {
+            cursorBlink.Stop();
+            terminalCursor.IsVisible = false;
+            terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text);
+        };
+        AttachedToVisualTree += (_, _) => Dispatcher.UIThread.Post(() => { if (terminalInput.IsEnabled) terminalInput.Focus(); });
+        DetachedFromVisualTree += (_, _) => Dispose();
+        stateAnimation.Tick += (_, _) =>
+        {
+            spinnerFrame = (spinnerFrame + 1) % spinnerFrames.Length;
+            if (animatedStateLine is not null)
+                animatedStateLine.Text = $"{spinnerFrames[spinnerFrame]}  {animatedStateText}";
+        };
+        revealAnimation.Tick += (_, _) => AdvanceReveal();
+        cursorBlink.Tick += (_, _) => { cursorOn = !cursorOn; terminalCursor.IsVisible = terminalInput.IsFocused && cursorOn; };
+        Render(view.Initial);
+        UpdateProviderLabel();
+        UpdateEditorialInputState();
+        _ = Observe();
+    }
+
+    public void Dispose()
+    {
+        if (closed.IsCancellationRequested) return;
+        pendingConfirmation?.TrySetResult(false);
+        settingsPanel?.Shutdown();
+        closed.Cancel();
+        view.Dispose();
+        stateAnimation.Stop();
+        revealAnimation.Stop();
+        cursorBlink.Stop();
+    }
+
+    private async Task Submit()
+    {
+        if (mode.SelectedIndex == 1)
+        {
+            await SubmitEditorialTurn(input.Text ?? string.Empty);
+            return;
+        }
+        if (mode.SelectedIndex != 0)
+        {
+            status.Text = "Choose a debug action.";
+            return;
+        }
+        try { await session.SubmitActionAsync(new(InquiryActionKind.Scour, input.Text ?? string.Empty)); }
+        catch (Exception) { status.Text = "Action failed; see session state. No automatic retry."; }
+    }
+
+    private Task SubmitEditorialTurn(string question, bool restoreOnBusy = false) =>
+        RunEditorialTurn((editorial, confirmation) => editorial.SubmitEditorialTurnAsync(question, confirmation),
+            restoreOnBusy ? question : null);
+
+    private Task SelectEditorialOffer(EditorialOfferId offerId) =>
+        RunEditorialTurn((editorial, confirmation) => editorial.SelectEditorialOfferAsync(offerId, confirmation),
+            fromOffer: true);
+
+    private async Task RunEditorialTurn(
+        Func<IEditorialInquirySession, Guid?, Task<EditorialTurnSubmission>> submit,
+        string? restoreOnBusy = null, bool fromOffer = false)
+    {
+        if (editorialSubmitting || streamFailed) return;
+        editorialSubmitting = true;
+        if (fromOffer) offerStatus.Text = "";
+        UpdateOracleLinks();
+        try
+        {
+            if (session is not IEditorialInquirySession editorial)
+            {
+                status.Text = "Editorial turns are unavailable in this session.";
+                if (fromOffer) offerStatus.Text = status.Text;
+                return;
+            }
+
+            // Availability is host-owned and is deliberately re-read immediately before
+            // submission; persisted settings are not authorization.
+            var availability = editorial.EditorialAvailability;
+            if (availability != EditorialCapabilityStatus.Available)
+            {
+                status.Text = availability == EditorialCapabilityStatus.RecoveryRequired
+                    ? "Editorial turn unavailable: provider recovery is required."
+                    : "Editorial turns are unavailable.";
+                if (fromOffer) offerStatus.Text = status.Text;
+                return;
+            }
+
+            var result = await submit(editorial, null);
+            if (result.Status == EditorialTurnSubmissionStatus.ContextTransferRequired &&
+                result.ContextTransfer is { } transfer)
+            {
+                if (!await ConfirmContextTransfer(transfer) || closed.IsCancellationRequested)
+                {
+                    if (fromOffer) offerStatus.Text = "Context transfer declined; no follow-up was started.";
+                    return;
+                }
+                // Check current host capability again before using the single-use ID.
+                if (editorial.EditorialAvailability != EditorialCapabilityStatus.Available)
+                {
+                    status.Text = "Editorial capability changed; no context was transferred.";
+                    if (fromOffer) offerStatus.Text = status.Text;
+                    return;
+                }
+                result = await submit(editorial, transfer.ConfirmationId);
+            }
+
+            status.Text = result.Status switch
+            {
+                EditorialTurnSubmissionStatus.Completed => "Editorial turn completed.",
+                EditorialTurnSubmissionStatus.Partial => "Editorial turn completed partially.",
+                EditorialTurnSubmissionStatus.Failed => "Editorial turn failed.",
+                EditorialTurnSubmissionStatus.Cancelled => "Editorial turn cancelled.",
+                EditorialTurnSubmissionStatus.Busy => "Session is busy.",
+                EditorialTurnSubmissionStatus.Unavailable => "Editorial turns are unavailable.",
+                EditorialTurnSubmissionStatus.RecoveryRequired => "Provider recovery is required.",
+                EditorialTurnSubmissionStatus.InvalidConfirmation => "Context confirmation expired or no longer matches; no retry was made.",
+                EditorialTurnSubmissionStatus.ContextTransferRequired => "Context transfer confirmation is required.",
+                EditorialTurnSubmissionStatus.StaleOffer => "This offer is no longer available.",
+                _ => "Editorial turn ended."
+            };
+            if (fromOffer) offerStatus.Text = EditorialResponsePresentation.OracleOfferMessage(result.Status) ?? "";
+            if (restoreOnBusy is not null && result.Status == EditorialTurnSubmissionStatus.Busy &&
+                string.IsNullOrEmpty(terminalInput.Text))
+            {
+                terminalInput.Text = restoreOnBusy;
+                terminalInput.CaretIndex = restoreOnBusy.Length;
+            }
+        }
+        catch (Exception)
+        {
+            status.Text = "Editorial turn failed; see session state. No automatic retry.";
+            if (fromOffer) offerStatus.Text = status.Text;
+        }
+        finally
+        {
+            editorialSubmitting = false;
+            UpdateEditorialInputState();
+            if (metricsPanel.IsVisible) RefreshMetrics();
+        }
+    }
+
+    private async Task<bool> ConfirmContextTransfer(EditorialContextTransfer transfer)
+    {
+        return await Confirm("Confirm editorial context transfer",
+            $"Continuing would transfer earlier editorial context between provider/model identities. Review the identities before deciding.\n\nFrom: {string.Join(", ", transfer.From)}\nTo: {transfer.To}",
+            "Transfer context and continue", "Cancel");
+    }
+
+    // Shared in-view confirmation; closing or detaching never grants approval.
+    private async Task<bool> Confirm(string title, string disclosure, string acceptText, string cancelText)
+    {
+        if (closed.IsCancellationRequested || pendingConfirmation is not null || Content is not Grid layers)
+            return false;
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pendingConfirmation = completion;
+        var previous = layers.Children.Select(child => (Control: child, child.IsEnabled)).ToArray();
+        foreach (var item in previous) item.Control.IsEnabled = false;
+        var accept = new Button { Content = acceptText };
+        var cancel = new Button { Content = cancelText };
+        var buttons = new StackPanel { Spacing = 10, Children = { cancel, accept } };
+        var content = new StackPanel { Spacing = 12, Children = {
+            new TextBlock { Text = title, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap },
+            new TextBlock { Text = disclosure, TextWrapping = TextWrapping.Wrap },
+            buttons
+        } };
+        var dialog = new Border
+        {
+            Background = theme.Document, BorderBrush = theme.Accent, BorderThickness = new Thickness(1),
+            Padding = new Thickness(20), Margin = new Thickness(20), MaxWidth = 520, MaxHeight = 500,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Child = new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }
+        };
+        AutomationProperties.SetName(dialog, title);
+        var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)), Children = { dialog } };
+        accept.Click += (_, _) => completion.TrySetResult(true);
+        cancel.Click += (_, _) => completion.TrySetResult(false);
+        overlay.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { e.Handled = true; completion.TrySetResult(false); }
+        };
+        layers.Children.Add(overlay);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(pendingConfirmation, completion)) cancel.Focus();
+        });
+        try { return await completion.Task; }
+        finally
+        {
+            layers.Children.Remove(overlay);
+            foreach (var item in previous) item.Control.IsEnabled = item.IsEnabled;
+            pendingConfirmation = null;
+            if (!closed.IsCancellationRequested)
+            {
+                if (settingsPanel is not null) settingsPanel.Focus();
+                else if (terminalInput.IsEnabled) terminalInput.Focus();
+            }
+        }
+    }
+
+    private async Task Observe()
+    {
+        try
+        {
+            await foreach (var snapshot in view.Updates.ReadAllAsync(closed.Token))
+                await Dispatcher.UIThread.InvokeAsync(() => Render(snapshot));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                status.Text = "Display stream ended. Restart the probe to reattach.";
+                streamFailed = true;
+                revealAnimation.Stop();
+                send.IsEnabled = false;
+                UpdateEditorialInputState();
+                settingsPanel?.SetTurnReady(false);
+            });
+        }
+    }
+
+    private void Render(InquirySnapshot snapshot)
+    {
+        var initial = latestSnapshot is null;
+        var followTranscript = transcriptScroll.Extent.Height <= transcriptScroll.Viewport.Height ||
+            transcriptScroll.Offset.Y + transcriptScroll.Viewport.Height >= transcriptScroll.Extent.Height - 24;
+        var followState = stateScroll.Extent.Height <= stateScroll.Viewport.Height ||
+            stateScroll.Offset.Y + stateScroll.Viewport.Height >= stateScroll.Extent.Height - 24;
+        latestSnapshot = snapshot;
+        if (metricsPanel.IsVisible) RefreshMetrics();
+        var turnIds = snapshot.Transcript.Select(line => line.TurnId);
+        if (snapshot.EditorialTurn is { } currentTurn) turnIds = turnIds.Append(currentTurn.Turn);
+        var latestTurn = turnIds.Select(turn => (long?)turn).Max();
+        turnHeading.Text = latestTurn is null ? "Turn: —" : $"Turn: {latestTurn}";
+        UpdateProviderLabel();
+        UpdateEditorialInputState();
+        if (!streamFailed) status.Text = $"SESSION • {snapshot.Activity} • revision {snapshot.Revision}";
+        send.IsEnabled = !streamFailed && snapshot.Activity == InquiryActivity.Ready;
+        settingsPanel?.SetTurnReady(!streamFailed && snapshot.Activity == InquiryActivity.Ready);
+        var openedRecords = OpenedRecordLinks.FromSnapshot(snapshot);
+        conversation.Children.Clear();
+        citationLinks.Clear();
+        foreach (var line in snapshot.Transcript)
+        {
+            if (EditorialResponsePresentation.RepresentedByProjection(line, snapshot.EditorialTurn))
+                continue;
+            if (line.RecordSearch is { } report)
+            {
+                conversation.Children.Add(new TextBlock { Text = "Record search", FontWeight = FontWeight.Bold });
+                if (report.Status != RecordSearchStatus.Success)
+                    conversation.Children.Add(new TextBlock { Text = report.Status switch
+                    {
+                        RecordSearchStatus.InvalidQuery => "Invalid scour query.",
+                        RecordSearchStatus.Unavailable => "Records are unavailable.",
+                        _ => "Record search could not complete."
+                    } });
+                else if (report.Rows.IsEmpty)
+                    conversation.Children.Add(new TextBlock { Text = "No matching records." });
+                for (var i = 0; i < report.Rows.Length; i++)
+                {
+                    var number = i + 1;
+                    var row = report.Rows[i];
+                    var content = $"{number}. " + string.Join(" | ", row.Cells.Select(c => $"{c.Column}: {c.Value}")) +
+                        (row.Locked ? " [encrypted]" : "");
+                    var active = send.IsEnabled && report.MenuId is not null && snapshot.RecordSearch?.MenuId == report.MenuId;
+                    if (report.MenuId is { } menuId &&
+                        openedRecords.TryGetValue(new RecordSelectionReference(menuId, number), out var openedBody))
+                    {
+                        var button = new Button { Content = content + "  [OPENED]", Foreground = Ink, Background = theme.Button };
+                        button.Click += (_, _) => ShowDocument(openedBody);
+                        conversation.Children.Add(button);
+                    }
+                    else if (active && report.MenuId is { } id)
+                    {
+                        var button = new Button { Content = content, Foreground = Ink, Background = theme.Button };
+                        button.Click += async (_, _) => await Select(() => session.SelectRecordAsync(id, number));
+                        conversation.Children.Add(button);
+                    }
+                    else conversation.Children.Add(new TextBlock { Text = content, TextWrapping = TextWrapping.Wrap });
+                }
+                if (report.More) conversation.Children.Add(new TextBlock { Text = "More results omitted." });
+                if (report.UnsafeMetadataOmitted) conversation.Children.Add(new TextBlock { Text = "Unsafe metadata omitted." });
+                continue;
+            }
+            if (line.ResponseId == HandoffResponseId.Record && !line.IsError && line.Status == InquiryResponseStatus.Accepted)
+            {
+                var body = line.Text;
+                if (line.RecordSelection is null)
+                {
+                    var openDocument = new Button { Content = "RECORD OPENED  /  VIEW DOCUMENT", Foreground = Ink, Background = theme.Button };
+                    openDocument.Click += (_, _) => ShowDocument(body);
+                    conversation.Children.Add(openDocument);
+                }
+                else
+                    conversation.Children.Add(new TextBlock { Text = "Record opened. Select its result above to view it again.", Foreground = Muted, TextWrapping = TextWrapping.Wrap });
+                if (lastOpenedRecordTurn is null || line.TurnId > lastOpenedRecordTurn)
+                {
+                    lastOpenedRecordTurn = line.TurnId;
+                    ShowDocument(body);
+                }
+                continue;
+            }
+            if (line.ResponseId is null)
+            {
+                conversation.Children.Add(new SelectableTextBlock { Text = $"> {line.Text}", TextWrapping = TextWrapping.Wrap, Foreground = Ink });
+                continue;
+            }
+            var label = EditorialResponsePresentation.TranscriptLabel(line.ResponseId.Value, line.Status, line.IsError, line.EditorialOrigin);
+            conversation.Children.Add(new TextBlock { Text = label, FontWeight = FontWeight.Bold,
+                Foreground = line.Status == InquiryResponseStatus.Provisional ? theme.Provisional :
+                    line.IsError || line.Status is InquiryResponseStatus.Rejected or InquiryResponseStatus.Interrupted ? theme.Error : Accent });
+            conversation.Children.Add(new SelectableTextBlock { Text = line.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
+            if (line.Status == InquiryResponseStatus.Accepted && !line.IsError &&
+                !line.EditorialCitations.IsDefaultOrEmpty)
+                AddCitations(line.EditorialCitations);
+            else if (EditorialResponsePresentation.TranscriptCitations(line, snapshot.EditorialTurn) is { } historicalCitations)
+                conversation.Children.Add(new TextBlock { Text = historicalCitations, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
+        }
+        AppendBootUpdates(snapshot);
+        trace.Children.Clear();
+        foreach (var item in snapshot.Stages)
+            trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: {item.Stage}" });
+        foreach (var item in snapshot.Trace)
+            trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: oracle fallback ({item.Reason})" });
+        foreach (var item in snapshot.Diagnostics)
+            trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: {item.Kind}" });
+        revealBlocks.Clear();
+        var currentReveals = new HashSet<(long Turn, EditorialResponseMode Mode)>();
+        if (snapshot.EditorialTurn is { } editorialTurn)
+        {
+            foreach (var response in editorialTurn.Responses)
+            {
+                var key = (editorialTurn.Turn, response.Mode);
+                currentReveals.Add(key);
+                if (!reveals.TryGetValue(key, out var reveal))
+                    reveals[key] = reveal = new TerminalReveal();
+                reveal.Update(response.Text, initial || response.Status != EditorialTurnResponseStatus.Provisional);
+                conversation.Children.Add(new TextBlock
+                {
+                    Text = EditorialResponsePresentation.Label(response.Mode, response.Status, response.Origin),
+                    FontWeight = FontWeight.Bold,
+                    Foreground = EditorialResponsePresentation.StatusBrush(response.Status, theme)
+                });
+                var responseBlock = new SelectableTextBlock { Text = reveal.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) };
+                revealBlocks[key] = responseBlock;
+                conversation.Children.Add(responseBlock);
+                if (response.Status == EditorialTurnResponseStatus.Accepted && !response.EditorialCitations.IsDefaultOrEmpty)
+                    AddCitations(response.EditorialCitations);
+                else if (EditorialResponsePresentation.ResponseCitations(response) is { } citations)
+                    conversation.Children.Add(new TextBlock { Text = citations, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
+            }
+        }
+        foreach (var key in reveals.Keys.Where(key => !currentReveals.Contains(key)).ToArray())
+            reveals.Remove(key);
+        if (reveals.Values.Any(reveal => reveal.Pending)) revealAnimation.Start();
+        else revealAnimation.Stop();
+        if (followTranscript)
+            Dispatcher.UIThread.Post(() => transcriptScroll.ScrollToEnd());
+        if (followState)
+            Dispatcher.UIThread.Post(() => stateScroll.ScrollToEnd());
+        choices.Children.Clear();
+        editorialOfferLinks.Clear();
+        var firstOffer = snapshot.EditorialTurn is { OracleOffers.IsDefaultOrEmpty: false } turnWithOffers
+            ? turnWithOffers.OracleOffers[0].Id : (EditorialOfferId?)null;
+        if (displayedFirstEditorialOffer != firstOffer)
+        {
+            displayedFirstEditorialOffer = firstOffer;
+            offerStatus.Text = "";
+        }
+        if (snapshot.EditorialTurn is { OracleOffers.IsDefaultOrEmpty: false } editorialOffers)
+        {
+            for (var i = 0; i < editorialOffers.OracleOffers.Length; i++)
+            {
+                var link = EditorialResponsePresentation.OracleLink(editorialOffers.OracleOffers[i], i + 1,
+                    theme, false, SelectEditorialOffer);
+                editorialOfferLinks.Add(link);
+                choices.Children.Add(link);
+            }
+        }
+        if (snapshot.RelatedTopics is { } related)
+            for (var i = 0; i < related.Titles.Length; i++)
+            {
+                var number = i + 1;
+                var button = new Button { Content = related.Titles[i], IsEnabled = send.IsEnabled, Foreground = Ink, Background = theme.Button };
+                button.Click += async (_, _) => await Select(() => session.SelectRelatedTopicAsync(related.Id, number));
+                choices.Children.Add(button);
+            }
+        UpdateOracleLinks();
+        AppliedRevision = snapshot.Revision;
+    }
+
+    private void AdvanceReveal()
+    {
+        var follow = transcriptScroll.Extent.Height <= transcriptScroll.Viewport.Height ||
+            transcriptScroll.Offset.Y + transcriptScroll.Viewport.Height >= transcriptScroll.Extent.Height - 24;
+        foreach (var (key, reveal) in reveals)
+        {
+            if (!reveal.Pending) continue;
+            reveal.Advance();
+            if (revealBlocks.TryGetValue(key, out var block)) block.Text = reveal.Text;
+        }
+        if (!reveals.Values.Any(reveal => reveal.Pending)) revealAnimation.Stop();
+        if (follow) Dispatcher.UIThread.Post(() => transcriptScroll.ScrollToEnd());
+    }
+
+    private void AppendBootUpdates(InquirySnapshot snapshot)
+    {
+        var latestTurnId = snapshot.Transcript.IsEmpty ? 0 : snapshot.Transcript[^1].TurnId;
+        if (snapshot.EditorialTurn is { } turn &&
+            (snapshot.Activity == InquiryActivity.EditorialTurn || latestTurnId <= turn.Turn))
+        {
+
+            foreach (var stage in turn.Stages)
+            {
+                if (stage.Status == EditorialTurnStageStatus.Pending) continue;
+                var state = $"{stage.Status}|{stage.Reason}";
+                var key = (turn.Turn, stage.Stage);
+                if (editorialStageStates.TryGetValue(key, out var prior) && prior.State == state) continue;
+                var text = StageLine(stage);
+                if (editorialStageStates.TryGetValue(key, out prior))
+                {
+                    prior.Line.Text = stage.Status == EditorialTurnStageStatus.Running
+                        ? $"{spinnerFrames[spinnerFrame]}  {text}"
+                        : $"•  {text}";
+                    prior.Line.Foreground = StageBrush(stage.Status, stage.Stage, stage.Reason);
+                    prior.Line.FontWeight = stage.Status == EditorialTurnStageStatus.Running ? FontWeight.Bold : FontWeight.Normal;
+                    editorialStageStates[key] = (state, prior.Line);
+                    if (stage.Status == EditorialTurnStageStatus.Running)
+                    {
+                        animatedStateLine = prior.Line;
+                        animatedStateText = text;
+                        if (!stateAnimation.IsEnabled) stateAnimation.Start();
+                    }
+                    else if (animatedStateLine == prior.Line)
+                    {
+                        animatedStateLine = null;
+                        stateAnimation.Stop();
+                    }
+                }
+                else
+                {
+                    var line = new TextBlock
+                    {
+                        Text = stage.Status == EditorialTurnStageStatus.Running
+                            ? $"{spinnerFrames[spinnerFrame]}  {text}" : $"•  {text}",
+                        Foreground = StageBrush(stage.Status, stage.Stage, stage.Reason),
+                        FontWeight = stage.Status == EditorialTurnStageStatus.Running ? FontWeight.Bold : FontWeight.Normal,
+                        TextWrapping = TextWrapping.Wrap
+                    };
+                    bootLog.Children.Add(line);
+                    editorialStageStates[key] = (state, line);
+                    if (stage.Status == EditorialTurnStageStatus.Running)
+                    {
+                        animatedStateLine = line;
+                        animatedStateText = text;
+                        if (!stateAnimation.IsEnabled) stateAnimation.Start();
+                    }
+                }
+            }
+            if (snapshot.Activity == InquiryActivity.Ready && turn.Status != EditorialTurnStatus.Running &&
+                readyEditorialTurns.Add(turn.Turn))
+            {
+                AppendBootLine("READY", Muted);
+                lastBootActivity = InquiryActivity.Ready;
+            }
+            return;
+        }
+
+        if (lastBootActivity is null && snapshot.Activity == InquiryActivity.Ready)
+        {
+            lastBootActivity = InquiryActivity.Ready;
+            return;
+        }
+        if (lastBootActivity == snapshot.Activity) return;
+        lastBootActivity = snapshot.Activity;
+        if (snapshot.Activity == InquiryActivity.Ready)
+            AppendBootLine("READY", Muted);
+        else
+            AppendBootLine(snapshot.Activity.ToString().ToUpperInvariant(), Accent, true);
+    }
+
+    private TextBlock AppendBootLine(string text, IBrush color, bool animate = false)
+    {
+        TextBlock line;
+        if (animate)
+        {
+            animatedStateText = text;
+            line = new TextBlock { Text = $"{spinnerFrames[spinnerFrame]}  {text}", Foreground = color, FontWeight = FontWeight.Bold };
+            animatedStateLine = line;
+            bootLog.Children.Add(line);
+            if (!stateAnimation.IsEnabled) stateAnimation.Start();
+            return line;
+        }
+
+        animatedStateLine = null;
+        stateAnimation.Stop();
+        line = new TextBlock { Text = $"•  {text}", Foreground = color, TextWrapping = TextWrapping.Wrap };
+        bootLog.Children.Add(line);
+        return line;
+    }
+
+    public static string StageLine(EditorialTurnStageOutcome stage)
+    {
+        var label = stage.Stage switch
+        {
+            EditorialTurnStage.Scry => "SCRYING",
+            _ => stage.Stage.ToString().ToUpperInvariant()
+        };
+        var outcome = stage.Status switch
+        {
+            EditorialTurnStageStatus.Running => "…",
+            EditorialTurnStageStatus.Succeeded => stage.Reason switch
+            {
+                "no_offers" => "No fresh results",
+                "no_adjacent_candidates" => "No adjacent results",
+                "empty_selection" => "No selection",
+                "insufficient_interpretable" => "Triggered by insufficient interpretation",
+                "hypothetical_preference" => "Triggered by hypothetical preference",
+                "follow_up_preference" => "Triggered by follow-up preference",
+                "answer_validated" when stage.Stage == EditorialTurnStage.Scry => "Accepted (sufficiency not exposed)",
+                _ => "Successful"
+            },
+            EditorialTurnStageStatus.Skipped => $"Skipped — {ExplainEditorialSkip(stage.Reason)}",
+            EditorialTurnStageStatus.Failed => stage.Reason switch
+            {
+                "provider_failure" => "Failed — Provider request failed.",
+                "invalid_proposal" => "Failed — Response or request validation failed.",
+                _ => "Failed — Reason unavailable."
+            },
+            EditorialTurnStageStatus.Cancelled => "Cancelled",
+            _ => "Pending"
+        };
+        return $"{label}...{outcome}";
+    }
+
+    private IBrush StageBrush(EditorialTurnStageStatus stageStatus, EditorialTurnStage? stage = null, string? reason = null)
+    {
+        if (stageStatus == EditorialTurnStageStatus.Succeeded &&
+            (reason == "no_offers" || reason == "no_adjacent_candidates" || reason == "empty_selection"))
+            return theme.Error;
+        if (stageStatus == EditorialTurnStageStatus.Succeeded && stage == EditorialTurnStage.Scry)
+            return theme.Provisional;
+        return stageStatus switch
+        {
+            EditorialTurnStageStatus.Succeeded => Brush.Parse("#78D6A0"),
+            EditorialTurnStageStatus.Failed => theme.Error,
+            EditorialTurnStageStatus.Skipped => theme.Provisional,
+            EditorialTurnStageStatus.Cancelled or EditorialTurnStageStatus.Pending => Muted,
+            _ => theme.Accent
+        };
+    }
+
+    private static string ExplainEditorialSkip(string reason) => reason switch
+    {
+        "no_offers" => "No material was available to this stage, so it was skipped.",
+        "no_fitting_offers" => "The matching material did not fit the available context, so this stage was skipped.",
+        "empty_selection" => "No material was selected, so this stage was skipped.",
+        "no_selected_evidence" => "There was no selected evidence to work from, so this stage was skipped.",
+        "requires_accepted_sufficient_scry" => "This stage requires an accepted, sufficient Scry result, which is not available.",
+        "eligible_connectivity_below_threshold" => "There was not enough eligible connected material to continue.",
+        "eligible_bodies_do_not_fit" => "The eligible material could not fit in the available context.",
+        "no_direct_research" => "There was no direct research to work from, so this stage was skipped.",
+        "no_fitting_direct_research" => "The direct research did not fit the available context, so this stage was skipped.",
+        "no_research_graph" => "There was no research graph to use, so this stage was skipped.",
+        "no_positive_speculation_signal" => "The research did not meet the current criteria for speculation.",
+        "upstream_failure" => "An earlier stage failed, so this stage was not run.",
+        "recovery_required" => "Recovery is required before this stage can run.",
+        _ => "This stage was skipped because its requirements were not met."
+    };
+
+    private void ApplyTheme()
+    {
+        Background = theme.Background; Foreground = theme.Text; FontFamily = theme.Font;
+        terminalSurface.Background = theme.Terminal; stateSurface.Background = offersSurface.Background = theme.State;
+        terminalInput.Background = theme.Terminal; terminalInput.BorderBrush = theme.Terminal;
+        terminalInput.Foreground = theme.Text; terminalPlaceholder.Foreground = theme.Muted;
+        terminalCursor.Foreground = theme.Accent;
+        terminalCursor.FontFamily = theme.Font;
+        terminalInput.CaretBrush = Brushes.Transparent;
+        terminalInput.CaretBrush = theme.Accent; terminalPrompt.Foreground = theme.Accent;
+        heading.Foreground = terminalHeading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
+        turnHeading.Foreground = documentSubtitle.Foreground = theme.Muted;
+        offerStatus.Foreground = theme.Muted;
+        documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
+        metricsPanel.Background = theme.Document; metricsPanel.BorderBrush = theme.Accent;
+        metricsClose.Foreground = metricsRefresh.Foreground = theme.Text;
+        metricsClose.Background = metricsRefresh.Background = theme.Button;
+        closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
+    }
+
+    private void UpdateProviderLabel()
+    {
+        if (session is not IProviderSettingsSession providerSession) return;
+        try { providerSettings.Content = $"Provider: {ProviderMenuPresentation.ActiveName(providerSession.ProviderSettings.Snapshot())}"; }
+        catch { providerSettings.Content = "Provider: unavailable"; }
+    }
+
+    private void UpdateEditorialInputState()
+    {
+        var enabled = !streamFailed &&
+            session is IEditorialInquirySession;
+        if (enabled && latestSnapshot?.Activity == InquiryActivity.Ready &&
+            session is IEditorialInquirySession editorial)
+        {
+            try { enabled = editorial.EditorialAvailability == EditorialCapabilityStatus.Available; }
+            catch { enabled = false; }
+        }
+        terminalInput.IsEnabled = enabled;
+        terminalInput.Opacity = enabled ? 1.0 : 0.65;
+        UpdateOracleLinks();
+    }
+
+    private void UpdateOracleLinks()
+    {
+        var capability = EditorialCapabilityStatus.Unavailable;
+        if (!streamFailed && !editorialSubmitting && latestSnapshot?.Activity == InquiryActivity.Ready)
+        {
+            try
+            {
+                if (session is IEditorialInquirySession editorial)
+                    capability = editorial.EditorialAvailability;
+            }
+            catch { }
+        }
+        var enabled = EditorialResponsePresentation.OracleOffersEnabled(streamFailed, editorialSubmitting,
+            latestSnapshot?.Activity, capability);
+        foreach (var link in editorialOfferLinks.Concat(citationLinks))
+        {
+            link.IsEnabled = enabled;
+            link.Opacity = enabled ? 1.0 : 0.6;
+        }
+    }
+
+    private void AddCitations(System.Collections.Immutable.ImmutableArray<EditorialCitation> citations)
+    {
+        var panel = new WrapPanel { Margin = new Thickness(18, 0, 0, 0) };
+        panel.Children.Add(new TextBlock { Text = "Citations: ", Foreground = Muted,
+            VerticalAlignment = VerticalAlignment.Center });
+        foreach (var group in EditorialResponsePresentation.CitationGroups(citations))
+        {
+            panel.Children.Add(new TextBlock { Text = "| ", Foreground = Muted,
+                VerticalAlignment = VerticalAlignment.Center });
+            if (group.ArticleTitle is null)
+            {
+                var citation = group.Citations[0];
+                panel.Children.Add(new TextBlock { Text = $"[{citation.Label}]", Foreground = Muted,
+                    Margin = new Thickness(2, 3), VerticalAlignment = VerticalAlignment.Center });
+                continue;
+            }
+            panel.Children.Add(new TextBlock { Text = $"{group.ArticleTitle}: ", Foreground = Muted,
+                VerticalAlignment = VerticalAlignment.Center });
+            foreach (var citation in group.Citations)
+            {
+                var link = EditorialResponsePresentation.CitationLink(citation, citation.SubsectionTitle!, theme, false,
+                    question => SubmitEditorialTurn(question));
+                citationLinks.Add(link);
+                panel.Children.Add(link);
+            }
+        }
+        panel.Children.Add(new TextBlock { Text = "|", Foreground = Muted,
+            VerticalAlignment = VerticalAlignment.Center });
+        conversation.Children.Add(panel);
+    }
+
+    private void UpdateTerminalCursor()
+    {
+        terminalPlaceholder.IsVisible = string.IsNullOrEmpty(terminalInput.Text) && !terminalInput.IsFocused;
+        if (!terminalInput.IsFocused)
+        {
+            terminalCursor.IsVisible = false;
+            return;
+        }
+        var text = terminalInput.Text ?? "";
+        var index = Math.Clamp(terminalInput.CaretIndex, 0, text.Length);
+        var prefix = text[..index];
+        var typeface = new Typeface(theme.Font);
+        var measured = new FormattedText(prefix, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            typeface, terminalInput.FontSize, theme.Text);
+        var lineMetrics = new FormattedText("M", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            typeface, terminalInput.FontSize, theme.Text);
+        Canvas.SetLeft(terminalCursor, measured.WidthIncludingTrailingWhitespace);
+        terminalCursor.Height = lineMetrics.Height;
+        Canvas.SetTop(terminalCursor, Math.Max(0, (terminalInput.Height - lineMetrics.Height) / 2));
+        terminalCursor.FontSize = terminalInput.FontSize;
+        cursorOn = true;
+        terminalCursor.IsVisible = true;
+    }
+
+    private void ShowDocument(string body)
+    {
+        documentBody.Text = body;
+        documentPanel.IsVisible = true;
+    }
+
+    private void RefreshMetrics()
+    {
+        EditorialMetricsSnapshot? snapshot = null;
+        var supported = session is IEditorialMetricsSession;
+        try { if (session is IEditorialMetricsSession metrics) snapshot = metrics.EditorialMetrics; }
+        catch { /* A report failure must not affect the session. */ }
+        var inProgress = editorialSubmitting || latestSnapshot?.Activity == InquiryActivity.EditorialTurn;
+        metricsContent.Children.Clear();
+        var report = EditorialMetricsPresentation.Build(snapshot, supported, inProgress);
+        foreach (var line in report.Introduction)
+            metricsContent.Children.Add(new SelectableTextBlock { Text = line, Foreground = Ink, TextWrapping = TextWrapping.Wrap });
+        if (report.TurnHistory.Count > 0)
+        {
+            if (snapshot is not null)
+            {
+                var detail = new StackPanel { Spacing = 4 };
+                void RenderDetail()
+                {
+                    detail.Children.Clear();
+                    var lines = selectedMetricPoint is { } selected
+                        ? EditorialStageDetail.Lines(snapshot, selected.Turn, selected.Stage)
+                        : ["Select a chart point or a value in Stage values (text) to inspect it."];
+                    foreach (var line in lines)
+                        detail.Children.Add(new SelectableTextBlock { Text = line, Foreground = Ink, TextWrapping = TextWrapping.Wrap });
+                }
+                metricsContent.Children.Add(EditorialStageChart.Create(snapshot.RecentTurns, Ink, chartStages,
+                    (turn, stage) => { selectedMetricPoint = (turn, stage); RenderDetail(); }));
+                RenderDetail();
+                metricsContent.Children.Add(new Border { BorderBrush = Accent, BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10), Child = detail });
+            }
+            var totalChart = new StackPanel { Spacing = 6 };
+            totalChart.Children.Add(new TextBlock
+            {
+                Text = "TURN DURATION / RECENT ENDED TURNS",
+                Foreground = Ink, FontWeight = FontWeight.Bold, Margin = new Thickness(0, 8, 0, 0)
+            });
+            totalChart.Children.Add(new TextBlock
+            {
+                Text = "Bars start at zero; height is relative to the longest shown. Duration is runner time, not screen rendering. Incomplete turns are labeled.",
+                Foreground = Ink, TextWrapping = TextWrapping.Wrap
+            });
+            var chart = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            foreach (var point in report.TurnHistory)
+            {
+                var barArea = new Grid { Height = 120 };
+                var bar = new Border
+                {
+                    Width = 38, Height = 120 * point.RelativeHeight,
+                    Background = point.IsComplete ? Accent : Muted,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                barArea.Children.Add(bar);
+                var column = new StackPanel { Width = 84, Spacing = 3 };
+                column.Children.Add(new TextBlock { Text = point.DurationLabel, Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center });
+                column.Children.Add(barArea);
+                column.Children.Add(new TextBlock { Text = $"Turn {point.Turn}", Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center });
+                column.Children.Add(new TextBlock { Text = point.Outcome, Foreground = Ink, HorizontalAlignment = HorizontalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+                chart.Children.Add(column);
+            }
+            totalChart.Children.Add(new ScrollViewer { Content = chart,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled });
+            metricsContent.Children.Add(new Expander { Header = "Total turn duration", Content = totalChart });
+        }
+        if (report.Rows.Count > 0)
+        {
+            var table = new Grid { ColumnDefinitions = new ColumnDefinitions("110,100,120,120,140,210"), MinWidth = 800 };
+            void AddCell(string text, int row, int column, bool heading = false)
+            {
+                var cell = new SelectableTextBlock { Text = text, Foreground = Ink, TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(4, 5), FontWeight = heading ? FontWeight.Bold : FontWeight.Normal };
+                Grid.SetRow(cell, row); Grid.SetColumn(cell, column); table.Children.Add(cell);
+            }
+            table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var headers = new[] { "STAGE", "STATUS", "STAGE TIME", "CALL TIME", "FIRST FRAGMENT", "TOKENS IN / OUT" };
+            for (var c = 0; c < headers.Length; c++) AddCell(headers[c], 0, c, true);
+            for (var i = 0; i < report.Rows.Count; i++)
+            {
+                table.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                var item = report.Rows[i];
+                var values = new[] { item.Stage, item.Status, item.StageTime, item.CallTime, item.FirstFragment, item.Tokens };
+                for (var c = 0; c < values.Length; c++) AddCell(values[c], i + 1, c);
+            }
+            metricsContent.Children.Add(table);
+        }
+        if (report.Details.Count > 0)
+        {
+            var content = new StackPanel { Spacing = 4 };
+            foreach (var line in report.Details)
+                content.Children.Add(new SelectableTextBlock { Text = line, Foreground = Ink, TextWrapping = TextWrapping.Wrap });
+            metricsContent.Children.Add(new Expander { Header = "Recent turns and call details", Content = content });
+        }
+    }
+
+    private async Task Select(Func<Task<bool>> operation)
+    {
+        try
+        {
+            if (!await operation()) status.Text = "Choice expired or the session is busy.";
+        }
+        catch (Exception) { status.Text = "Action failed; see session state. No automatic retry."; }
+    }
+}
+

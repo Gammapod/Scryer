@@ -40,6 +40,49 @@ this trace remains authoritative for named invariants and verification scope.
 
 ## Commands and session
 
+### BROWSER-ENGINE-FIXTURE — Offline integration experiment
+
+`experiments/BrowserEngine` mounts the shared view over the real inquiry
+session, editorial runner, guarded protocol and SQLite editorial sources with
+an embedded synthetic example package and a scripted, explicitly labeled
+non-answer adapter. Citation selection is a UI/workflow demonstration, not
+evidence for its text. This host accepts only its sealed offline fixture, not
+arbitrary `IEditorialJsonProvider` injection, and exposes no provider settings
+or provider transport. This is a host-level experiment boundary, not a WASM
+network sandbox or a future web-provider implementation. The
+host drains the session before disposing the source on view detachment. Its
+bundled synthetic resource is shipped to the browser and is not suitable for
+private material. An explicit picker can stage a user-selected local SQLite file
+into the browser virtual filesystem, with a 32 MiB stream cap, SQLite header
+and existing source validation. A candidate is opened before the previous
+session drains and is replaced; rejection or picker cancellation keeps the
+previous session. Temporary file deletion is best effort, not secure erasure.
+The size cap and source validation are not a hostile-package sandbox; browser,
+same-origin script, extensions and local-machine exposure remain possible.
+Picker selection does not authorize provider transfer. Browser picker operation
+and real vault behavior are unverified; ChatGPT authentication and live provider
+use are not implemented. Startup failure shows only a fixed phase and exception category,
+and fixed synthetic SQLite, search and JSON probes; it does not expose exception
+messages or paths. Engine and fixture assemblies are rooted experimentally to
+retain reflection metadata. One headless Edge run rendered the static opening;
+this is not an interactive inquiry or general WASM compatibility test.
+
+**Tests:** `experiments/BrowserEngine/Checks` reports `offline labeled initial`,
+`fixture query completes`, `real search selection and labeled citation`, `real
+workflow search and validated selection`, `ordered session revisions`,
+`pre-cancellation`, `fixture failure does not accept answer`, `browser offline
+host exposes no provider settings`, `browser offline host cannot inject arbitrary
+provider`, `startup diagnostics
+are bounded and fixture-only`, `startup diagnostics suppress exception details
+and paths`, `synthetic package bounded copy`, `selected synthetic package opens
+and queries offline`, `session disposal releases selected package`, `invalid
+header deletes partial copy`, `malformed SQLite package rejected`, `oversize
+deletes partial copy`, `canceled import deletes partial copy`, `import never
+overwrites existing file`, and `empty search
+uses labeled null reading` against a compiled synthetic package on desktop
+.NET. They do not test browser inquiry, accessibility, live
+providers, model quality, real vault behavior, or secrecy.
+
 ### EDITORIAL-OPENING — Provider-independent turn zero
 
 At session startup the CLI and Desktop create one static editorial packet with

@@ -10,6 +10,29 @@ if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
 
+if (!typeof(UserControl).IsAssignableFrom(typeof(SessionView)) ||
+    typeof(Window).IsAssignableFrom(typeof(SessionView)) ||
+    !typeof(IDisposable).IsAssignableFrom(typeof(SessionView)) ||
+    typeof(SessionView).GetConstructor([typeof(IInquirySession)]) is null)
+    throw new Exception("The shared session presentation must be a disposable, contract-injected control.");
+Console.WriteLine("CONTRACT shared session view is host independent passed");
+
+// PROVIDER-HOST-VISIBILITY: a host advertises which known providers this build
+// presents; omitted providers must not appear as unavailable configuration.
+var webProviders = new ProviderCapabilitiesSnapshot(
+    [new("OpenRouter", ProviderPlatformSupport.Supported, false, null,
+        ModelDiscoverySupport.Unavailable, false, false, false, false)], null);
+var desktopProviders = new ProviderCapabilitiesSnapshot(
+    [new("openrouter", ProviderPlatformSupport.Supported, false, null,
+        ModelDiscoverySupport.Unavailable, false, false, false, false),
+     new("chatgpt", ProviderPlatformSupport.Supported, false, null,
+        ModelDiscoverySupport.Unavailable, false, false, false, false)], null);
+if (!ProviderMenuPresentation.VisibleProviderNames(webProviders).SequenceEqual(["OpenRouter"]) ||
+    !ProviderMenuPresentation.VisibleProviderNames(desktopProviders).SequenceEqual(["ChatGPT", "OpenRouter"]) ||
+    ProviderMenuPresentation.VisibleProviderNames(new([], null)).Any())
+    throw new Exception("Settings must show only known providers advertised by the current host.");
+Console.WriteLine("CONTRACT provider settings follow host visibility passed");
+
 if (EditorialResponsePresentation.Label(EditorialResponseMode.Scry, EditorialTurnResponseStatus.Provisional) !=
         "[SCRY] · UNVALIDATED" ||
     EditorialResponsePresentation.Label(EditorialResponseMode.Apocrypha, EditorialTurnResponseStatus.Accepted) !=

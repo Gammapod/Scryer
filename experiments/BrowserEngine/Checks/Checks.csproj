@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../OfflineEngineHost.cs" Link="OfflineEngineHost.cs" />
+    <Compile Include="../OfflineFixtureProvider.cs" Link="OfflineFixtureProvider.cs" />
+    <Compile Include="../StartupDiagnostics.cs" Link="StartupDiagnostics.cs" />
+    <Compile Include="../PackageImport.cs" Link="PackageImport.cs" />
+    <ProjectReference Include="../../../src/Scryer/Scryer.csproj" />
+  </ItemGroup>
+</Project>

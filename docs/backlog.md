@@ -20,6 +20,28 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Distribution experiment
 
+- Product direction: web/itch is to offer OpenRouter only; ChatGPT subscription
+  sign-in is desktop-only. Desktop retains OpenRouter and ChatGPT subscription
+  sign-in. OpenAI/ChatGPT API on either build and Ollama/local inference are
+  future ideas, not offered. This is direction, not evidence of a working web
+  provider or authorization for network or paid use.
+- `experiments/BrowserEngine` composes the shared view with the actual inquiry
+  session, editorial runner, guarded protocol and SQLite editorial sources,
+  using only the synthetic example package and scripted non-answer proposals.
+  User reported browser startup failed. Fixed-category synthetic-only diagnostics
+  localized it to editorial source construction; SQLite transaction and search
+  probes passed while anonymous JSON reflection failed. Rooting engine and
+  fixture assemblies for trimming yielded a synthetic opening in one headless
+  Edge run; the masked exception prevents proving the exact cause. The experiment
+  now offers explicit local file selection with a 32 MiB bounded copy, candidate
+  validation and best-effort cleanup. Twenty synthetic offline checks pass;
+  Release publish retains IL2026 and SQLite WASM0001 warnings. Browser picker,
+  inquiry and interaction remain unverified. The host accepts only its sealed
+  offline fixture, not arbitrary provider injection, and exposes no provider
+  settings. No Orr package, credential or provider call is involved. User
+  selected Orr as future content; browser OpenRouter setup and transport remain
+  unimplemented, and no live
+  transfer or paid request is authorized by that selection.
 - First local Windows x64 feedback test: compiled only `tests/fixtures/example`
   and published a self-contained desktop ZIP under `artifacts/distribution-spike`.
   It is an unsigned synthetic test, not a release. `BundledPreparationChecks`,
@@ -39,8 +61,8 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 - User requested prioritizing browser provider setup feasibility before any
   substantial shared-UI refactor. Investigate provider-supported browser OAuth,
   browser requests and itch embedding separately; do not use credentials or make
-  provider requests without explicit authorization. A production architecture,
-  backend or provider choice has not been decided.
+  provider requests without explicit authorization. Web is now scoped to
+  OpenRouter; a production architecture and browser backend are not decided.
 - Initial investigation: both current desktop OAuth flows depend on loopback
   listeners and native credential stores, neither usable as-is in a browser.
   OpenRouter documents an HTTPS-callback PKCE flow and warns against persisting

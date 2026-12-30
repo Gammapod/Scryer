@@ -4,6 +4,14 @@ namespace Scryer.Desktop.View;
 
 public static class ProviderMenuPresentation
 {
+    // The host determines which integrations exist in this build. Keep unknown
+    // future providers hidden until their presentation is deliberately designed.
+    public static IReadOnlyList<string> VisibleProviderNames(ProviderCapabilitiesSnapshot snapshot) =>
+        new[] { "ChatGPT", "OpenRouter" }
+            .Where(name => snapshot.Providers.Any(provider =>
+                string.Equals(provider.Provider, name, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+
     public static string AccountState(ProviderCapability provider, bool recoveryRequired)
     {
         if (recoveryRequired || provider.ConnectionRecoveryRequired) return "Recovery required; account status unavailable";
