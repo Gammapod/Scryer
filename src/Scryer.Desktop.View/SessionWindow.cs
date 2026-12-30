@@ -949,23 +949,29 @@ public sealed class SessionWindow : Window
         var panel = new WrapPanel { Margin = new Thickness(18, 0, 0, 0) };
         panel.Children.Add(new TextBlock { Text = "Citations: ", Foreground = Muted,
             VerticalAlignment = VerticalAlignment.Center });
-        foreach (var citation in citations)
+        foreach (var group in EditorialResponsePresentation.CitationGroups(citations))
         {
-            if (string.IsNullOrWhiteSpace(citation.SubsectionTitle))
+            panel.Children.Add(new TextBlock { Text = "| ", Foreground = Muted,
+                VerticalAlignment = VerticalAlignment.Center });
+            if (group.ArticleTitle is null)
             {
+                var citation = group.Citations[0];
                 panel.Children.Add(new TextBlock { Text = $"[{citation.Label}]", Foreground = Muted,
                     Margin = new Thickness(2, 3), VerticalAlignment = VerticalAlignment.Center });
                 continue;
             }
-            var title = citation.SubsectionTitle;
-            var ambiguous = citations.Count(c => c.SubsectionTitle == title &&
-                c.Label != citation.Label) > 0;
-            var display = ambiguous ? citation.Label : title;
-            var link = EditorialResponsePresentation.CitationLink(citation, display, theme, false,
-                question => SubmitEditorialTurn(question));
-            citationLinks.Add(link);
-            panel.Children.Add(link);
+            panel.Children.Add(new TextBlock { Text = $"{group.ArticleTitle}: ", Foreground = Muted,
+                VerticalAlignment = VerticalAlignment.Center });
+            foreach (var citation in group.Citations)
+            {
+                var link = EditorialResponsePresentation.CitationLink(citation, citation.SubsectionTitle!, theme, false,
+                    question => SubmitEditorialTurn(question));
+                citationLinks.Add(link);
+                panel.Children.Add(link);
+            }
         }
+        panel.Children.Add(new TextBlock { Text = "|", Foreground = Muted,
+            VerticalAlignment = VerticalAlignment.Center });
         conversation.Children.Add(panel);
     }
 

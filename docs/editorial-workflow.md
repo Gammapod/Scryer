@@ -36,11 +36,12 @@ superseded by the implementation and invariants.
   existing startup disclosure authorizes editorial turns. The desktop snapshot
   exposes sanitized stage outcomes, structured accepted citations and session-owned
   Oracle offers, not full packets or raw exceptions. Citations retain their
-  display label and nullable subsection title in both current responses and
-  transcript history; null denotes unavailable, and an article without a heading
-  uses its title. The view presents offers in Current Offers and experimental
-  citation links with accepted responses. Session tests do not establish native
-  rendering, interaction or live behavior.
+  display label and nullable article and subsection titles in both current responses
+  and transcript history; null denotes unavailable, and an article without a heading
+  uses its title as the subsection title. The view presents offers in Current Offers
+  and groups resolved citations by explicit article title in accepted responses.
+  Citations missing either title remain plain text. Synthetic frontend checks do not
+  establish native rendering, interaction or live behavior.
 - The desktop stage display presents recognized sanitized failure reasons and
   uses a generic fallback for unknown reasons; it does not expose raw provider
   errors. These messages do not by themselves establish a root cause.
@@ -166,8 +167,11 @@ additional provider-visible source text, not proof of grounding.
 The CLI labels do not expose package paths or source bodies, and do not provide
 selection. The desktop presents the latest ordered session offers as selectable
 links and retains accepted structured citations in transcript history. The view
-submits `Tell me more about {subsection title}` for an available citation; the
-host-owned offer inquiry is `Tell me about {label}`. Each link's hint identifies
+groups citations with both titles by explicit article title, not by parsing the
+display label; equal titles can group distinct sources. A citation missing either
+title is plain text. A resolved citation link submits
+`Tell me more about {article title}: {subsection title}`; the host-owned offer
+inquiry is `Tell me about {label}`. Each link's hint identifies
 the exact inquiry. Both start ordinary editorial inquiries through Dowsing and
 Augury; neither pins, directly opens or automatically promotes the original
 source as evidence. Topic and citation names are not identities or proof of a

@@ -75,7 +75,11 @@ public sealed record EditorialOffer(EditorialOfferId Id, string Label)
     // Exact host-owned inquiry submitted when this offer is selected.
     public string Inquiry { get; init; } = "";
 }
-public sealed record EditorialCitation(string Label, string? SubsectionTitle);
+public sealed record EditorialCitation(string Label, string? SubsectionTitle)
+{
+    // Presentation title, not a source identity; null when resolution is unavailable.
+    public string? ArticleTitle { get; init; }
+}
 public enum EditorialCapabilityStatus { Available, Unavailable, RecoveryRequired }
 public enum EditorialTurnStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle, NullReading }
 public enum EditorialTurnStageStatus { Pending, Running, Succeeded, Skipped, Failed, Cancelled }

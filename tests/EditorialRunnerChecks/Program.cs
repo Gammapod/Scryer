@@ -1611,6 +1611,10 @@ static class Checks
         var speculate = EditorialTopicDisplay.Citations(source.Graph, packet,
             new EditorialResponse(EditorialStage.Speculate, "answer", ["e1"]));
         True(scry.Single() != speculate.Single(), "stage-local e1 must resolve independently");
+        var resolved = EditorialTopicDisplay.StructuredCitations(source.Graph, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single();
+        Equal("Title A", resolved.ArticleTitle);
+        Equal("Section", resolved.SubsectionTitle);
         var oracle = EditorialTopicDisplay.Suggestions(source.Graph, packet);
         True(oracle.Single() == EditorialTopicDisplay.Label(source.Graph, Fixtures.Key("B")));
         True(!scry.Single().Contains("fixture-package") && !oracle.Single().Contains("fixture-package"));
@@ -1622,6 +1626,7 @@ static class Checks
             new EditorialResponse(EditorialStage.Scry, "answer", ["e2"])).Single();
         Equal("Source unavailable", missingStructured.Label);
         True(missingStructured.SubsectionTitle is null);
+        True(missingStructured.ArticleTitle is null);
         var collisionGraph = source.Graph with
         {
             Nodes = source.Graph.Nodes.Select(n => n.Key == Fixtures.Key("A", 1)
@@ -1631,14 +1636,40 @@ static class Checks
             new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single();
         Equal("Source unavailable", collision.Label);
         Equal("Source unavailable", collision.SubsectionTitle);
+        Equal("Source unavailable", collision.ArticleTitle);
         var original = source.Graph.Nodes.Single(n => n.Key == Fixtures.Key("B"));
         var unsafeGraph = source.Graph with
         {
             Nodes = source.Graph.Nodes.Select(n => n.Key == original.Key ? n with { Title = "bad\u001btitle" } : n).ToImmutableArray()
         };
         Equal("Source unavailable", EditorialTopicDisplay.Label(unsafeGraph, original.Key));
+        var unsafeSectionGraph = source.Graph with
+        {
+            Nodes = source.Graph.Nodes.Select(n => n.Key == Fixtures.Key("A", 1)
+                ? n with { Heading = "bad\u001bheading" } : n).ToImmutableArray()
+        };
+        True(EditorialTopicDisplay.StructuredCitations(unsafeSectionGraph, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single().ArticleTitle is null);
+        var separatorGraph = source.Graph with
+        {
+            Nodes = source.Graph.Nodes.Select(n => n.Key == Fixtures.Key("A", 1)
+                ? n with { Title = "Article — title", Heading = "Section — heading" } : n).ToImmutableArray()
+        };
+        var separated = EditorialTopicDisplay.StructuredCitations(separatorGraph, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single();
+        Equal("Article — title", separated.ArticleTitle);
+        Equal("Section — heading", separated.SubsectionTitle);
         var duplicateGraph = source.Graph with { Nodes = source.Graph.Nodes.Add(original) };
         Equal("Source unavailable", EditorialTopicDisplay.Label(duplicateGraph, original.Key));
+        var ambiguousProjection = packet with { Projections = [projection, projection] };
+        True(EditorialTopicDisplay.StructuredCitations(source.Graph, ambiguousProjection,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single().ArticleTitle is null);
+        var ambiguousHandle = packet with { Projections = [projection with { Sources = projection.Sources.Add(projection.Sources[0]) }] };
+        True(EditorialTopicDisplay.StructuredCitations(source.Graph, ambiguousHandle,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single().ArticleTitle is null);
+        var ambiguousNode = source.Graph with { Nodes = source.Graph.Nodes.Add(source.Graph.Nodes.Single(n => n.Key == Fixtures.Key("A", 1))) };
+        True(EditorialTopicDisplay.StructuredCitations(ambiguousNode, packet,
+            new EditorialResponse(EditorialStage.Scry, "answer", ["e1"])).Single().ArticleTitle is null);
         var sameTitleGraph = source.Graph with
         {
             Nodes = source.Graph.Nodes.Select(n => n.Key == original.Key ? n with { Title = "Title A" } : n).ToImmutableArray()

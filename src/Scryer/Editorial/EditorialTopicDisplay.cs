@@ -20,7 +20,7 @@ internal static class EditorialTopicDisplay
         var title = SingleLine(nodes[0].Title);
         var heading = SingleLine(nodes[0].Heading);
         return new(heading.Length == 0 ? title : $"{title} — {heading}",
-            heading.Length == 0 ? title : heading);
+            heading.Length == 0 ? title : heading) { ArticleTitle = title };
     }
 
     internal static ImmutableArray<string> Suggestions(SourceGraph graph, EditorialPacket packet) =>

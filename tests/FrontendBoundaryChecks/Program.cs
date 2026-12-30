@@ -133,16 +133,16 @@ Console.WriteLine("CONTRACT Oracle links preserve offer identity and disabled st
 
 var citationQueries = new List<string>();
 var citationLink = EditorialResponsePresentation.CitationLink(
-    new EditorialCitation("Example article — Example section", "Example section"),
+    new EditorialCitation("Example article — Example section", "Example section") { ArticleTitle = "Example article" },
     "Example section", InterfaceThemes.Player[0], true,
     query => { citationQueries.Add(query); return Task.CompletedTask; });
 citationLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 if (citationLink.Content is not TextBlock { Text: "[Example section]" } ||
-    ToolTip.GetTip(citationLink) is not ToolTip { Content: TextBlock { Text: "Ask: Tell me more about Example section" } } ||
-    !citationQueries.SequenceEqual(["Tell me more about Example section"]))
-    throw new Exception("Citation inquiry and hint must use the subsection title.");
+    ToolTip.GetTip(citationLink) is not ToolTip { Content: TextBlock { Text: "Ask: Tell me more about Example article: Example section" } } ||
+    !citationQueries.SequenceEqual(["Tell me more about Example article: Example section"]))
+    throw new Exception("Citation inquiry and hint must use both article and subsection.");
 var amberLink = EditorialResponsePresentation.CitationLink(
-    new EditorialCitation("Article — Section", "Section"), "Section", InterfaceThemes.Player[1], true,
+    new EditorialCitation("Article — Section", "Section") { ArticleTitle = "Article" }, "Section", InterfaceThemes.Player[1], true,
     _ => Task.CompletedTask);
 if (ToolTip.GetTip(amberLink) is not ToolTip amberTip ||
     amberTip.Background != InterfaceThemes.Player[1].Terminal ||
@@ -150,6 +150,23 @@ if (ToolTip.GetTip(amberLink) is not ToolTip amberTip ||
     amberTip.Content is not TextBlock amberText || amberText.FontFamily != InterfaceThemes.Player[1].Font)
     throw new Exception("Inquiry hints must use the selected player theme.");
 Console.WriteLine("CONTRACT citation link inquiry matches its hint passed");
+
+// EDITORIAL-DESKTOP-TOPICS: grouping uses explicit titles, not separator parsing
+// or source identity, and unavailable citations remain non-actionable.
+var grouped = EditorialResponsePresentation.CitationGroups([
+    new("A — Overview", "Overview") { ArticleTitle = "A" },
+    new("B — Overview", "Overview") { ArticleTitle = "B" },
+    new("A — More", "More") { ArticleTitle = "A" },
+    new("Source unavailable", null),
+    new("legacy label", "Topic")
+]);
+if (grouped.Count != 4 || grouped[0].ArticleTitle != "A" ||
+    !grouped[0].Citations.Select(c => c.SubsectionTitle).SequenceEqual(["Overview", "More"]) ||
+    grouped[1].ArticleTitle != "B" || grouped[2].ArticleTitle is not null ||
+    grouped[3].ArticleTitle is not null ||
+    EditorialResponsePresentation.CitationInquiry(new EditorialCitation("legacy label", "Topic")) is not null)
+    throw new Exception("Group resolved citations by explicit article title and leave unresolved citations non-actionable.");
+Console.WriteLine("CONTRACT citations grouped by article passed");
 
 var reveal = new TerminalReveal();
 reveal.Update("A😀bc", false);

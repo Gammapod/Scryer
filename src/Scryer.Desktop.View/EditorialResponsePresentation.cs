@@ -37,12 +37,39 @@ public static class EditorialResponsePresentation
         return link;
     }
 
-    public static string CitationInquiry(string title) => $"Tell me more about {title}";
+    public sealed record CitationGroup(string? ArticleTitle, List<EditorialCitation> Citations);
+
+    public static IReadOnlyList<CitationGroup> CitationGroups(IEnumerable<EditorialCitation> citations)
+    {
+        var groups = new List<CitationGroup>();
+        var byTitle = new Dictionary<string, CitationGroup>(StringComparer.Ordinal);
+        foreach (var citation in citations)
+        {
+            if (string.IsNullOrWhiteSpace(citation.ArticleTitle) ||
+                string.IsNullOrWhiteSpace(citation.SubsectionTitle))
+            {
+                groups.Add(new(null, [citation]));
+                continue;
+            }
+            if (!byTitle.TryGetValue(citation.ArticleTitle, out var group))
+            {
+                group = new(citation.ArticleTitle, []);
+                byTitle.Add(citation.ArticleTitle, group);
+                groups.Add(group);
+            }
+            group.Citations.Add(citation);
+        }
+        return groups;
+    }
+
+    public static string? CitationInquiry(EditorialCitation citation) =>
+        string.IsNullOrWhiteSpace(citation.ArticleTitle) || string.IsNullOrWhiteSpace(citation.SubsectionTitle)
+            ? null : $"Tell me more about {citation.ArticleTitle}: {citation.SubsectionTitle}";
 
     public static Button CitationLink(EditorialCitation citation, string display, InterfaceTheme theme,
         bool enabled, Func<string, Task> activate)
     {
-        var query = CitationInquiry(citation.SubsectionTitle!);
+        var query = CitationInquiry(citation) ?? throw new ArgumentException("Citation titles are unavailable.", nameof(citation));
         var foreground = theme.Accent;
         var link = new Button
         {

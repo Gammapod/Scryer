@@ -210,6 +210,13 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Editorial topic resolution (in progress)
 
+- The session contract now exposes nullable `EditorialCitation.ArticleTitle`
+  separately from `SubsectionTitle`, including static openings and retained
+  history, without parsing display labels. Unresolved or ambiguous mappings remain
+  unavailable. This enables, but does not implement, article-grouped desktop
+  citations and article-qualified follow-ups. Offline synthetic
+  `EditorialRunnerChecks` (51), `EditorialDesktopChecks`, and `DesktopHostChecks`
+  pass; no live provider, real vault or native rendering was evaluated.
 - CLI editorial turns now show read-only Oracle topic labels and resolved
   citation labels, using exact packet source identities and the response
   stage's own projection. Missing or ambiguous mappings show `Source unavailable`;

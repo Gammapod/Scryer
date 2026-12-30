@@ -124,13 +124,13 @@ Check(topicResult.Turn?.Responses.Single().Citations.SequenceEqual(["Synthetic s
     topicResult.Turn.OracleTopics.SequenceEqual(["Synthetic neighbor"]),
     "resolved citation labels and Oracle topics reach session");
 Check(topicResult.Turn?.Responses.Single().EditorialCitations.SequenceEqual(
-    [new EditorialCitation("Synthetic source — Section", "Section")]) == true,
+    [new EditorialCitation("Synthetic source — Section", "Section") { ArticleTitle = "Synthetic source" }]) == true,
     "current response exposes structured citation and subsection");
 using (var lateTopicView = topicSession.Attach())
     Check(lateTopicView.Initial.EditorialTurn?.OracleTopics.SequenceEqual(["Synthetic neighbor"]) == true &&
         lateTopicView.Initial.EditorialTurn.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]) &&
         lateTopicView.Initial.EditorialTurn.Responses.Single().EditorialCitations.SequenceEqual(
-            [new EditorialCitation("Synthetic source — Section", "Section")]),
+            [new EditorialCitation("Synthetic source — Section", "Section") { ArticleTitle = "Synthetic source" }]),
         "late attach receives resolved topic projection");
 using var offerView = topicSession.Attach();
 var offer = offerView.Initial.EditorialTurn!.OracleOffers.Single();
@@ -160,7 +160,7 @@ while (topicView.Updates.TryRead(out var nextTopicSnapshot)) topicSnapshot = nex
 Check(nextTopicResult.Status == EditorialTurnSubmissionStatus.Completed &&
     topicSnapshot.Conversation.Any(line => line.ResponseId == HandoffResponseId.Scry &&
         line.Citations.SequenceEqual(["Synthetic source — Section"]) &&
-        line.EditorialCitations.SequenceEqual([new EditorialCitation("Synthetic source — Section", "Section")])),
+        line.EditorialCitations.SequenceEqual([new EditorialCitation("Synthetic source — Section", "Section") { ArticleTitle = "Synthetic source" }])),
     "historical editorial structured citations remain in transcript");
 
 Check(new EditorialCitation("Source unavailable", null).SubsectionTitle is null,

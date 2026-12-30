@@ -457,15 +457,17 @@ no clock-based expiry. A stale ID returns `StaleOffer`, and busy operations retu
 bound to the same offer, query and identities; no automatic confirmation or retry
 occurs. Settings coordination and recovery checks apply. Accepted response and
 historical transcript citations additionally expose structured display labels and
-nullable subsection titles: null denotes unavailable, while a resolved article
+nullable `ArticleTitle` and `SubsectionTitle`: null denotes unavailable, while a resolved article
 without a heading uses its article title. They are not source identities. Earlier
 Oracle lists are not retained. This is not a secrecy guarantee.
 The view presents the current offers as numbered underlined button links,
 preserves the prompt draft, disables them when busy, disconnected or the
 stream has failed, and reports stale IDs. It does not duplicate the Oracle
-list in transcript history. Available structured citations in accepted current
-and historical responses are links submitting the fresh inquiry `Tell me more
-about {subsection title}`; unavailable citations are plain text. Both citation
+list in transcript history. Structured citations in accepted current and historical
+responses are grouped by explicit article title when both titles are present;
+equal titles can group distinct sources. Those citations are links submitting the
+fresh inquiry `Tell me more about {article title}: {subsection title}`; citations
+missing either title are plain text. Both citation
 and offer links show the inquiry in their hint, and citation follow-ups do not
 pin a source. The confirmation dialog does not explicitly revoke
 the pending token on decline; the view discards it. The coordinated settings
@@ -497,9 +499,12 @@ normally without pinning neighbor`, `offer selection is busy during editorial
 turn`, and `drain invalidates published offers and refuses selection`.
 It also checks `current response exposes structured citation and subsection`
 and `historical editorial structured citations remain in transcript`.
-`tests/EditorialRunnerChecks` checks unavailable structured mappings and a
-resolved title colliding with the unavailable display text in `editorial topic
-labels resolve exact stage-local identities`.
+`tests/EditorialRunnerChecks` checks article titles, unavailable and ambiguous
+structured mappings and a resolved title colliding with the unavailable display
+text in `editorial topic labels resolve exact stage-local identities`.
+`tests/DesktopHostChecks` checks article titles in current and retained static
+opening citations in `offline initial attach includes static opening and starting
+citation` and `offline static opening retained after action`.
 `tests/EditorialDesktopChecks` checks `late transfer fails closed without
 unusable confirmation`, `runner rejects changed approved identity before
 search`, and `raced offer cannot be retried automatically` with deterministic
@@ -515,7 +520,7 @@ session; these do not test live providers.
 `tests/FrontendBoundaryChecks` reports `CONTRACT editorial citations preserve
 accepted history and projection identity passed`, `CONTRACT Oracle links preserve
 offer identity and disabled state passed`, `CONTRACT citation link inquiry matches
-its hint passed`, and `CONTRACT terminal prompt history
+its hint passed`, `CONTRACT citations grouped by article passed`, and `CONTRACT terminal prompt history
 preserves draft passed`. These do not establish actual window interaction,
 rendered pixels, native input, accessibility, live provider compatibility,
 grounding or disclosure safety.

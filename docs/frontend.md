@@ -35,11 +35,12 @@ retains an unfinished prompt draft. Offer buttons are disabled while busy or
 submitting, when the subscription fails, or when editorial capability is
 unavailable or requires recovery; stale selections produce an error.
 Accepted structured citations appear with their responses and persist in transcript
-history. Available citations are experimental links that submit a fresh ordinary
-inquiry, `Tell me more about {subsection title}`; unavailable citations remain
-plain text. A source without a heading uses its article title. Colliding subsection
-titles within a citation list can display their fuller labels, but still submit
-the title, not a source identity. Both kinds of link show the exact inquiry in
+history. Citations with both titles are grouped by explicit article title, not by
+parsing their display labels; equal titles can group distinct sources. Their
+experimental links submit the fresh ordinary inquiry
+`Tell me more about {article title}: {subsection title}`. Citations missing either
+title remain plain text. A source without a heading uses its article title as its
+subsection title. Both kinds of link show the exact inquiry in
 their hint and use the existing availability and context-transfer flow; citation
 links preserve the prompt draft as well. Neither kind pins a source, and labels
 do not guarantee source relevance or factual grounding. Synthetic presentation
@@ -108,8 +109,9 @@ offers instead carry one opaque ID per item, including duplicate labels. They
 also expose the exact host-constructed `Inquiry`, submitted on selection; it is
 an ordinary search, not a source pin. Accepted editorial responses and their
 historical transcript entries expose `EditorialCitations` with a display label
-and nullable `SubsectionTitle`; null means unavailable, and an article without
-a heading uses its title. Labels and titles are not source identities.
+ and nullable `ArticleTitle` and `SubsectionTitle`; null means unavailable, and an article without
+ a heading uses its title as the subsection title. Titles are single-line presentation
+ values and are not source identities; duplicate article titles can refer to different sources.
 Offers expire on another accepted command or session drain, not on a timer; settings
 changes alone do not dismiss them. A historical row does not authorize selection.
 Record selection is keyless; explicit ID and key-bearing reads

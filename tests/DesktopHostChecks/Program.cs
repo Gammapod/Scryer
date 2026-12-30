@@ -55,17 +55,19 @@ try
     {
         using var offlineView = offline.Session.Attach();
         Check(offlineView.Initial.EditorialTurn is { Turn: 0, IsStaticOpening: true } opening &&
-            opening.OracleOffers.IsEmpty && opening.Responses.Single().EditorialCitations.Length == 1 &&
+            opening.OracleOffers.IsEmpty && opening.Responses.Single().EditorialCitations.Single().ArticleTitle == "Lantern" &&
             offlineView.Initial.Conversation[0].Text == "initialize scryer." &&
             offlineView.Initial.Conversation[1].IsStaticOpening &&
-            offlineView.Initial.Conversation[1].EditorialCitations.Length == 1 &&
+            offlineView.Initial.Conversation[1].EditorialCitations.Single().ArticleTitle == "Lantern" &&
             offlineView.Initial.Conversation[1].Text.Contains(InterfaceContext.Greeting) &&
             offlineView.Initial.Conversation[1].Text.Contains("No provider selected."),
             "offline initial attach includes static opening and starting citation");
         Check(await offline.Session.SubmitActionAsync(new(InquiryActionKind.Scour, "lantern")),
             "offline host accepts local record search without provider configuration");
         using var later = offline.Session.Attach();
-        Check(later.Initial.Conversation.Count(line => line.IsStaticOpening) == 2,
+        Check(later.Initial.Conversation.Count(line => line.IsStaticOpening) == 2 &&
+            later.Initial.Conversation.Single(line => line.IsStaticOpening && !line.EditorialCitations.IsEmpty)
+                .EditorialCitations.Single().ArticleTitle == "Lantern",
             "offline static opening retained after action");
     }
     foreach (var (details, expected) in new[]
