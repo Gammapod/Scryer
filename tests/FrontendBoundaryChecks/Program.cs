@@ -10,6 +10,13 @@ if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
 
+var graphNode = new EditorialResearchGraphNode(new EditorialResearchNodeId(Guid.NewGuid()),
+    "Synthetic article", true, true, true, []);
+if (ResearchGraphWindow.StateLabel(graphNode) != "cited, starting research, current offer" ||
+    ResearchGraphWindow.StateLabel(graphNode with { Cited = false, StartingResearch = false, Suggested = false }) != "state unavailable")
+    throw new Exception("Research graph must distinguish citations, opening research and current offers.");
+Console.WriteLine("CONTRACT research graph state labels passed");
+
 if (EditorialExportPresentation.CanSave(false, false) ||
     EditorialExportPresentation.CanSave(true, true) ||
     !EditorialExportPresentation.CanSave(true, false) ||
@@ -194,22 +201,29 @@ if (ToolTip.GetTip(amberLink) is not ToolTip amberTip ||
     throw new Exception("Inquiry hints must use the selected player theme.");
 Console.WriteLine("CONTRACT citation link inquiry matches its hint passed");
 
-// EDITORIAL-DESKTOP-TOPICS: grouping uses explicit titles, not separator parsing
-// or source identity, and unavailable citations remain non-actionable.
+// Group by identity, never title; missing identity remains separate.
+var articleA = new EditorialResearchNodeId(Guid.NewGuid());
+var otherArticleA = new EditorialResearchNodeId(Guid.NewGuid());
+var articleB = new EditorialResearchNodeId(Guid.NewGuid());
 var grouped = EditorialResponsePresentation.CitationGroups([
-    new("A — Overview", "Overview") { ArticleTitle = "A" },
-    new("B — Overview", "Overview") { ArticleTitle = "B" },
-    new("A — More", "More") { ArticleTitle = "A" },
+    new("A — Overview", "Overview") { ArticleTitle = "A", ArticleId = articleA },
+    new("B — Overview", "Overview") { ArticleTitle = "B", ArticleId = articleB },
+    new("A — More", "More") { ArticleTitle = "A", ArticleId = articleA },
+    new("A — Other", "Other") { ArticleTitle = "A", ArticleId = otherArticleA },
+    new("A — Unknown", "Unknown") { ArticleTitle = "A" },
+    new("A — Unknown again", "Unknown again") { ArticleTitle = "A" },
     new("Source unavailable", null),
     new("legacy label", "Topic")
 ]);
-if (grouped.Count != 4 || grouped[0].ArticleTitle != "A" ||
+if (grouped.Count != 7 || grouped[0].ArticleTitle != "A" ||
     !grouped[0].Citations.Select(c => c.SubsectionTitle).SequenceEqual(["Overview", "More"]) ||
-    grouped[1].ArticleTitle != "B" || grouped[2].ArticleTitle is not null ||
-    grouped[3].ArticleTitle is not null ||
+    grouped[1].ArticleTitle != "B" || grouped[2].ArticleTitle != "A" ||
+    grouped[2].Citations.Count != 1 || grouped[3].Citations.Count != 1 ||
+    grouped[4].Citations.Count != 1 || grouped[5].ArticleTitle is not null ||
+    grouped[6].ArticleTitle is not null ||
     EditorialResponsePresentation.CitationInquiry(new EditorialCitation("legacy label", "Topic")) is not null)
-    throw new Exception("Group resolved citations by explicit article title and leave unresolved citations non-actionable.");
-Console.WriteLine("CONTRACT citations grouped by article passed");
+    throw new Exception("Group citations by article identity; keep unknown identities separate.");
+Console.WriteLine("CONTRACT citations grouped by article identity passed");
 
 var reveal = new TerminalReveal();
 reveal.Update("A😀bc", false);

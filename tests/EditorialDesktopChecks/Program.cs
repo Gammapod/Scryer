@@ -32,6 +32,8 @@ var openingSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, n
 using (var openingView = openingSession.Attach())
 {
     var initial = openingView.Initial;
+    Check(initial.ResearchGraph is not null && initial.ResearchGraph.Nodes.IsEmpty && initial.ResearchGraph.Edges.IsEmpty &&
+        !initial.ResearchGraph.Truncated, "static opening does not invent research graph evidence");
     Check(initial.EditorialTurn is { Turn: 0, IsStaticOpening: true } &&
         initial.EditorialTurn.Stages.All(stage => stage.Status == EditorialTurnStageStatus.Skipped) &&
         initial.EditorialTurn.OracleOffers.IsEmpty &&
@@ -48,6 +50,49 @@ using (var laterView = openingSession.Attach())
     Check(laterView.Initial.Conversation.Count(line => line.IsStaticOpening) == 2 &&
         laterView.Initial.EditorialTurn is { Turn: 1, IsStaticOpening: false },
         "static transcript survives later editorial turn");
+
+foreach (var (nodeCount, edgeCount, expectedTruncation) in new[]
+{
+    (200, 500, false), (201, 500, true), (200, 501, true)
+})
+{
+    var scaleSources = new ScaleSources(nodeCount, edgeCount);
+    var scaleRunner = new EditorialRunner(scaleSources, new Generation(), new EditorialPolicy { RecentPackets = 1 });
+    var scaleSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+        scaleRunner, "Synthetic seeded opening.");
+    using var firstScaleView = scaleSession.Attach();
+    using var secondScaleView = scaleSession.Attach();
+    var firstGraph = firstScaleView.Initial.ResearchGraph!;
+    var secondGraph = secondScaleView.Initial.ResearchGraph!;
+    var openingCitations = firstScaleView.Initial.EditorialTurn!.Responses.Single().EditorialCitations;
+    Check(firstGraph.Nodes.All(n => openingCitations.Any(c => c.ArticleId == n.Id) &&
+        n.Citations.Any(c => c.Turn == 0 && c.Mode == EditorialResponseMode.Scry &&
+            openingCitations[c.CitationIndex].ArticleId == n.Id)) &&
+        firstScaleView.Initial.Conversation.Last().EditorialCitations.SequenceEqual(openingCitations),
+        $"opening citation identities join graph and transcript ({nodeCount}, {edgeCount})");
+    Check(firstGraph.Nodes.Length == Math.Min(nodeCount, 200) &&
+        firstGraph.Edges.Length == Math.Min(edgeCount, 500) &&
+        firstGraph.Truncated == expectedTruncation &&
+        firstGraph.Nodes.Select(n => n.Title).SequenceEqual(
+            Enumerable.Range(0, Math.Min(nodeCount, 200)).Select(i => $"Seed {i:D3}")) &&
+        firstGraph.Nodes.All(n => n.StartingResearch && !n.Cited),
+        $"research graph deterministically bounds {nodeCount} starting nodes and {edgeCount} edges");
+    Check(firstGraph.Nodes.SequenceEqual(secondGraph.Nodes) &&
+        firstGraph.Edges.SequenceEqual(secondGraph.Edges) &&
+        firstGraph.Edges.All(e => firstGraph.Nodes.Any(n => n.Id == e.From) &&
+            firstGraph.Nodes.Any(n => n.Id == e.To)) &&
+        firstGraph.Edges[0].Kind is null &&
+        firstGraph.Edges.Skip(1).All(e => e.Kind == "related"),
+        $"research graph keeps stable identities and suppresses unsafe relationship labels ({nodeCount}, {edgeCount})");
+    var evict = await scaleSession.SubmitEditorialTurnAsync("synthetic empty search");
+    using var evictedView = scaleSession.Attach();
+    Check(evict.Status == EditorialTurnSubmissionStatus.Completed &&
+        evictedView.Initial.ResearchGraph is { Nodes.IsEmpty: true, Edges.IsEmpty: true, Truncated: false },
+        $"research graph evicts opening research outside rolling window ({nodeCount}, {edgeCount})");
+    Check(evictedView.Initial.Conversation.First(line => line.EditorialOrigin == EditorialResponseOrigin.StaticOpening)
+        .EditorialCitations.SequenceEqual(openingCitations),
+        $"opening citation identities survive graph eviction ({nodeCount}, {edgeCount})");
+}
 
 var result = await editorial.SubmitEditorialTurnAsync("synthetic desktop question");
 Check(editorial.EditorialAvailability == EditorialCapabilityStatus.Available,
@@ -123,17 +168,35 @@ var topicResult = await topicApi.SubmitEditorialTurnAsync("synthetic topic quest
 Check(topicResult.Turn?.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]) == true &&
     topicResult.Turn.OracleTopics.SequenceEqual(["Synthetic neighbor"]),
     "resolved citation labels and Oracle topics reach session");
-Check(topicResult.Turn?.Responses.Single().EditorialCitations.SequenceEqual(
-    [new EditorialCitation("Synthetic source — Section", "Section") { ArticleTitle = "Synthetic source" }]) == true,
+var firstCitation = topicResult.Turn!.Responses.Single().EditorialCitations.Single();
+Check(firstCitation.Label == "Synthetic source — Section" && firstCitation.SubsectionTitle == "Section" &&
+    firstCitation.ArticleTitle == "Synthetic source" && firstCitation.ArticleId is not null,
     "current response exposes structured citation and subsection");
 using (var lateTopicView = topicSession.Attach())
+{
     Check(lateTopicView.Initial.EditorialTurn?.OracleTopics.SequenceEqual(["Synthetic neighbor"]) == true &&
         lateTopicView.Initial.EditorialTurn.Responses.Single().Citations.SequenceEqual(["Synthetic source — Section"]) &&
-        lateTopicView.Initial.EditorialTurn.Responses.Single().EditorialCitations.SequenceEqual(
-            [new EditorialCitation("Synthetic source — Section", "Section") { ArticleTitle = "Synthetic source" }]),
+        lateTopicView.Initial.EditorialTurn.Responses.Single().EditorialCitations.Single() == firstCitation,
         "late attach receives resolved topic projection");
+    var graph = lateTopicView.Initial.ResearchGraph!;
+    var cited = graph.Nodes.Single(node => node.Title == "Synthetic source");
+    var suggested = graph.Nodes.Single(node => node.Title == "Synthetic neighbor");
+    Check(cited.Id == firstCitation.ArticleId && cited.Citations.Any(c =>
+        c.Turn == topicResult.Turn.Turn && c.Mode == EditorialResponseMode.Scry && c.CitationIndex == 0),
+        "citation identity and occurrence join graph node");
+    Check(cited.Cited && !cited.StartingResearch && suggested.Suggested &&
+        !suggested.Cited && !graph.Truncated,
+        "research graph distinguishes cited starting research and suggested neighbor");
+    Check(graph.Edges.Any(edge => edge.From == cited.Id && edge.To == suggested.Id &&
+        edge.Kind == "related"), "research graph preserves directed source relationship");
+}
 using var offerView = topicSession.Attach();
 var offer = offerView.Initial.EditorialTurn!.OracleOffers.Single();
+var initialGraph = offerView.Initial.ResearchGraph!;
+var sourceNode = initialGraph.Nodes.Single(node => node.Title == "Synthetic source");
+var neighborNode = initialGraph.Nodes.Single(node => node.Title == "Synthetic neighbor");
+Check(neighborNode.OfferIds.Contains(offer.Id) && sourceNode.Id != neighborNode.Id,
+    "research graph associates the published offer with its distinct neighbor");
 Check(offer.Label == "Synthetic neighbor" && offer.Inquiry == "Tell me about Synthetic neighbor",
     "late attach receives session offer with exact inquiry");
 var selectedOffer = await topicApi.SelectEditorialOfferAsync(offer.Id);
@@ -142,6 +205,14 @@ Check(selectedOffer.Status == EditorialTurnSubmissionStatus.Completed &&
     "offer selection searches its exact inquiry and invokes Augury");
 Check((await topicApi.SelectEditorialOfferAsync(offer.Id)).Status == EditorialTurnSubmissionStatus.StaleOffer,
     "consumed offer is stale");
+using (var selectedGraphView = topicSession.Attach())
+{
+    var graph = selectedGraphView.Initial.ResearchGraph!;
+    Check(graph.Nodes.Single(node => node.Title == "Synthetic source").Id == sourceNode.Id &&
+        graph.Nodes.Single(node => node.Title == "Synthetic neighbor").Id == neighborNode.Id &&
+        graph.Nodes.All(node => !node.OfferIds.Contains(offer.Id)),
+        "research graph retains article identity while consumed offer expires");
+}
 using (var transferView = topicSession.Attach())
 {
     var transferOffer = transferView.Initial.EditorialTurn!.OracleOffers.Single();
@@ -160,10 +231,11 @@ while (topicView.Updates.TryRead(out var nextTopicSnapshot)) topicSnapshot = nex
 Check(nextTopicResult.Status == EditorialTurnSubmissionStatus.Completed &&
     topicSnapshot.Conversation.Any(line => line.ResponseId == HandoffResponseId.Scry &&
         line.Citations.SequenceEqual(["Synthetic source — Section"]) &&
-        line.EditorialCitations.SequenceEqual([new EditorialCitation("Synthetic source — Section", "Section") { ArticleTitle = "Synthetic source" }])),
+        line.EditorialCitations.SingleOrDefault() == firstCitation),
     "historical editorial structured citations remain in transcript");
 
-Check(new EditorialCitation("Source unavailable", null).SubsectionTitle is null,
+Check(new EditorialCitation("Source unavailable", null).SubsectionTitle is null &&
+    new EditorialCitation("Source unavailable", null).ArticleId is null,
     "unavailable citation permits a null subsection");
 
 var duplicateSources = new TopicSources(duplicates: true);
@@ -175,6 +247,11 @@ await duplicateApi.SubmitEditorialTurnAsync("duplicate fixture");
 using (var duplicateView = duplicateSession.Attach())
 {
     var items = duplicateView.Initial.EditorialTurn!.OracleOffers;
+    var neighbors = duplicateView.Initial.ResearchGraph!.Nodes
+        .Where(node => node.Title == "Synthetic neighbor").ToArray();
+    Check(neighbors.Length == 2 && neighbors[0].Id != neighbors[1].Id &&
+        items.All(item => neighbors.Count(node => node.OfferIds.Contains(item.Id)) == 1),
+        "research graph keeps same-title articles and their offers distinct");
     Check(items.Length == 2 && items[0].Label == items[1].Label && items[0].Id != items[1].Id &&
         items.All(item => item.Inquiry == "Tell me about Synthetic neighbor"),
         "duplicate labels have distinct ordered offer identities");
@@ -196,6 +273,8 @@ using (var drainView = duplicateSession.Attach())
     Check(afterDrain.Initial.EditorialTurn!.OracleOffers.IsEmpty &&
         (await duplicateApi.SelectEditorialOfferAsync(beforeDrain?.Id ?? default)).Status == EditorialTurnSubmissionStatus.Busy,
         "drain invalidates published offers and refuses selection");
+    Check(afterDrain.Initial.ResearchGraph!.Nodes.All(node => node.OfferIds.IsEmpty),
+        "drain removes graph offer identities");
 }
 
 foreach (var confirmedRace in new[] { false, true })
@@ -473,6 +552,27 @@ sealed class Sources : IEditorialSources
     }
     public ResolvedSource Resolve(SourceKey section, int maxCharacters) =>
         new("Synthetic evidence about a cobalt marker.", false);
+}
+
+sealed class ScaleSources : IEditorialSources, IEditorialStartingResearch
+{
+    public string PackageId => "scale-fixture";
+    public SourceGraph Graph { get; }
+    public ImmutableArray<SourceKey> StartingResearch { get; }
+    public ScaleSources(int nodeCount, int edgeCount)
+    {
+        StartingResearch = Enumerable.Range(0, nodeCount)
+            .Select(i => new SourceKey(PackageId, $"seed-{i:D3}")).ToImmutableArray();
+        var nodes = StartingResearch.Select((key, i) =>
+            new SourceNode(key, key.Article, $"Seed {i:D3}", "", ApocryphaPermission.Missing)).ToImmutableArray();
+        var edges = Enumerable.Range(0, edgeCount).Reverse().Select(i =>
+            new SourceEdge($"edge-{i:D3}", StartingResearch[0], StartingResearch[1],
+                i == 0 ? "unsafe\nlabel" : i == 500 ? "excluded" : "related", "synthetic", [])).ToImmutableArray();
+        Graph = new(nodes, edges);
+    }
+    public ImmutableArray<SourceKey> Search(string query, int limit) => [];
+    public ResolvedSource Resolve(SourceKey source, int maxCharacters) =>
+        throw new InvalidOperationException("Scale fixture has no resolvable sections.");
 }
 
 sealed class TopicSources : IEditorialSources

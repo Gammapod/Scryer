@@ -47,6 +47,8 @@ public sealed record InquirySnapshot(long Revision, InquiryActivity Activity,
     public RelatedTopicMenu? RelatedTopics { get; init; }
     public RecordSearchReport? RecordSearch { get; init; }
     public EditorialTurnView? EditorialTurn { get; init; }
+    // Null when this session has no editorial runner.
+    public EditorialResearchGraphSnapshot? ResearchGraph { get; init; }
 }
 
 public interface IInquirySession
@@ -70,6 +72,19 @@ public interface IEditorialInquirySession
 }
 
 public readonly record struct EditorialOfferId(Guid Value);
+public readonly record struct EditorialResearchNodeId(Guid Value);
+public readonly record struct EditorialResearchEdgeId(Guid Value);
+public sealed record EditorialResearchGraphNode(EditorialResearchNodeId Id, string Title,
+    bool Cited, bool StartingResearch, bool Suggested, ImmutableArray<EditorialOfferId> OfferIds)
+{
+    // Occurrences in the graph's rolling packet window, including static opening.
+    public ImmutableArray<EditorialResearchCitationReference> Citations { get; init; } = [];
+}
+public sealed record EditorialResearchCitationReference(long Turn, EditorialResponseMode Mode, int CitationIndex);
+public sealed record EditorialResearchGraphEdge(EditorialResearchEdgeId Id, EditorialResearchNodeId From,
+    EditorialResearchNodeId To, string? Kind);
+public sealed record EditorialResearchGraphSnapshot(ImmutableArray<EditorialResearchGraphNode> Nodes,
+    ImmutableArray<EditorialResearchGraphEdge> Edges, bool Truncated);
 public sealed record EditorialOffer(EditorialOfferId Id, string Label)
 {
     // Exact host-owned inquiry submitted when this offer is selected.
@@ -79,6 +94,8 @@ public sealed record EditorialCitation(string Label, string? SubsectionTitle)
 {
     // Presentation title, not a source identity; null when resolution is unavailable.
     public string? ArticleTitle { get; init; }
+    // Opaque session-local article identity; null when resolution is unsafe or unavailable.
+    public EditorialResearchNodeId? ArticleId { get; init; }
 }
 public enum EditorialCapabilityStatus { Available, Unavailable, RecoveryRequired }
 public enum EditorialTurnStage { Dowsing, Augury, Scry, Apocrypha, Speculate, Oracle, NullReading }

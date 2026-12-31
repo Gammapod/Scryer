@@ -29,14 +29,18 @@ internal static class EditorialTopicDisplay
     internal static ImmutableArray<string> Citations(SourceGraph graph, EditorialPacket packet, EditorialResponse response)
         => StructuredCitations(graph, packet, response).Select(citation => citation.Label).ToImmutableArray();
 
-    internal static ImmutableArray<EditorialCitation> StructuredCitations(SourceGraph graph, EditorialPacket packet, EditorialResponse response)
+    internal static ImmutableArray<EditorialCitation> StructuredCitations(SourceGraph graph, EditorialPacket packet, EditorialResponse response,
+        EditorialResearchGraphProjection? identities = null)
     {
         var projections = packet.Projections.Where(projection => projection.Stage == response.Mode).Take(2).ToArray();
         return response.Citations.Select(handle =>
         {
             if (projections.Length != 1) return new EditorialCitation(Unavailable, null);
             var matches = projections[0].Sources.Where(source => source.Handle == handle).Take(2).ToArray();
-            return matches.Length == 1 ? Citation(graph, matches[0].Source) : new EditorialCitation(Unavailable, null);
+            if (matches.Length != 1) return new EditorialCitation(Unavailable, null);
+            var citation = Citation(graph, matches[0].Source);
+            return citation.ArticleTitle is null || identities is null ? citation :
+                citation with { ArticleId = identities.ArticleId(graph, matches[0].Source) };
         }).ToImmutableArray();
     }
 

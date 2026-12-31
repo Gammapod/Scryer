@@ -42,7 +42,7 @@ public static class EditorialResponsePresentation
     public static IReadOnlyList<CitationGroup> CitationGroups(IEnumerable<EditorialCitation> citations)
     {
         var groups = new List<CitationGroup>();
-        var byTitle = new Dictionary<string, CitationGroup>(StringComparer.Ordinal);
+        var byArticle = new Dictionary<EditorialResearchNodeId, CitationGroup>();
         foreach (var citation in citations)
         {
             if (string.IsNullOrWhiteSpace(citation.ArticleTitle) ||
@@ -51,10 +51,16 @@ public static class EditorialResponsePresentation
                 groups.Add(new(null, [citation]));
                 continue;
             }
-            if (!byTitle.TryGetValue(citation.ArticleTitle, out var group))
+            // Unknown identities cannot safely be merged, even if titles match.
+            if (citation.ArticleId is not EditorialResearchNodeId id)
+            {
+                groups.Add(new(citation.ArticleTitle, [citation]));
+                continue;
+            }
+            if (!byArticle.TryGetValue(id, out var group))
             {
                 group = new(citation.ArticleTitle, []);
-                byTitle.Add(citation.ArticleTitle, group);
+                byArticle.Add(id, group);
                 groups.Add(group);
             }
             group.Citations.Add(citation);

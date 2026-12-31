@@ -39,8 +39,9 @@ superseded by the implementation and invariants.
   display label and nullable article and subsection titles in both current responses
   and transcript history; null denotes unavailable, and an article without a heading
   uses its title as the subsection title. The view presents offers in Current Offers
-  and groups resolved citations by explicit article title in accepted responses.
-  Citations missing either title remain plain text. Synthetic frontend checks do not
+  and groups resolved citations by their opaque session-local article identity in
+  accepted responses and history. Citations without an identity remain separate;
+  citations missing either title remain plain text. Synthetic frontend checks do not
   establish native rendering, interaction or live behavior.
 - The desktop stage display presents recognized sanitized failure reasons and
   uses a generic fallback for unknown reasons; it does not expose raw provider
@@ -183,9 +184,10 @@ that a claim is supported.
 The CLI labels do not expose package paths or source bodies, and do not provide
 selection. The desktop presents the latest ordered session offers as selectable
 links and retains accepted structured citations in transcript history. The view
-groups citations with both titles by explicit article title, not by parsing the
-display label; equal titles can group distinct sources. A citation missing either
-title is plain text. A resolved citation link submits
+groups citations with both titles by opaque session-local article identity, not by
+title or by parsing the display label. Equal titles can represent distinct sources;
+citations without an identity remain separate. A citation missing either title is
+plain text. A resolved citation link submits
 `Tell me more about {article title}: {subsection title}`; the host-owned offer
 inquiry is `Tell me about {label}`. Each link's hint identifies
 the exact inquiry. Both start ordinary editorial inquiries through Dowsing and

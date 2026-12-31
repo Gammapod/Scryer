@@ -213,6 +213,9 @@ public sealed class SessionWindow : Window
         debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(themePicker);
         debugHeading.Children.Add(metricsButton);
+        var graphButton = new Button { Content = "Research graph" };
+        graphButton.Click += (_, _) => new ResearchGraphWindow(latestSnapshot?.ResearchGraph).Show(this);
+        debugHeading.Children.Add(graphButton);
         if (session is IEditorialExportSession exportSession)
         {
             var exportButton = new Button { Content = "Export session" };

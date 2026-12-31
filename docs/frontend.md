@@ -13,6 +13,15 @@ development tools, not approval of final presentation.
 
 ## Implemented experience
 
+The debug controls include an experimental read-only Research graph window.
+It captures the latest graph snapshot when opened; close and reopen to refresh.
+Numbered article nodes distinguish cited research, starting research and
+current offers. Lines show connections; text lists provide full article titles,
+edge direction and available relationship kinds. The window reports host
+truncation and does not submit offers: use the live Current Offers panel.
+Package links are not evidence or recommendations. A snapshot can become stale
+and is not a complete research history; native accessibility is unverified.
+
 `src/Scryer.Desktop.View` presents a pseudo-terminal transcript, not just chat:
 input, generated output, record searches and opened records have distinct
 presentations. A separate state panel shows activity and diagnostics; current
@@ -35,8 +44,8 @@ retains an unfinished prompt draft. Offer buttons are disabled while busy or
 submitting, when the subscription fails, or when editorial capability is
 unavailable or requires recovery; stale selections produce an error.
 Accepted structured citations appear with their responses and persist in transcript
-history. Citations with both titles are grouped by explicit article title, not by
-parsing their display labels; equal titles can group distinct sources. Their
+history. Citations with both titles are grouped by session-local article identity;
+citations without an identity remain separate, even when titles match. Their
 experimental links submit the fresh ordinary inquiry
 `Tell me more about {article title}: {subsection title}`. Citations missing either
 title remain plain text. A source without a heading uses its article title as its

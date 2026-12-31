@@ -526,6 +526,67 @@ activation`.
 These are injected in-memory fixtures, not production persistence, GUI,
 authentication, network, or provider compatibility checks.
 
+### EDITORIAL-RESEARCH-GRAPH — Recent article projection
+
+The experimental `InquirySnapshot.ResearchGraph` is null without an editorial
+runner; otherwise it is a detached snapshot, including on initial and late
+attachment. It has session-scoped opaque node and edge IDs, article titles,
+independent `Cited`, `StartingResearch`, and `Suggested` flags, current offer IDs,
+directed edges and a truncation flag. Static opening selections are starting
+research, not model citations. Other nodes come only from accepted response
+citations resolved through the exact stage projection, or actual current published
+offers. The window is the runner's last `RecentPackets` packets, including opening
+or in-progress/failed packets when present. Unresolvable citation mappings are
+omitted. IDs persist for the session even if an article leaves and reenters the
+window; the ID maps are retained for the session lifetime.
+
+Accepted current and transcript `EditorialCitation.ArticleId` is a nullable
+`EditorialResearchNodeId` from the same session map. It resolves only through
+the unique response-stage projection and handle, a unique source node and unique
+article node, with safe display metadata; missing or ambiguous identity is null.
+Equal titles do not imply equal IDs. IDs are opaque, session-local and not
+persisted or portable; an ID may have no displayed node because the rolling
+window or graph limits exclude it. Each displayed node's `Citations` contains
+occurrence references `(Turn, Mode, CitationIndex)` into accepted response
+citations in the recent packet window, including the static opening; duplicate
+occurrences are retained in response order. These are not citation text or
+evidence of grounding. Transcript citations outlive the window and retain IDs.
+
+Edges are non-membership package semantic relationships induced by displayed
+articles, preserving direction, parallel edges and self-loops. The predicate is
+shown only when it matches the bounded lowercase underscore predicate syntax;
+otherwise `Kind` is null. Titles and relationship labels are untrusted display
+data. Relationships reveal package metadata between displayed articles; they
+are not evidence that a claim is grounded or a secrecy guarantee. No sections,
+package paths, source bodies, scores, or raw source identities are projected.
+At most 200 nodes sorted by package/article identity and 500 edges sorted by
+package edge identity are included; `Truncated` indicates either limit. Edges
+incident to omitted nodes are omitted. Offer IDs are associated before filtering
+using actual suggestion identities, never labels. Selecting an offer remains the
+existing non-pinned inquiry, with existing expiry, transfer and recovery rules.
+Accepting a command or draining removes offer associations in the same published
+snapshot. There is no new provider request.
+
+**Tests:** `tests/EditorialDesktopChecks` reports `research graph distinguishes
+cited starting research and suggested neighbor`, `research graph preserves
+directed source relationship`, `research graph associates the published offer
+with its distinct neighbor`, `research graph retains article identity while
+consumed offer expires`, `research graph keeps same-title articles and their
+offers distinct`, and `drain removes graph offer identities`. It also checks
+`research graph deterministically bounds` 200/201 starting nodes and 500/501
+edges, `research graph keeps stable identities and suppresses unsafe relationship
+labels` and `research graph evicts opening research outside rolling window`,
+each with synthetic fixtures. Filtered interleaved suggestion mappings and
+every intermediate revision are not separately tested. These checks do not
+establish native rendering, accessibility, live provider behavior, grounding
+or secrecy.
+
+The same suite checks `citation identity and occurrence join graph node`,
+`opening citation identities join graph and transcript`, and `opening citation
+identities survive graph eviction` with synthetic fixtures. It does not separately
+exercise duplicate-title citation identities, ambiguous identity mappings or
+reentry after eviction through the session contract.
+
 ### EDITORIAL-DESKTOP-TOPICS — Session offers and citation follow-ups
 
 The session maps accepted editorial citation handles through their response
@@ -553,8 +614,8 @@ The view presents the current offers as numbered underlined button links,
 preserves the prompt draft, disables them when busy, disconnected or the
 stream has failed, and reports stale IDs. It does not duplicate the Oracle
 list in transcript history. Structured citations in accepted current and historical
-responses are grouped by explicit article title when both titles are present;
-equal titles can group distinct sources. Those citations are links submitting the
+responses are grouped by session-local article identity when both titles are present;
+citations without an identity remain separate, even when titles match. Those citations are links submitting the
 fresh inquiry `Tell me more about {article title}: {subsection title}`; citations
 missing either title are plain text. Both citation
 and offer links show the inquiry in their hint, and citation follow-ups do not
@@ -609,7 +670,7 @@ session; these do not test live providers.
 `tests/FrontendBoundaryChecks` reports `CONTRACT editorial citations preserve
 accepted history and projection identity passed`, `CONTRACT Oracle links preserve
 offer identity and disabled state passed`, `CONTRACT citation link inquiry matches
-its hint passed`, `CONTRACT citations grouped by article passed`, and `CONTRACT terminal prompt history
+its hint passed`, `CONTRACT citations grouped by article identity passed`, and `CONTRACT terminal prompt history
 preserves draft passed`. These do not establish actual window interaction,
 rendered pixels, native input, accessibility, live provider compatibility,
 grounding or disclosure safety.

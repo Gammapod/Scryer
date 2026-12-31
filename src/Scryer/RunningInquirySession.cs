@@ -24,6 +24,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
     private EditorialContextTransfer? pendingEditorialTransfer;
     private string? pendingEditorialQuestion;
     private ImmutableArray<EditorialOffer> offers = [];
+    private ImmutableArray<(SourceKey Article, EditorialOffer Offer)> graphOffers = [];
+    private readonly EditorialResearchGraphProjection researchGraph = new();
     private EditorialOfferId? pendingOfferTransfer;
     public EditorialCapabilityStatus EditorialAvailability
     {
@@ -71,12 +73,13 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                             IsStaticOpening = true,
                             EditorialOrigin = response.Origin,
                             Citations = EditorialTopicDisplay.Citations(editorialRunner.SourceGraph, opening, response),
-                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner.SourceGraph, opening, response)
+                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner.SourceGraph, opening, response, researchGraph)
                         })
                 };
             }
             editorialRunner.PacketUpdated += ObserveEditorialPacket;
             editorialRunner.ResponseProgress += ObserveEditorialResponse;
+            state = state with { ResearchGraph = researchGraph.Build(editorialRunner, graphOffers) };
         }
     }
 
@@ -109,6 +112,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         {
             draining = true;
             offers = [];
+            graphOffers = [];
             if (state.EditorialTurn is { } current && !current.OracleOffers.IsDefaultOrEmpty)
                 Publish(state with { EditorialTurn = current with { OracleOffers = [] } });
             return activeCommand?.Task ?? Task.CompletedTask;
@@ -207,6 +211,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             if (draining || state.Activity != InquiryActivity.Ready)
                 return Task.FromResult(new EditorialTurnSubmission(EditorialTurnSubmissionStatus.Busy));
             offers = [];
+            graphOffers = [];
             activeCommand = new(TaskCreationOptions.RunContinuationsAsynchronously);
             turn = ++this.turn;
             selectedRecordReference = null;
@@ -226,10 +231,12 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         return Task.Run(async () =>
         {
             EditorialTurnSubmission submission = new(EditorialTurnSubmissionStatus.Failed);
+            EditorialPacket? completedPacket = null;
             try
             {
                 var packet = await runner.RunWithBoundTransferAsync(query, approvedTransfer,
                     cancellationToken).ConfigureAwait(false);
+                completedPacket = packet;
                 submission = ProjectEditorialTurn(packet);
                 lock (gate)
                 {
@@ -246,7 +253,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                         lines = lines.Add(new(turn, id, response.Text, Action: InquiryActionKind.EditorialTurn)
                         {
                             Citations = EditorialTopicDisplay.Citations(runner.SourceGraph, packet, response),
-                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(runner.SourceGraph, packet, response),
+                            EditorialCitations = EditorialTopicDisplay.StructuredCitations(runner.SourceGraph, packet, response, researchGraph),
                             EditorialOrigin = response.Origin
                         });
                     }
@@ -301,11 +308,17 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
                         }
                         if (!draining && editorialTurn is not null && submission.Turn is not null)
                         {
-                            offers = editorialTurn.OracleTopics
-                                .Where(label => label != EditorialTopicDisplay.Unavailable)
-                                .Select(label => new EditorialOffer(new(Guid.NewGuid()), label)
-                                    { Inquiry = $"Tell me about {label}" })
-                                .Where(offer => IsOfferQuery(offer.Inquiry)).ToImmutableArray();
+                            graphOffers = completedPacket is not null && completedPacket.Stages.Any(stage =>
+                                stage.Stage == EditorialStage.Oracle && stage.Status == StageStatus.Succeeded)
+                                ? completedPacket.Suggestions.Select(suggestion =>
+                                {
+                                    var label = EditorialTopicDisplay.Label(runner.SourceGraph, suggestion.Article);
+                                    return (suggestion.Article, Offer: new EditorialOffer(new(Guid.NewGuid()), label)
+                                        { Inquiry = $"Tell me about {label}" });
+                                }).Where(item => item.Offer.Label != EditorialTopicDisplay.Unavailable &&
+                                    IsOfferQuery(item.Offer.Inquiry)).ToImmutableArray()
+                                : [];
+                            offers = graphOffers.Select(item => item.Offer).ToImmutableArray();
                             editorialTurn = editorialTurn with { OracleOffers = offers };
                         }
                         if (submission.Turn is not null && editorialTurn is not null)
@@ -382,7 +395,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
             EditorialTopicDisplay.Citations(editorialRunner!.SourceGraph, packet, response),
             EditorialTurnResponseStatus.Accepted)
             {
-                EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner!.SourceGraph, packet, response),
+                EditorialCitations = EditorialTopicDisplay.StructuredCitations(editorialRunner!.SourceGraph, packet, response, researchGraph),
                 Origin = response.Origin
             }).ToImmutableArray();
         var acceptedModes = accepted.Select(response => response.Mode).ToHashSet();
@@ -417,6 +430,7 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
         {
             if (draining || state.Activity != InquiryActivity.Ready) return Task.FromResult(false);
             offers = [];
+            graphOffers = [];
             activeCommand = new(TaskCreationOptions.RunContinuationsAsynchronously);
             turn++;
             selectedRecordReference = selectionReference;
@@ -613,7 +627,8 @@ public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySe
     // Caller holds gate. Never block the command on a view or silently skip a revision.
     private void Publish(InquirySnapshot next)
     {
-        state = next with { Revision = state.Revision + 1 };
+        state = next with { Revision = state.Revision + 1,
+            ResearchGraph = editorialRunner is null ? null : researchGraph.Build(editorialRunner, graphOffers) };
         for (var i = writers.Count - 1; i >= 0; i--)
         {
             if (writers[i].TryWrite(state)) continue;
