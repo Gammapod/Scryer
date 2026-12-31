@@ -9,9 +9,9 @@
   <ItemGroup>
     <ProjectReference Include="../Scryer.Desktop.View/Scryer.Desktop.View.csproj" />
     <ProjectReference Include="../Scryer/Scryer.csproj" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.3.7" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.7" />
-    <!-- Security-patched backport for Avalonia.FreeDesktop's 0.21.x dependency. -->
-    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <!-- Patched against GHSA-xrw6-gwf8-vvr9; matches Avalonia.FreeDesktop 12.2.2. -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
   </ItemGroup>
 </Project>

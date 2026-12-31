@@ -1153,14 +1153,26 @@ composer. Its optional process check waits for the view's applied revision
 property after a successful action and an error, then closes with an action
 gated and observes drain before disposal. It does not exercise controls or
 establish rendered text, pixels, production close behavior or live operation.
-It requires a usable desktop session. Dependency restore currently reports
-high-severity GHSA-xrw6-gwf8-vvr9 for transitive `Tmds.DBus.Protocol` 0.21.2.
+It requires a usable desktop session. Avalonia 12.2.2 resolves
+`Tmds.DBus.Protocol` 0.94.1; the production host pins that same version.
+The published GHSA-xrw6-gwf8-vvr9 advisory lists 0.92.0 as patched.
+Avalonia and Tmds.DBus.Protocol package metadata declare MIT licenses; this is
+not a complete transitive license or distribution review. A NuGet vulnerable
+package query for the desktop host reported no advisories from its configured
+source at this checkpoint, not a guarantee of release safety.
 
 **Test:** Build `experiments/PackageSessionProbe`, then run `python -B -m
 unittest discover -s experiments/PackageSessionProbe -p "test_*.py"`:
 `test_offline_host` and `test_startup_failure_releases_host`. They check process
 checkpoints, view revision agreement and injected post-construction startup cleanup,
 not visual or provider quality.
+The tests passed after the 12.2.2 upgrade in a Windows desktop session. The
+`tests/DesktopWindowChecks` scenarios `offline-plain`, `offline-settings`,
+`decline`, `decline-package`, `mismatch`, `offline-settings-error`,
+`openrouter-error`, and `handoff-failure` also passed with synthetic backends.
+The offline-settings fixture now supplies a matching offline saved selection;
+its earlier mismatched fixture timed out at approval. These checks exercise
+programmatic window actions, not visual appearance or actual pointer input.
 
 ### EDITORIAL-STREAM-PROBE — Synthetic Avalonia incremental editorial fixture
 `experiments/AvaloniaProbe --editorial-stream-probe` attaches the actual

@@ -17,7 +17,7 @@ public sealed class SessionWindow : Window
     private readonly IInquirySession session;
     private readonly InquiryView view;
     private readonly CancellationTokenSource closed = new();
-    private readonly TextBox input = new() { Watermark = "Try an inquiry, or search for missing" };
+    private readonly TextBox input = new() { PlaceholderText = "Try an inquiry, or search for missing" };
     private readonly TextBox terminalInput = new()
     {
         Background = InterfaceThemes.Player[0].Terminal,

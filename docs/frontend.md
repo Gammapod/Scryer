@@ -10,6 +10,9 @@ when_to_update: "When user-facing behavior or UX decisions change."
 Avalonia is the intended desktop frontend alongside the CLI. The desktop
 remains an experimental foundation, not a release. Synthetic probes are
 development tools, not approval of final presentation.
+The desktop view targets Avalonia 12.2.2; the upgrade has offline synthetic
+build and lifecycle coverage, not comprehensive native input, visual or
+accessibility verification. The research diagram has not yet moved to GraphX.
 
 ## Implemented experience
 

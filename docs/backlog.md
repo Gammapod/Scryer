@@ -14,7 +14,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `3414f1a` — augury now sees aliases.
+**Latest existing commit:** `54514d2` — graph prototypes; Avalonia 12 upgrade forthcoming.
 
 ## Now
 
@@ -24,7 +24,9 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
   GraphX as a replacement for only the current research diagram, retaining the
   existing citation detail and action flows and the existing session contract.
   The user prefers the revised synthetic GraphX prototype; this preference is
-  not product approval. The upgrade and integration remain future work.
+  not product approval. The uncommitted phase-1 upgrade uses Avalonia 12.2.2;
+  graph integration remains future work. Review native behavior and release
+  dependencies separately.
 - Two isolated synthetic graph-library comparison prototypes are being
   evaluated separately from the desktop view. Their offline builds and
   limitations do not establish native interaction, accessibility or UX value.

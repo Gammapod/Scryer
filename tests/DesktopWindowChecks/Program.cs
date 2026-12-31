@@ -26,7 +26,11 @@ public sealed class TestApp : Application
     {
         var desktop = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var backend = new Backend { Mismatch = Program.Scenario is "mismatch" or "offline-settings-error" or "openrouter-error" };
+        var backend = new Backend
+        {
+            Mismatch = Program.Scenario is "mismatch" or "offline-settings-error" or "openrouter-error",
+            SavedOffline = Program.Scenario == "offline-settings"
+        };
         var offline = Program.Scenario is "offline-settings" or "offline-plain" or "offline-settings-error";
         var provider = Program.Scenario == "openrouter-error" ? "openrouter" : "chatgpt";
         var request = new LaunchRequest(offline ? new("offline", "") : new(provider, "synthetic-model"), "synthetic-source")
@@ -184,12 +188,13 @@ public sealed class TestApp : Application
     private sealed class Backend : IStartupBackend
     {
         public int Compiles, Starts;
-        public bool BlockCompile, BlockStart, Mismatch;
+        public bool BlockCompile, BlockStart, Mismatch, SavedOffline;
         public TaskCompletionSource CompileGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource StartGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Package Package = new();
         public Hosted Hosted = new();
-        public Task<RequestedSelection> ReadSavedSelectionAsync() => Task.FromResult(new RequestedSelection("chatgpt", Mismatch ? "other" : "synthetic-model"));
+        public Task<RequestedSelection> ReadSavedSelectionAsync() => Task.FromResult(
+            SavedOffline ? new RequestedSelection("offline", "") : new RequestedSelection("chatgpt", Mismatch ? "other" : "synthetic-model"));
         public async Task<IStartupPackage> CompileAsync(LaunchRequest request)
         {
             Compiles++;

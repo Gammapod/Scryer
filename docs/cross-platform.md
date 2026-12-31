@@ -31,7 +31,7 @@ do not verify native UI, live providers or release readiness.
 | CLI ChatGPT | Windows credential and login path exists; limited user-reported live desktop use is not general CLI verification | CLI credential/login path requires Windows | CLI credential/login path requires Windows | No mobile provider integration established |
 | Native distribution and accessibility | One unsigned synthetic Windows x64 ZIP tested by the user; clean-machine operation, runtime remediation, accessibility and release process remain open | Packaging, signing/notarization, input, accessibility and installation unverified | Packaging, native dependencies, desktop environments, input and accessibility unverified | Device UI, touch, keyboard, accessibility, lifecycle, signing, store rules and distribution unverified |
 
-The desktop project targets `net10.0` and uses Avalonia.Desktop 11.3.7;
+The desktop project targets `net10.0` and uses Avalonia.Desktop 12.2.2;
 the view is separately referenced. The current `SessionWindow` is a desktop
 window with a 1100×720 initial size and 700×450 minimum; mobile presentation
 would need adaptation. Neither that separation nor Avalonia's cross-platform

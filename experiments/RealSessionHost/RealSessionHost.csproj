@@ -12,7 +12,7 @@
     <Compile Include="../../src/Scryer.Desktop/AssemblyInfo.cs" Link="AssemblyInfo.cs" />
     <ProjectReference Include="../AvaloniaProbe.View/AvaloniaProbe.View.csproj" />
     <ProjectReference Include="../../src/Scryer/Scryer.csproj" />
-    <PackageReference Include="Avalonia.Desktop" Version="11.3.7" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.7" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
   </ItemGroup>
 </Project>

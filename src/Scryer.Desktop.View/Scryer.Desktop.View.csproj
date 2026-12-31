@@ -6,6 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Scryer.Contracts/Scryer.Contracts.csproj" />
-    <PackageReference Include="Avalonia" Version="11.3.7" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
   </ItemGroup>
 </Project>

@@ -125,7 +125,7 @@ internal sealed class ProviderSettingsWindow : UserControl
                 content.Children.Add(new TextBlock { Text = saved is null ? "Model: None selected" : $"Model: {saved.Model}", TextWrapping = TextWrapping.Wrap });
                 if (ProviderMenuPresentation.CanChooseModel(provider, snapshot.RecoveryRequired))
                 {
-                    var model = new TextBox { Watermark = "Exact model ID", Text = modelDrafts.GetValueOrDefault(provider.Provider) ?? saved?.Model, Foreground = InterfaceThemes.Player[1].Text, Background = InterfaceThemes.Player[1].State, IsEnabled = canChange };
+                    var model = new TextBox { PlaceholderText = "Exact model ID", Text = modelDrafts.GetValueOrDefault(provider.Provider) ?? saved?.Model, Foreground = InterfaceThemes.Player[1].Text, Background = InterfaceThemes.Player[1].State, IsEnabled = canChange };
                     model.TextChanged += (_, _) => modelDrafts[provider.Provider] = model.Text ?? "";
                     var change = MenuButton(saved is null ? "Select model and use provider" : "Change model and use provider", canChange);
                     change.Click += async (_, _) => await ChangeModel(provider.Provider, model.Text);
