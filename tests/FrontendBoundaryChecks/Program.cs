@@ -17,6 +17,66 @@ if (ResearchGraphWindow.StateLabel(graphNode) != "cited, starting research, curr
     throw new Exception("Research graph must distinguish citations, opening research and current offers.");
 Console.WriteLine("CONTRACT research graph state labels passed");
 
+// Live research inspection retains selection by identity and never revives an
+// expired selection merely because an article later reappears.
+var researchState = new ResearchViewState();
+var researchNode = graphNode with { Title = "Same title" };
+var researchOther = graphNode with { Id = new EditorialResearchNodeId(Guid.NewGuid()), Title = "Same title" };
+var researchGraph = new EditorialResearchGraphSnapshot([researchNode, researchOther], [], false);
+researchState.Apply(researchGraph);
+researchState.Select(researchOther.Id);
+researchState.Apply(researchGraph with { Nodes = [researchOther, researchNode] });
+if (researchState.SelectedId != researchOther.Id || researchState.SelectionExpired)
+    throw new Exception("Research selection must survive updates by identity, not title or position.");
+researchState.Apply(researchGraph with { Nodes = [researchNode], Truncated = true });
+if (researchState.SelectedId is not null || !researchState.SelectionExpired)
+    throw new Exception("A missing selected node must explicitly expire.");
+researchState.Apply(researchGraph);
+if (researchState.SelectedId is not null || !researchState.SelectionExpired)
+    throw new Exception("An expired selection must not silently return.");
+researchState.Select(researchNode.Id);
+researchState.MarkStale();
+if (researchState.SelectedId != researchNode.Id || researchState.SelectionExpired || !researchState.Stale)
+    throw new Exception("Research view must report stream failure without losing the visible selection.");
+Console.WriteLine("CONTRACT research view selection and stale state passed");
+
+var detailId = new EditorialResearchNodeId(Guid.NewGuid());
+var detailCitation = new EditorialCitation("Article — Section", "Section")
+    { ArticleTitle = "Article", ArticleId = detailId };
+var detailNode = new EditorialResearchGraphNode(detailId, "Article", true, false, false, []);
+var detailRef = new EditorialResearchCitationReference(5, EditorialResponseMode.Scry, 0);
+var detailTurn = new EditorialTurnView(5, EditorialTurnStatus.Completed, [],
+    [new EditorialTurnResponse(EditorialResponseMode.Scry, "synthetic", [])
+        { EditorialCitations = [detailCitation] }]);
+var detailSnapshot = new InquirySnapshot(1, InquiryActivity.Ready, ImmutableList.Create(
+    new InquiryLine(5, HandoffResponseId.Scry, "synthetic") {
+        EditorialOrigin = EditorialResponseOrigin.Generated, EditorialCitations = [detailCitation] }), [])
+    { EditorialTurn = detailTurn };
+if (ResearchCitationPresentation.Resolve(detailSnapshot, detailNode, detailRef) != detailCitation ||
+    ResearchCitationPresentation.Resolve(detailSnapshot with { EditorialTurn = null }, detailNode, detailRef) != detailCitation ||
+    ResearchCitationPresentation.Resolve(detailSnapshot, detailNode, detailRef with { CitationIndex = 1 }) is not null ||
+    ResearchCitationPresentation.Resolve(detailSnapshot, detailNode with { Id = new(Guid.NewGuid()) }, detailRef) is not null ||
+    ResearchCitationPresentation.Resolve(detailSnapshot with
+        { EditorialTurn = detailTurn with { Responses = [detailTurn.Responses[0], detailTurn.Responses[0]] } },
+        detailNode, detailRef) is not null)
+    throw new Exception("Research citation references must resolve accepted same-snapshot occurrences by identity and index.");
+Console.WriteLine("CONTRACT research citation occurrence resolution passed");
+
+var diagramLayout = new ResearchDiagramLayout();
+var layoutA = new EditorialResearchNodeId(Guid.NewGuid());
+var layoutB = new EditorialResearchNodeId(Guid.NewGuid());
+var layoutC = new EditorialResearchNodeId(Guid.NewGuid());
+var layoutEdge = new EditorialResearchGraphEdge(new EditorialResearchEdgeId(Guid.NewGuid()), layoutA, layoutB, "related");
+var firstLayout = diagramLayout.Update([layoutA, layoutB], [layoutEdge]);
+var nextLayout = diagramLayout.Update([layoutB, layoutA, layoutC], [layoutEdge]);
+if (firstLayout[layoutA] != nextLayout[layoutA] || firstLayout[layoutB] != nextLayout[layoutB] ||
+    nextLayout.Values.Distinct().Count() != 3)
+    throw new Exception("Graph layout must preserve visible node slots across revisions and avoid node overlap.");
+var finalLayout = diagramLayout.Update([layoutB, layoutC]);
+if (finalLayout[layoutB] != nextLayout[layoutB] || finalLayout.ContainsKey(layoutA))
+    throw new Exception("Removing a node must not relocate remaining graph nodes.");
+Console.WriteLine("CONTRACT research diagram stable slots passed");
+
 if (EditorialExportPresentation.CanSave(false, false) ||
     EditorialExportPresentation.CanSave(true, true) ||
     !EditorialExportPresentation.CanSave(true, false) ||

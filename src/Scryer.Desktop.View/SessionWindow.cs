@@ -98,6 +98,7 @@ public sealed class SessionWindow : Window
     private readonly ComboBox themePicker = new();
     private InquirySnapshot? latestSnapshot;
     private bool streamFailed;
+    private ResearchView? researchView;
     private ProviderSettingsWindow? settingsPanel;
     private readonly Border metricsPanel = new() { IsVisible = false };
     private readonly StackPanel metricsContent = new() { Spacing = 8 };
@@ -213,8 +214,7 @@ public sealed class SessionWindow : Window
         debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(themePicker);
         debugHeading.Children.Add(metricsButton);
-        var graphButton = new Button { Content = "Research graph" };
-        graphButton.Click += (_, _) => new ResearchGraphWindow(latestSnapshot?.ResearchGraph).Show(this);
+        var graphButton = new Button { Content = "Recent research" };
         debugHeading.Children.Add(graphButton);
         if (session is IEditorialExportSession exportSession)
         {
@@ -271,6 +271,20 @@ public sealed class SessionWindow : Window
         rightPanels.Children.Add(offersSurface);
         Grid.SetColumn(rightPanels, 1);
         columns.Children.Add(terminalSurface); columns.Children.Add(rightPanels);
+        researchView = new ResearchView(() =>
+        {
+            researchView!.IsVisible = false;
+            rightPanels.IsVisible = true;
+            columns.ColumnDefinitions = new ColumnDefinitions("2*,*");
+        }, question => SubmitEditorialTurn(question), SelectEditorialOffer, theme) { IsVisible = false };
+        Grid.SetColumn(researchView, 1);
+        columns.Children.Add(researchView);
+        graphButton.Click += (_, _) =>
+        {
+            rightPanels.IsVisible = false;
+            researchView.IsVisible = true;
+            columns.ColumnDefinitions = new ColumnDefinitions("*,2*");
+        };
         top.Children.Add(columns);
         closeDocument.Click += (_, _) => documentPanel.IsVisible = false;
         var documentLayout = new DockPanel { LastChildFill = true };
@@ -417,7 +431,11 @@ public sealed class SessionWindow : Window
     {
         if (editorialSubmitting || streamFailed) return;
         editorialSubmitting = true;
-        if (fromOffer) offerStatus.Text = "";
+        if (fromOffer)
+        {
+            offerStatus.Text = "";
+            researchView?.SetActionMessage("");
+        }
         UpdateOracleLinks();
         try
         {
@@ -489,6 +507,7 @@ public sealed class SessionWindow : Window
         finally
         {
             editorialSubmitting = false;
+            if (fromOffer) researchView?.SetActionMessage(offerStatus.Text ?? "");
             UpdateEditorialInputState();
             if (metricsPanel.IsVisible) RefreshMetrics();
         }
@@ -535,6 +554,7 @@ public sealed class SessionWindow : Window
             {
                 status.Text = "Display stream ended. Restart the probe to reattach.";
                 streamFailed = true;
+                researchView?.MarkStale();
                 terminalBusy.IsVisible = false;
                 revealAnimation.Stop();
                 send.IsEnabled = false;
@@ -552,6 +572,7 @@ public sealed class SessionWindow : Window
         var followState = stateScroll.Extent.Height <= stateScroll.Viewport.Height ||
             stateScroll.Offset.Y + stateScroll.Viewport.Height >= stateScroll.Extent.Height - 24;
         latestSnapshot = snapshot;
+        researchView?.Apply(snapshot);
         terminalBusy.IsVisible = ShowTerminalBusy(snapshot.Activity, streamFailed);
         if (metricsPanel.IsVisible) RefreshMetrics();
         var turnIds = snapshot.Transcript.Select(line => line.TurnId);
@@ -930,6 +951,7 @@ public sealed class SessionWindow : Window
         metricsClose.Foreground = metricsRefresh.Foreground = theme.Text;
         metricsClose.Background = metricsRefresh.Background = theme.Button;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
+        researchView?.ApplyTheme(theme);
     }
 
     private void UpdateProviderLabel()
@@ -968,6 +990,7 @@ public sealed class SessionWindow : Window
         }
         var enabled = EditorialResponsePresentation.OracleOffersEnabled(streamFailed, editorialSubmitting,
             latestSnapshot?.Activity, capability);
+        researchView?.SetActionsEnabled(enabled);
         foreach (var link in editorialOfferLinks.Concat(citationLinks))
         {
             link.IsEnabled = enabled;

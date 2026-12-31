@@ -56,7 +56,7 @@ public sealed class ResearchGraphWindow : Window
         return states.Count == 0 ? "state unavailable" : string.Join(", ", states);
     }
 
-    private static void AddGraph(StackPanel content, EditorialResearchGraphSnapshot graph)
+    public static void AddGraph(StackPanel content, EditorialResearchGraphSnapshot graph)
     {
         const int columns = 4;
         const double cellWidth = 220, cellHeight = 100, nodeWidth = 180, nodeHeight = 68;
@@ -101,7 +101,7 @@ public sealed class ResearchGraphWindow : Window
             Canvas.SetTop(box, (i / columns) * cellHeight);
             canvas.Children.Add(box);
         }
-        content.Children.Add(new TextBlock { Text = "Lines show connections; direction and relationship names are listed below." });
+        content.Children.Add(new TextBlock { Text = "Lines show connections; direction and relationship names are listed below.", Foreground = Brushes.Black });
         content.Children.Add(canvas);
         var nodeList = new StackPanel { Spacing = 3 };
         for (var i = 0; i < graph.Nodes.Length; i++)
@@ -110,17 +110,18 @@ public sealed class ResearchGraphWindow : Window
             nodeList.Children.Add(new TextBlock
             {
                 Text = $"{i + 1}. {node.Title} — {StateLabel(node)}",
+                Foreground = Brushes.Black,
                 TextWrapping = TextWrapping.Wrap
             });
         }
         content.Children.Add(new Expander { Header = "Articles (text)", Content = nodeList, IsExpanded = true });
         var links = new StackPanel { Spacing = 3 };
         if (graph.Edges.Length == 0)
-            links.Children.Add(new TextBlock { Text = "No displayed relationships." });
+            links.Children.Add(new TextBlock { Text = "No displayed relationships.", Foreground = Brushes.Black });
         foreach (var edge in graph.Edges)
         {
             if (!numbers.TryGetValue(edge.From, out var from) || !numbers.TryGetValue(edge.To, out var to)) continue;
-            links.Children.Add(new TextBlock { Text = $"{from} → {to}: {edge.Kind ?? "relationship"}", TextWrapping = TextWrapping.Wrap });
+            links.Children.Add(new TextBlock { Text = $"{from} → {to}: {edge.Kind ?? "relationship"}", Foreground = Brushes.Black, TextWrapping = TextWrapping.Wrap });
         }
         content.Children.Add(new Expander { Header = "Directed relationships (text)", Content = links, IsExpanded = true });
     }

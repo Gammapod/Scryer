@@ -13,14 +13,20 @@ development tools, not approval of final presentation.
 
 ## Implemented experience
 
-The debug controls include an experimental read-only Research graph window.
-It captures the latest graph snapshot when opened; close and reopen to refresh.
-Numbered article nodes distinguish cited research, starting research and
-current offers. Lines show connections; text lists provide full article titles,
-edge direction and available relationship kinds. The window reports host
-truncation and does not submit offers: use the live Current Offers panel.
-Package links are not evidence or recommendations. A snapshot can become stale
-and is not a complete research history; native accessibility is unverified.
+The debug controls include an experimental Recent research view, replacing
+the state/offers column while open and updating from the session snapshots.
+Its selectable article list distinguishes cited research, starting research
+and current offers. It reports missing selections, truncation and stream
+failure. The selected article lists resolvable recent citation occurrences and
+current offers, using the same inquiry and offer flows as the transcript and
+offers panel. Missing citation references and unavailable offers are not
+guess-matched. An experimental selectable graph uses a stable grid that places
+new nodes near already positioned neighbors where possible. Zoom controls,
+scrolling and a selectable text list supplement the diagram; a relationship
+list describes direction and kinds, including links that overlap visually.
+Package links are not
+evidence or recommendations. This rolling view is not complete research history;
+native rendering and accessibility are unverified.
 
 `src/Scryer.Desktop.View` presents a pseudo-terminal transcript, not just chat:
 input, generated output, record searches and opened records have distinct
