@@ -1,0 +1,29 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:n="clr-namespace:Nodify;assembly=Nodify" x:Class="GraphNodify.MainWindow"
+        Width="1100" Height="720" Title="Synthetic graph — Nodify / Avalonia 11">
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Margin="10" TextWrapping="Wrap"
+      Text="Synthetic only • drag nodes • click to select • right-drag pan • wheel zoom. Duplicate titles have distinct IDs. Parallel and self links may overlap; inspect the edge list." />
+    <TextBlock DockPanel.Dock="Bottom" Margin="10" TextWrapping="Wrap"
+      Text="{Binding EdgeDescription}" />
+    <n:NodifyEditor ItemsSource="{Binding Nodes}" Connections="{Binding Edges}" Background="#20242b">
+      <n:NodifyEditor.ItemTemplate>
+        <DataTemplate>
+          <Border Background="#3d5265" BorderBrush="#a9c9d9" BorderThickness="1" CornerRadius="5" Padding="12">
+            <TextBlock Text="{Binding Label}" Foreground="White" />
+          </Border>
+        </DataTemplate>
+      </n:NodifyEditor.ItemTemplate>
+      <n:NodifyEditor.ItemContainerTheme>
+        <ControlTheme TargetType="n:ItemContainer" BasedOn="{StaticResource {x:Type n:ItemContainer}}">
+          <Setter Property="Location" Value="{Binding Location, Mode=TwoWay}" />
+        </ControlTheme>
+      </n:NodifyEditor.ItemContainerTheme>
+      <n:NodifyEditor.ConnectionTemplate>
+        <DataTemplate>
+          <n:LineConnection Source="{Binding Source.Anchor}" Target="{Binding Target.Anchor}" Stroke="#d4b36c" StrokeThickness="2" />
+        </DataTemplate>
+      </n:NodifyEditor.ConnectionTemplate>
+    </n:NodifyEditor>
+  </DockPanel>
+</Window>

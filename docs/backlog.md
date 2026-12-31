@@ -20,6 +20,17 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Recent research graph experiment
 
+- Target: upgrade production Avalonia to 12 first, then evaluate and integrate
+  GraphX as a replacement for only the current research diagram, retaining the
+  existing citation detail and action flows and the existing session contract.
+  The user prefers the revised synthetic GraphX prototype; this preference is
+  not product approval. The upgrade and integration remain future work.
+- Two isolated synthetic graph-library comparison prototypes are being
+  evaluated separately from the desktop view. Their offline builds and
+  limitations do not establish native interaction, accessibility or UX value.
+  The user preferred Nodify as first shown; a subsequent GraphX-only revision
+  addresses obscuring edge labels and input, with narrow Windows screenshot and
+  simulated-pointer checks. User review and broader interaction remain open.
 - The host exposes an experimental article graph for a future desktop view;
   review the contract and evaluate native rendering, accessibility, disclosure,
   and usefulness separately. This is not a claim of grounding. See

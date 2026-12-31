@@ -1,0 +1,47 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:gx="clr-namespace:Westermo.GraphX.Controls.Controls;assembly=Westermo.GraphX.Controls.Avalonia"
+             xmlns:ptr="clr-namespace:Westermo.GraphX.Controls.Controls.EdgePointers;assembly=Westermo.GraphX.Controls.Avalonia"
+             x:Class="GraphPrototype.App">
+  <Application.Styles>
+    <FluentTheme />
+  </Application.Styles>
+  <Application.Resources>
+    <ResourceDictionary>
+      <ControlTheme x:Key="SyntheticVertexTheme" TargetType="gx:VertexControl">
+        <Setter Property="Background" Value="#344d62" />
+        <Setter Property="Foreground" Value="White" />
+        <Setter Property="BorderBrush" Value="#adc8d6" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="Padding" Value="12,8" />
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Border Name="NodeBorder" Background="#344d62" BorderBrush="#adc8d6"
+                    BorderThickness="1.5" Padding="12,8" CornerRadius="5">
+              <ContentPresenter Content="{TemplateBinding Vertex}" Foreground="{TemplateBinding Foreground}" />
+            </Border>
+          </ControlTemplate>
+        </Setter>
+        <Style Selector="^[IsSelected=True] /template/ Border#NodeBorder">
+          <Setter Property="Background" Value="#9b6529" />
+          <Setter Property="BorderBrush" Value="#ffe29a" />
+          <Setter Property="BorderThickness" Value="3" />
+        </Style>
+      </ControlTheme>
+      <ControlTheme x:Key="SyntheticEdgeTheme" TargetType="gx:EdgeControl">
+        <Setter Property="Template">
+          <ControlTemplate>
+            <Grid>
+              <Path Name="PART_edgePath" Stroke="#a7bfd1" StrokeThickness="1.5" />
+              <ptr:DefaultEdgePointer Name="PART_EdgePointerForTarget" NeedRotation="True" IsVisible="False">
+                <Path Data="M0,0.5 L1,1 1,0 Z" Fill="#a7bfd1" Stretch="Uniform" Width="9" Height="9" />
+              </ptr:DefaultEdgePointer>
+              <Path Name="PART_SelfLoopedEdge" Width="10" Height="10" Stretch="Uniform"
+                    Fill="#a7bfd1" Data="M 5,0 L 6.2,3.5 10,3.5 7,5.8 8.2,9.5 5,7.3 1.8,9.5 3,5.8 0,3.5 3.8,3.5 Z" />
+            </Grid>
+          </ControlTemplate>
+        </Setter>
+      </ControlTheme>
+    </ResourceDictionary>
+  </Application.Resources>
+</Application>
