@@ -283,7 +283,7 @@ public sealed class SessionWindow : Window
         {
             rightPanels.IsVisible = false;
             researchView.IsVisible = true;
-            columns.ColumnDefinitions = new ColumnDefinitions("*,2*");
+            columns.ColumnDefinitions = new ColumnDefinitions("*,*");
         };
         top.Children.Add(columns);
         closeDocument.Click += (_, _) => documentPanel.IsVisible = false;

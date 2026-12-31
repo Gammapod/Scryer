@@ -149,13 +149,12 @@ public sealed class ResearchDiagram : UserControl
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock legend = new()
     {
-        Text = "☆ Starting research  ○ Other article  Fill: cited  Dashed outline: current offer  ◎ Selected",
+        Text = "☆  Starting research\n○  Other article\n●  Fill: cited\n┄  Current offer\n◎  Selected",
         TextWrapping = TextWrapping.Wrap
     };
-    private readonly WrapPanel ageLegend = new() { Orientation = Orientation.Horizontal };
+    private readonly StackPanel ageLegend = new() { Spacing = 3 };
     private readonly StackPanel relationships = new() { Spacing = 3 };
     private readonly Button fit = new() { Content = "Fit graph" };
-    private readonly Button relayout = new() { Content = "Relayout" };
     private EditorialResearchGraphSnapshot? graph;
     private EditorialResearchNodeId? selected;
     private InterfaceTheme theme;
@@ -170,16 +169,17 @@ public sealed class ResearchDiagram : UserControl
         this.theme = theme;
         Styles.Add(new GraphXFluentTheme());
         fit.Click += (_, _) => FitGraph();
-        relayout.Click += async (_, _) => await Relayout();
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         toolbar.Children.Add(fit);
-        toolbar.Children.Add(relayout);
         var root = new StackPanel { Spacing = 6 };
         graphSurface.Child = zoom;
-        root.Children.Add(graphSurface);
+        var map = new Grid { ColumnDefinitions = new ColumnDefinitions("*,180"), ColumnSpacing = 12 };
+        map.Children.Add(graphSurface);
+        var legendColumn = new StackPanel { Spacing = 10, Children = { legend, ageLegend } };
+        Grid.SetColumn(legendColumn, 1);
+        map.Children.Add(legendColumn);
+        root.Children.Add(map);
         root.Children.Add(toolbar);
-        root.Children.Add(legend);
-        root.Children.Add(ageLegend);
         root.Children.Add(status);
         root.Children.Add(new Expander { Header = "Directed relationships (text)", Content = relationships, IsVisible = false });
         Content = root;
@@ -198,8 +198,8 @@ public sealed class ResearchDiagram : UserControl
         graph = value;
         selected = selection;
         theme = currentTheme;
-        fit.Foreground = relayout.Foreground = theme.Text;
-        fit.Background = relayout.Background = theme.Button;
+        fit.Foreground = theme.Text;
+        fit.Background = theme.Button;
         status.Foreground = theme.Text;
         legend.Foreground = theme.Text;
         UpdateAgeLegend();
@@ -241,14 +241,17 @@ public sealed class ResearchDiagram : UserControl
     private void UpdateAgeLegend()
     {
         ageLegend.Children.Clear();
-        ageLegend.Children.Add(new TextBlock { Text = "Created editorial turns since citation: ", Foreground = theme.Text });
+        ageLegend.Children.Add(new TextBlock { Text = "Created editorial turns since citation:", Foreground = theme.Text,
+            TextWrapping = TextWrapping.Wrap });
         ToolTip.SetTip(ageLegend, "Counts created editorial packets, including in-progress, failed and cancelled turns; excludes other actions.");
         foreach (var (age, caption) in new[] { (0, "0"), (1, "1–2"), (3, "3–5"), (6, "6+") })
         {
             var sample = new Ellipse { Width = 10, Height = 10, Stroke = theme.Text, StrokeThickness = 1,
                 Fill = ResearchNodePresentation.CitationFill(theme, age), Margin = new Thickness(5, 2, 3, 0) };
-            ageLegend.Children.Add(sample);
-            ageLegend.Children.Add(new TextBlock { Text = caption, Foreground = theme.Text });
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
+            row.Children.Add(sample);
+            row.Children.Add(new TextBlock { Text = caption, Foreground = theme.Text });
+            ageLegend.Children.Add(row);
         }
     }
 
@@ -386,43 +389,6 @@ public sealed class ResearchDiagram : UserControl
             vertex.BorderThickness = new Thickness(2);
         }
         foreach (var edge in area.EdgesList.Values) edge.Foreground = theme.Muted;
-    }
-
-    private async Task Relayout()
-    {
-        if (busy || !attached) return;
-        if (area is null)
-        {
-            if (graph is not null && !graph.Nodes.IsEmpty)
-            {
-                status.Text = "Laying out research graph…";
-                revision++;
-                StartPending();
-            }
-            return;
-        }
-        busy = true;
-        var current = area;
-        var version = revision;
-        status.Text = "Relayout in progress…";
-        try
-        {
-            await current.RelayoutGraph(true);
-            if (attached && version == revision && ReferenceEquals(area, current))
-            {
-                status.Text = "";
-                Dispatcher.UIThread.Post(() => { if (attached && ReferenceEquals(area, current)) FitGraph(); }, DispatcherPriority.Loaded);
-            }
-        }
-        catch (Exception)
-        {
-            if (attached && version == revision) status.Text = "Relayout failed.";
-        }
-        finally
-        {
-            busy = false;
-            if (version != revision) StartPending();
-        }
     }
 
     private void FitGraph()

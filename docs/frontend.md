@@ -37,7 +37,7 @@ time or unrelated actions; it may use retained history beyond the research
 window. The selected echo gives the exact available age, including for an
 offered node whose prior citation has left that window.
 The experimental selectable GraphX diagram uses force-directed
-layout, with dragging, pan, zoom, fit and relayout controls. Graph changes
+layout, with dragging, pan, zoom and a fit control. Graph changes
 regenerate the layout, so positions and viewport may change. A selectable text
 list and a relationship list are currently hidden for the presentation
 experiment, so they are not available as an accessibility fallback. Links can
