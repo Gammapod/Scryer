@@ -77,6 +77,26 @@ if (ResearchCitationPresentation.Resolve(twoCitationSnapshot, detailNode, detail
     throw new Exception("Graph details must preserve distinct same-title article identities and repeated occurrences.");
 Console.WriteLine("CONTRACT research graph same-title citation identity passed");
 
+var secondDetailCitation = detailCitation with { SubsectionTitle = "Culture", Label = "Article — Culture" };
+var dedupeNode = detailNode with { Citations = [
+    new(4, EditorialResponseMode.Apocrypha, 0),
+    new(4, EditorialResponseMode.Apocrypha, 1),
+    new(5, EditorialResponseMode.Scry, 0),
+    new(5, EditorialResponseMode.Scry, 99),
+    new(5, EditorialResponseMode.Scry, 100)
+] };
+var priorDetail = new InquiryLine(4, HandoffResponseId.Apocrypha, "earlier") {
+    EditorialOrigin = EditorialResponseOrigin.Generated,
+    EditorialCitations = [detailCitation, secondDetailCitation]
+};
+var dedupeSnapshot = detailSnapshot with { Conversation = detailSnapshot.Conversation.Add(priorDetail) };
+var detailItems = ResearchCitationPresentation.Items(dedupeSnapshot, dedupeNode);
+if (!detailItems.Select(item => item.Text).SequenceEqual([
+        "Tell me more about Article: Section", "Tell me more about Article: Culture", "Citation unavailable."]) ||
+    detailItems[0].Citation != detailCitation || detailItems[2].Citation is not null)
+    throw new Exception("Recent citations must deduplicate identical inquiries across turns and stages without guessing unresolved references.");
+Console.WriteLine("CONTRACT research citation inquiries deduplicated passed");
+
 if (EditorialExportPresentation.CanSave(false, false) ||
     EditorialExportPresentation.CanSave(true, true) ||
     !EditorialExportPresentation.CanSave(true, false) ||
@@ -260,6 +280,24 @@ if (ToolTip.GetTip(amberLink) is not ToolTip amberTip ||
     amberTip.Content is not TextBlock amberText || amberText.FontFamily != InterfaceThemes.Player[1].Font)
     throw new Exception("Inquiry hints must use the selected player theme.");
 Console.WriteLine("CONTRACT citation link inquiry matches its hint passed");
+
+var researchQueries = new List<string>();
+var researchCitation = new EditorialCitation("Article — Section", "Section") { ArticleTitle = "Article" };
+var researchInquiry = EditorialResponsePresentation.CitationInquiry(researchCitation)!;
+var researchCitationLink = EditorialResponsePresentation.CitationLink(researchCitation, researchInquiry,
+    InterfaceThemes.Player[0], true, query => { researchQueries.Add(query); return Task.CompletedTask; },
+    bracketDisplay: false);
+var researchOffers = new List<EditorialOfferId>();
+var researchOfferLink = EditorialResponsePresentation.OracleLink(firstOffer, 1, InterfaceThemes.Player[0], true,
+    id => { researchOffers.Add(id); return Task.CompletedTask; }, showInquiry: true);
+researchCitationLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+researchOfferLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+if (researchCitationLink.Content is not TextBlock { Text: "Tell me more about Article: Section" } ||
+    researchOfferLink.Content is not TextBlock { Text: "Tell me about Example topic" } ||
+    !researchQueries.SequenceEqual(["Tell me more about Article: Section"]) ||
+    !researchOffers.SequenceEqual([firstOffer.Id]))
+    throw new Exception("Research links must show their exact inquiry and retain existing submission identities.");
+Console.WriteLine("CONTRACT research links show exact inquiries passed");
 
 // Group by identity, never title; missing identity remains separate.
 var articleA = new EditorialResearchNodeId(Guid.NewGuid());

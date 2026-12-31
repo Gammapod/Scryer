@@ -23,11 +23,15 @@ and current offers. It reports missing selections, truncation and stream
 failure. The selected article lists resolvable recent citation occurrences and
 current offers, using the same inquiry and offer flows as the transcript and
 offers panel. Missing citation references and unavailable offers are not
-guess-matched. The experimental selectable GraphX diagram uses force-directed
+guess-matched. Selected-echo links display the exact inquiry they will submit;
+identical citation inquiries are shown once, without turn or response labels.
+The transcript retains its original citation history.
+The experimental selectable GraphX diagram uses force-directed
 layout, with dragging, pan, zoom, fit and relayout controls. Graph changes
 regenerate the layout, so positions and viewport may change. A selectable text
-list and a relationship list describe nodes, direction and kinds, including
-links that overlap visually. Self-links are represented by a star indicator.
+list and a relationship list are currently hidden for the presentation
+experiment, so they are not available as an accessibility fallback. Links can
+overlap visually; self-links are represented by a star indicator.
 Package links are not
 evidence or recommendations. This rolling view is not complete research history;
 native rendering and accessibility are unverified.

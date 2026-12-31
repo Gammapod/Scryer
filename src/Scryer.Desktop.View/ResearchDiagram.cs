@@ -124,6 +124,7 @@ public sealed class ResearchDiagram : UserControl
 {
     private readonly Action<EditorialResearchNodeId> select;
     private readonly ZoomControl zoom = new() { AllowZoomingWithoutCtrl = true, Height = 380 };
+    private readonly Border graphSurface = new() { BorderThickness = new Thickness(1) };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel relationships = new() { Spacing = 3 };
     private readonly Button fit = new() { Content = "Fit graph" };
@@ -147,15 +148,11 @@ public sealed class ResearchDiagram : UserControl
         toolbar.Children.Add(fit);
         toolbar.Children.Add(relayout);
         var root = new StackPanel { Spacing = 6 };
-        root.Children.Add(new TextBlock
-        {
-            Text = "Select an article to inspect it. Wheel zooms; middle-drag or Shift-drag pans. Drag nodes to move them. Relationships are listed below.",
-            TextWrapping = TextWrapping.Wrap
-        });
+        graphSurface.Child = zoom;
+        root.Children.Add(graphSurface);
         root.Children.Add(toolbar);
         root.Children.Add(status);
-        root.Children.Add(zoom);
-        root.Children.Add(new Expander { Header = "Directed relationships (text)", Content = relationships });
+        root.Children.Add(new Expander { Header = "Directed relationships (text)", Content = relationships, IsVisible = false });
         Content = root;
         AttachedToVisualTree += (_, _) => { attached = true; StartPending(); };
         DetachedFromVisualTree += (_, _) =>
@@ -175,7 +172,8 @@ public sealed class ResearchDiagram : UserControl
         fit.Foreground = relayout.Foreground = theme.Text;
         fit.Background = relayout.Background = theme.Button;
         status.Foreground = theme.Text;
-        zoom.Background = theme.State;
+        graphSurface.Background = zoom.Background = theme.Background;
+        graphSurface.BorderBrush = theme.Muted;
         BuildRelationships();
         if (changed)
         {
@@ -254,7 +252,7 @@ public sealed class ResearchDiagram : UserControl
                 },
                 SelectionMode = SelectionMode.Single,
                 SelectedVertices = new HashSet<ResearchVertex>(),
-                Background = theme.State
+                Background = theme.Background
             };
             var vertices = snapshot.Nodes.Select((n, i) =>
                 new ResearchVertex(n.Id, $"{i + 1}. {n.Title}\n{ResearchGraphWindow.StateLabel(n)}")).ToArray();
@@ -291,7 +289,7 @@ public sealed class ResearchDiagram : UserControl
             }
             area = candidate;
             zoom.Content = candidate;
-            status.Text = "Select or drag a node. Parallel links and self-links may be difficult to distinguish; use the text list below.";
+            status.Text = "";
             ApplySelection();
             Dispatcher.UIThread.Post(() => { if (attached && ReferenceEquals(area, candidate)) FitGraph(); }, DispatcherPriority.Loaded);
         }
@@ -300,7 +298,7 @@ public sealed class ResearchDiagram : UserControl
             if (attached && version == revision)
             {
                 zoom.Content = null;
-                status.Text = "Graph layout failed. Use the article and relationship text lists.";
+                status.Text = "Graph layout failed; research articles could not be displayed.";
             }
         }
         finally
@@ -314,7 +312,7 @@ public sealed class ResearchDiagram : UserControl
     private void ApplySelection()
     {
         if (area is null) return;
-        area.Background = theme.State;
+        area.Background = theme.Background;
         foreach (var (node, vertex) in area.VertexList)
         {
             vertex.IsSelected = node.Id == selected;
@@ -348,13 +346,13 @@ public sealed class ResearchDiagram : UserControl
             await current.RelayoutGraph(true);
             if (attached && version == revision && ReferenceEquals(area, current))
             {
-                status.Text = "Relayout complete. Use the text list for directed relationships.";
+                status.Text = "";
                 Dispatcher.UIThread.Post(() => { if (attached && ReferenceEquals(area, current)) FitGraph(); }, DispatcherPriority.Loaded);
             }
         }
         catch (Exception)
         {
-            if (attached && version == revision) status.Text = "Relayout failed. Use the article and relationship text lists.";
+            if (attached && version == revision) status.Text = "Relayout failed.";
         }
         finally
         {

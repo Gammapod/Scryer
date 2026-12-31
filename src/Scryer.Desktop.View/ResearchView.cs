@@ -46,6 +46,8 @@ public sealed class ResearchView : UserControl
     private readonly Func<string, Task> askCitation;
     private readonly Func<EditorialOfferId, Task> selectOffer;
     private readonly Button closeButton = new() { Content = "Close research" };
+    private readonly TextBlock heading = new() { Text = "◈  RESEARCH ASTERISM", FontWeight = FontWeight.Bold,
+        TextWrapping = TextWrapping.Wrap };
     private InquirySnapshot? snapshot;
     private InterfaceTheme theme;
     private bool actionsEnabled;
@@ -63,22 +65,15 @@ public sealed class ResearchView : UserControl
         closeButton.Click += (_, _) => close();
         DockPanel.SetDock(closeButton, Dock.Right);
         header.Children.Add(closeButton);
-        header.Children.Add(new TextBlock { Text = "RECENT RESEARCH / EXPERIMENT",
-            FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap });
+        header.Children.Add(heading);
         var body = new StackPanel { Spacing = 10, Margin = new Thickness(12) };
         body.Children.Add(header);
-        body.Children.Add(new TextBlock
-        {
-            Text = "A rolling window of research and current offers. Items may leave this view while remaining in the transcript. Select an article to inspect it; selection does not ask a question.",
-            TextWrapping = TextWrapping.Wrap
-        });
+        body.Children.Add(diagram);
         body.Children.Add(status);
         body.Children.Add(actionStatus);
-        body.Children.Add(new TextBlock { Text = "SELECTED ARTICLE", FontWeight = FontWeight.Bold });
+        body.Children.Add(new TextBlock { Text = "SELECTED ECHO", FontWeight = FontWeight.Bold });
         body.Children.Add(detail);
-        body.Children.Add(new TextBlock { Text = "RESEARCH GRAPH", FontWeight = FontWeight.Bold });
-        body.Children.Add(diagram);
-        body.Children.Add(new Expander { Header = "Select an article (text list)", Content = list });
+        body.Children.Add(new Expander { Header = "Select an article (text list)", Content = list, IsVisible = false });
         Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         ApplyTheme(theme);
         Refresh();
@@ -163,6 +158,7 @@ public sealed class ResearchView : UserControl
         Background = theme.State;
         Foreground = theme.Text;
         FontFamily = theme.Font;
+        heading.Foreground = theme.Accent;
         closeButton.Background = theme.Button;
         closeButton.Foreground = theme.Text;
         Refresh();
@@ -177,31 +173,25 @@ public sealed class ResearchView : UserControl
         status.Text = (state.Stale ? "Display stream ended; this research view is stale. " : "") +
             (graph is null ? "Research graph unavailable." :
              graph.Truncated ? "Graph truncated; some articles or relationships are omitted." :
-             graph.Nodes.IsEmpty ? "No recent research or current offers." :
-             "Article relationships are package links, not evidence or recommendations.");
+             graph.Nodes.IsEmpty ? "No recent research or current offers." : "");
+        status.IsVisible = !string.IsNullOrEmpty(status.Text);
         if (state.SelectedId is { } id && graph?.Nodes.FirstOrDefault(n => n.Id == id) is { } selected)
         {
             detail.Children.Add(new TextBlock { Text = selected.Title, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap });
-            detail.Children.Add(new TextBlock { Text = ResearchGraphWindow.StateLabel(selected), TextWrapping = TextWrapping.Wrap });
-            detail.Children.Add(new TextBlock { Text = "Following a link asks a new question; it does not open or pin the source.", TextWrapping = TextWrapping.Wrap });
             if (!selected.Citations.IsDefaultOrEmpty)
             {
                 detail.Children.Add(new TextBlock { Text = "RECENT CITATIONS", FontWeight = FontWeight.Bold });
-                foreach (var reference in selected.Citations)
+                foreach (var item in ResearchCitationPresentation.Items(snapshot, selected))
                 {
-                    var citation = snapshot is null ? null : ResearchCitationPresentation.Resolve(snapshot, selected, reference);
-                    detail.Children.Add(new TextBlock { Text = $"Turn {reference.Turn} / {reference.Mode}" });
-                    if (citation is null)
-                        detail.Children.Add(new TextBlock { Text = "Citation unavailable.", TextWrapping = TextWrapping.Wrap });
-                    else if (EditorialResponsePresentation.CitationInquiry(citation) is null)
-                        detail.Children.Add(new TextBlock { Text = citation.Label, TextWrapping = TextWrapping.Wrap });
-                    else
+                    if (item.Citation is { } citation)
                     {
-                        var link = EditorialResponsePresentation.CitationLink(citation, citation.SubsectionTitle!,
-                            theme, actionsEnabled && !state.Stale, askCitation);
+                        var link = EditorialResponsePresentation.CitationLink(citation, item.Text,
+                            theme, actionsEnabled && !state.Stale, askCitation, bracketDisplay: false);
                         actionLinks.Add(link);
                         detail.Children.Add(link);
                     }
+                    else
+                        detail.Children.Add(new TextBlock { Text = item.Text, TextWrapping = TextWrapping.Wrap });
                 }
             }
             if (!selected.OfferIds.IsDefaultOrEmpty)
@@ -216,9 +206,14 @@ public sealed class ResearchView : UserControl
                         continue;
                     }
                     var offer = matches[0];
+                    if (string.IsNullOrWhiteSpace(offer.Inquiry))
+                    {
+                        detail.Children.Add(new TextBlock { Text = "Offer inquiry unavailable.", TextWrapping = TextWrapping.Wrap });
+                        continue;
+                    }
                     var number = snapshot!.EditorialTurn!.OracleOffers.IndexOf(offer) + 1;
                     var link = EditorialResponsePresentation.OracleLink(offer, number, theme,
-                        actionsEnabled && !state.Stale, selectOffer);
+                        actionsEnabled && !state.Stale, selectOffer, showInquiry: true);
                     actionLinks.Add(link);
                     detail.Children.Add(link);
                 }

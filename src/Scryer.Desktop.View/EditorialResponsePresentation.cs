@@ -12,14 +12,14 @@ public static class EditorialResponsePresentation
     // A Button keeps keyboard and automation activation while presenting an
     // in-terminal link rather than opening an external URL.
     public static Button OracleLink(EditorialOffer offer, int number, InterfaceTheme theme, bool enabled,
-        Func<EditorialOfferId, Task> activate)
+        Func<EditorialOfferId, Task> activate, bool showInquiry = false)
     {
         var foreground = theme.Accent;
         var link = new Button
         {
             Content = new TextBlock
             {
-                Text = $"{number}. {offer.Label}",
+                Text = showInquiry ? offer.Inquiry : $"{number}. {offer.Label}",
                 Foreground = foreground,
                 TextDecorations = TextDecorations.Underline,
                 TextWrapping = TextWrapping.Wrap
@@ -73,13 +73,13 @@ public static class EditorialResponsePresentation
             ? null : $"Tell me more about {citation.ArticleTitle}: {citation.SubsectionTitle}";
 
     public static Button CitationLink(EditorialCitation citation, string display, InterfaceTheme theme,
-        bool enabled, Func<string, Task> activate)
+        bool enabled, Func<string, Task> activate, bool bracketDisplay = true)
     {
         var query = CitationInquiry(citation) ?? throw new ArgumentException("Citation titles are unavailable.", nameof(citation));
         var foreground = theme.Accent;
         var link = new Button
         {
-            Content = new TextBlock { Text = $"[{display}]", Foreground = foreground,
+            Content = new TextBlock { Text = bracketDisplay ? $"[{display}]" : display, Foreground = foreground,
                 TextDecorations = TextDecorations.Underline, TextWrapping = TextWrapping.Wrap },
             Foreground = foreground, Background = Brushes.Transparent,
             BorderThickness = new Thickness(0), Padding = new Thickness(2, 3),
