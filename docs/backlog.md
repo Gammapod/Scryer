@@ -41,6 +41,10 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 - Citation article identities and recent-window node occurrence references are
   available in the host contract; coordinate frontend grouping and graph display,
   and separately test duplicate-title citation resolution and native interaction.
+- The host now projects nullable citation recency in created runner packets for
+  displayed nodes; visual fading remains an experiment, not implemented behavior.
+  Evaluate its disclosure and usefulness separately; add focused older-than-window
+  and ambiguous-identity checks.
 
 ## Next
 

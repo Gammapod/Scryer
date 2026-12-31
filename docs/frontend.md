@@ -26,6 +26,16 @@ offers panel. Missing citation references and unavailable offers are not
 guess-matched. Selected-echo links display the exact inquiry they will submit;
 identical citation inquiries are shown once, without turn or response labels.
 The transcript retains its original citation history.
+The experimental graph uses stars for starting research and circles for other
+articles. Cited nodes have a fill that fades across four
+host-reported editorial-turn recency bands; uncited nodes are hollow. A dashed
+outline marks a current offer independently of citation, and an outer ring
+marks selection. Unknown age is stated in the selected echo and accessible
+node label. Recency counts created
+editorial packets since the latest accepted non-opening citation, not elapsed
+time or unrelated actions; it may use retained history beyond the research
+window. The selected echo gives the exact available age, including for an
+offered node whose prior citation has left that window.
 The experimental selectable GraphX diagram uses force-directed
 layout, with dragging, pan, zoom, fit and relayout controls. Graph changes
 regenerate the layout, so positions and viewport may change. A selectable text

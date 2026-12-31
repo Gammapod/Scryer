@@ -79,6 +79,9 @@ public sealed record EditorialResearchGraphNode(EditorialResearchNodeId Id, stri
 {
     // Occurrences in the graph's rolling packet window, including static opening.
     public ImmutableArray<EditorialResearchCitationReference> Citations { get; init; } = [];
+    // Created runner packets since the most recent accepted non-opening citation;
+    // null means unavailable, including when later citation identity is ambiguous.
+    public int? CitationRecencyPackets { get; init; }
 }
 public sealed record EditorialResearchCitationReference(long Turn, EditorialResponseMode Mode, int CitationIndex);
 public sealed record EditorialResearchGraphEdge(EditorialResearchEdgeId Id, EditorialResearchNodeId From,

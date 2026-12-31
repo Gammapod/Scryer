@@ -121,6 +121,7 @@ public sealed class ResearchView : UserControl
             var y = b.Nodes[i];
             if (x.Id != y.Id || x.Title != y.Title || x.Cited != y.Cited ||
                 x.StartingResearch != y.StartingResearch || x.Suggested != y.Suggested ||
+                x.CitationRecencyPackets != y.CitationRecencyPackets ||
                 !x.OfferIds.SequenceEqual(y.OfferIds) || !x.Citations.SequenceEqual(y.Citations))
                 return false;
         }
@@ -178,6 +179,9 @@ public sealed class ResearchView : UserControl
         if (state.SelectedId is { } id && graph?.Nodes.FirstOrDefault(n => n.Id == id) is { } selected)
         {
             detail.Children.Add(new TextBlock { Text = selected.Title, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap });
+            if (selected.Cited || selected.CitationRecencyPackets is not null)
+                detail.Children.Add(new TextBlock { Text = ResearchNodePresentation.RecencyLabel(selected.CitationRecencyPackets),
+                    TextWrapping = TextWrapping.Wrap });
             if (!selected.Citations.IsDefaultOrEmpty)
             {
                 detail.Children.Add(new TextBlock { Text = "RECENT CITATIONS", FontWeight = FontWeight.Bold });

@@ -75,7 +75,7 @@ foreach (var (nodeCount, edgeCount, expectedTruncation) in new[]
         firstGraph.Truncated == expectedTruncation &&
         firstGraph.Nodes.Select(n => n.Title).SequenceEqual(
             Enumerable.Range(0, Math.Min(nodeCount, 200)).Select(i => $"Seed {i:D3}")) &&
-        firstGraph.Nodes.All(n => n.StartingResearch && !n.Cited),
+        firstGraph.Nodes.All(n => n.StartingResearch && !n.Cited && n.CitationRecencyPackets is null),
         $"research graph deterministically bounds {nodeCount} starting nodes and {edgeCount} edges");
     Check(firstGraph.Nodes.SequenceEqual(secondGraph.Nodes) &&
         firstGraph.Edges.SequenceEqual(secondGraph.Edges) &&
@@ -185,11 +185,57 @@ using (var lateTopicView = topicSession.Attach())
         c.Turn == topicResult.Turn.Turn && c.Mode == EditorialResponseMode.Scry && c.CitationIndex == 0),
         "citation identity and occurrence join graph node");
     Check(cited.Cited && !cited.StartingResearch && suggested.Suggested &&
-        !suggested.Cited && !graph.Truncated,
+        !suggested.Cited && cited.CitationRecencyPackets == 0 &&
+        suggested.CitationRecencyPackets is null && !graph.Truncated,
         "research graph distinguishes cited starting research and suggested neighbor");
     Check(graph.Edges.Any(edge => edge.From == cited.Id && edge.To == suggested.Id &&
         edge.Kind == "related"), "research graph preserves directed source relationship");
 }
+
+var recencyGeneration = new Generation();
+var recencySession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(new TopicSources(), recencyGeneration, new EditorialPolicy { RecentPackets = 3 }));
+await recencySession.SubmitEditorialTurnAsync("first citation");
+using var recencyBefore = recencySession.Attach();
+var oldRecencyNode = recencyBefore.Initial.ResearchGraph!.Nodes.Single(n => n.Title == "Synthetic source");
+using (var alreadyCancelled = new CancellationTokenSource())
+{
+    alreadyCancelled.Cancel();
+    await recencySession.SubmitEditorialTurnAsync("rejected before packet", cancellationToken: alreadyCancelled.Token);
+}
+try { await recencySession.SubmitActionAsync(new InquiryAction(InquiryActionKind.Scour, "fixture")); }
+catch (NotSupportedException) { /* The synthetic shell does not support this command. */ }
+using (var unchangedRecency = recencySession.Attach())
+    Check(unchangedRecency.Initial.ResearchGraph!.Nodes.Single(n => n.Id == oldRecencyNode.Id).CitationRecencyPackets == 0,
+        "citation recency ignores other actions and pre-packet cancellation");
+recencyGeneration.FailSelection = true;
+await recencySession.SubmitEditorialTurnAsync("failed packet");
+using (var failedRecency = recencySession.Attach())
+    Check(failedRecency.Initial.ResearchGraph!.Nodes.Single(n => n.Id == oldRecencyNode.Id).CitationRecencyPackets == 1 &&
+        oldRecencyNode.CitationRecencyPackets == 0,
+        "citation recency counts failure and detaches old snapshot");
+recencyGeneration.FailSelection = false;
+recencyGeneration.BlockSelection = true;
+using (var cts = new CancellationTokenSource())
+{
+    var runningRecency = recencySession.SubmitEditorialTurnAsync("cancelled packet", cancellationToken: cts.Token);
+    await recencyGeneration.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    using (var inProgressRecency = recencySession.Attach())
+        Check(inProgressRecency.Initial.ResearchGraph!.Nodes.Single(n => n.Id == oldRecencyNode.Id).CitationRecencyPackets == 2,
+            "citation recency counts in-progress packet on late attach");
+    cts.Cancel();
+    Check((await runningRecency).Status == EditorialTurnSubmissionStatus.Cancelled,
+        "citation recency fixture cancellation completes");
+}
+using (var cancelledRecency = recencySession.Attach())
+    Check(cancelledRecency.Initial.ResearchGraph!.Nodes.Single(n => n.Id == oldRecencyNode.Id).CitationRecencyPackets == 2,
+        "citation recency counts cancelled packet");
+recencyGeneration.BlockSelection = false;
+recencyGeneration.FailSelection = true;
+await recencySession.SubmitEditorialTurnAsync("window eviction");
+using (var evictedRecency = recencySession.Attach())
+    Check(evictedRecency.Initial.ResearchGraph!.Nodes.All(n => n.Id != oldRecencyNode.Id),
+        "citation recency node follows graph window eviction");
 using var offerView = topicSession.Attach();
 var offer = offerView.Initial.EditorialTurn!.OracleOffers.Single();
 var initialGraph = offerView.Initial.ResearchGraph!;
@@ -668,6 +714,8 @@ sealed class Generation : IEditorialGeneration, IEditorialSelectionIdentity
     public bool EmptySelection { get; set; }
     public bool FailSelection { get; set; }
     public bool InvalidSelection { get; set; }
+    public bool BlockSelection { get; set; }
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public string ResponseText { get; set; } = "Synthetic validated answer.";
     private string? identity = "chatgpt:synthetic-model";
     private int identityReads;
@@ -689,14 +737,19 @@ sealed class Generation : IEditorialGeneration, IEditorialSelectionIdentity
     }
     public int SelectionCalls { get; private set; }
     public int AnswerCalls { get; private set; }
-    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken)
+    public async Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken)
     {
         SelectionCalls++;
+        if (BlockSelection)
+        {
+            Entered.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
         if (FailSelection) throw new EditorialException(EditorialFailure.Provider);
-        if (InvalidSelection) return Task.FromResult(new SelectionProposal(["unoffered"], Judgment.Unknown, Judgment.Unknown)
-            { QuestionType = EditorialQuestionType.Determinate });
-        if (EmptySelection) return Task.FromResult(new SelectionProposal([], Judgment.Unknown, Judgment.Unknown));
-        return Task.FromResult(new SelectionProposal(["e1"], Judgment.False, Judgment.False) { QuestionType = EditorialQuestionType.Determinate });
+        if (InvalidSelection) return new SelectionProposal(["unoffered"], Judgment.Unknown, Judgment.Unknown)
+            { QuestionType = EditorialQuestionType.Determinate };
+        if (EmptySelection) return new SelectionProposal([], Judgment.Unknown, Judgment.Unknown);
+        return new SelectionProposal(["e1"], Judgment.False, Judgment.False) { QuestionType = EditorialQuestionType.Determinate };
     }
     public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request,
         CancellationToken cancellationToken)

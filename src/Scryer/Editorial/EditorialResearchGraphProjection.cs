@@ -38,7 +38,21 @@ internal sealed class EditorialResearchGraphProjection
         var cited = new HashSet<SourceKey>();
         var opening = new HashSet<SourceKey>();
         var references = new Dictionary<EditorialResearchNodeId, List<EditorialResearchCitationReference>>();
-        foreach (var packet in runner.Recent)
+        // Capture once: history, window and recency must describe the same packet revision.
+        var packets = runner.Packets;
+        var recency = new Dictionary<EditorialResearchNodeId, int>();
+        var runnerCount = 0;
+        var lastUnresolvedCitation = 0;
+        foreach (var packet in packets)
+        {
+            if (packet.IsStaticOpening) continue;
+            runnerCount++;
+            foreach (var response in packet.Responses.Where(r => r.Origin != EditorialResponseOrigin.NullReading))
+                foreach (var citation in EditorialTopicDisplay.StructuredCitations(graph, packet, response, this))
+                    if (citation.ArticleId is { } id) recency[id] = runnerCount;
+                    else lastUnresolvedCitation = runnerCount;
+        }
+        foreach (var packet in packets.TakeLast(runner.RecentPacketLimit))
         {
             foreach (var response in packet.Responses)
             {
@@ -79,7 +93,11 @@ internal sealed class EditorialResearchGraphProjection
             var title = articles[key].Title.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Trim();
             return new EditorialResearchGraphNode(Id(key), title, cited.Contains(key), opening.Contains(key),
                 offerGroups.ContainsKey(key), offerGroups.GetValueOrDefault(key, []))
-                { Citations = references.TryGetValue(Id(key), out var refs) ? refs.ToImmutableArray() : [] };
+                {
+                    Citations = references.TryGetValue(Id(key), out var refs) ? refs.ToImmutableArray() : [],
+                    CitationRecencyPackets = recency.TryGetValue(Id(key), out var last) &&
+                        lastUnresolvedCitation <= last ? runnerCount - last : null
+                };
         }).ToImmutableArray();
         var included = selected.ToHashSet();
         var edges = graph.Edges.Where(e => !e.Membership && included.Contains(e.Subject) && included.Contains(e.Object))

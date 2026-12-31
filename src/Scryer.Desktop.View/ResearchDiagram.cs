@@ -22,14 +22,17 @@ using Westermo.GraphX.Controls.Models;
 using Westermo.GraphX.Logic.Models;
 using Shape = Avalonia.Controls.Shapes.Shape;
 using Path = Avalonia.Controls.Shapes.Path;
+using Ellipse = Avalonia.Controls.Shapes.Ellipse;
 
 namespace Scryer.Desktop.View;
 
-internal sealed class ResearchVertex(EditorialResearchNodeId id, string label) : VertexBase
+internal sealed class ResearchVertex(EditorialResearchGraphNode node) : VertexBase
 {
-    public EditorialResearchNodeId Id { get; } = id;
-    public string Label { get; } = label;
-    public override string ToString() => Label;
+    public EditorialResearchNodeId Id => Node.Id;
+    public EditorialResearchGraphNode Node { get; set; } = node;
+    public string Label => $"{Node.Title}, {ResearchGraphWindow.StateLabel(Node)}" +
+        (Node.Cited ? $", {ResearchNodePresentation.RecencyLabel(Node.CitationRecencyPackets)}" : "");
+    public override string ToString() => Node.Title;
 }
 
 internal sealed class ResearchEdge(ResearchVertex source, ResearchVertex target) : EdgeBase<ResearchVertex>(source, target);
@@ -54,19 +57,37 @@ internal sealed class ResearchGraphControlFactory : GraphControlFactory
                 {
                     Text = vertex.Vertex?.ToString(),
                     TextWrapping = TextWrapping.Wrap,
-                    MaxWidth = 180
+                    MaxWidth = 150,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextAlignment = TextAlignment.Center
                 };
                 label.Bind(TextBlock.ForegroundProperty, new Binding(nameof(VertexControl.Foreground)) { Source = vertex });
-                var border = new Border
+                var node = (ResearchVertex)vertex.Vertex!;
+                Shape symbol = node.Node.StartingResearch
+                    ? new Path
+                    {
+                        Width = 32, Height = 32, Stretch = Stretch.Uniform,
+                        Data = Geometry.Parse("M 50,2 L 61,35 96,35 68,56 79,90 50,69 21,90 32,56 4,35 39,35 Z")
+                    }
+                    : new Ellipse { Width = 32, Height = 32 };
+                symbol.StrokeThickness = 2;
+                if (node.Node.Suggested) symbol.StrokeDashArray = new Avalonia.Collections.AvaloniaList<double> { 3, 2 };
+                symbol.Bind(Shape.FillProperty, new Binding(nameof(VertexControl.Background)) { Source = vertex });
+                symbol.Bind(Shape.StrokeProperty, new Binding(nameof(VertexControl.Foreground)) { Source = vertex });
+                var icon = new Grid { Width = 36, Height = 36 };
+                icon.Children.Add(symbol);
+                var ring = new Border
                 {
-                    Padding = new Thickness(12, 8),
-                    CornerRadius = new CornerRadius(5),
-                    Child = label
+                    Width = 46, Height = 46, CornerRadius = new CornerRadius(23),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Child = icon
                 };
-                border.Bind(Border.BackgroundProperty, new Binding(nameof(VertexControl.Background)) { Source = vertex });
-                border.Bind(Border.BorderBrushProperty, new Binding(nameof(VertexControl.BorderBrush)) { Source = vertex });
-                border.Bind(Border.BorderThicknessProperty, new Binding(nameof(VertexControl.BorderThickness)) { Source = vertex });
-                return border;
+                ring.Bind(Border.BorderBrushProperty, new Binding(nameof(VertexControl.BorderBrush)) { Source = vertex });
+                ring.Bind(Border.BorderThicknessProperty, new Binding(nameof(VertexControl.BorderThickness)) { Source = vertex });
+                var column = new StackPanel { Orientation = Orientation.Vertical, Spacing = 2 };
+                column.Children.Add(ring);
+                column.Children.Add(label);
+                return column;
             })));
 
         edgeTheme = new ControlTheme { TargetType = typeof(EdgeControl) };
@@ -126,6 +147,12 @@ public sealed class ResearchDiagram : UserControl
     private readonly ZoomControl zoom = new() { AllowZoomingWithoutCtrl = true, Height = 380 };
     private readonly Border graphSurface = new() { BorderThickness = new Thickness(1) };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock legend = new()
+    {
+        Text = "☆ Starting research  ○ Other article  Fill: cited  Dashed outline: current offer  ◎ Selected",
+        TextWrapping = TextWrapping.Wrap
+    };
+    private readonly WrapPanel ageLegend = new() { Orientation = Orientation.Horizontal };
     private readonly StackPanel relationships = new() { Spacing = 3 };
     private readonly Button fit = new() { Content = "Fit graph" };
     private readonly Button relayout = new() { Content = "Relayout" };
@@ -151,6 +178,8 @@ public sealed class ResearchDiagram : UserControl
         graphSurface.Child = zoom;
         root.Children.Add(graphSurface);
         root.Children.Add(toolbar);
+        root.Children.Add(legend);
+        root.Children.Add(ageLegend);
         root.Children.Add(status);
         root.Children.Add(new Expander { Header = "Directed relationships (text)", Content = relationships, IsVisible = false });
         Content = root;
@@ -172,9 +201,22 @@ public sealed class ResearchDiagram : UserControl
         fit.Foreground = relayout.Foreground = theme.Text;
         fit.Background = relayout.Background = theme.Button;
         status.Foreground = theme.Text;
+        legend.Foreground = theme.Text;
+        UpdateAgeLegend();
         graphSurface.Background = zoom.Background = theme.Background;
         graphSurface.BorderBrush = theme.Muted;
         BuildRelationships();
+        if (!changed && area is not null && value is not null)
+        {
+            var latest = value.Nodes.ToDictionary(n => n.Id);
+            foreach (var (vertex, control) in area.VertexList)
+                if (latest.TryGetValue(vertex.Id, out var node))
+                {
+                    vertex.Node = node;
+                    AutomationProperties.SetName(control, vertex.Label);
+                    ToolTip.SetTip(control, vertex.Label);
+                }
+        }
         if (changed)
         {
             revision++;
@@ -196,6 +238,20 @@ public sealed class ResearchDiagram : UserControl
         ApplySelection();
     }
 
+    private void UpdateAgeLegend()
+    {
+        ageLegend.Children.Clear();
+        ageLegend.Children.Add(new TextBlock { Text = "Created editorial turns since citation: ", Foreground = theme.Text });
+        ToolTip.SetTip(ageLegend, "Counts created editorial packets, including in-progress, failed and cancelled turns; excludes other actions.");
+        foreach (var (age, caption) in new[] { (0, "0"), (1, "1–2"), (3, "3–5"), (6, "6+") })
+        {
+            var sample = new Ellipse { Width = 10, Height = 10, Stroke = theme.Text, StrokeThickness = 1,
+                Fill = ResearchNodePresentation.CitationFill(theme, age), Margin = new Thickness(5, 2, 3, 0) };
+            ageLegend.Children.Add(sample);
+            ageLegend.Children.Add(new TextBlock { Text = caption, Foreground = theme.Text });
+        }
+    }
+
     private static bool SameDiagram(EditorialResearchGraphSnapshot? a, EditorialResearchGraphSnapshot? b)
     {
         if (ReferenceEquals(a, b)) return true;
@@ -205,7 +261,8 @@ public sealed class ResearchDiagram : UserControl
             var x = a.Nodes[i];
             var y = b.Nodes[i];
             if (x.Id != y.Id || x.Title != y.Title || x.Cited != y.Cited ||
-                x.StartingResearch != y.StartingResearch || x.Suggested != y.Suggested) return false;
+                x.StartingResearch != y.StartingResearch || x.Suggested != y.Suggested ||
+                (x.CitationRecencyPackets is null) != (y.CitationRecencyPackets is null)) return false;
         }
         return true;
     }
@@ -254,8 +311,7 @@ public sealed class ResearchDiagram : UserControl
                 SelectedVertices = new HashSet<ResearchVertex>(),
                 Background = theme.Background
             };
-            var vertices = snapshot.Nodes.Select((n, i) =>
-                new ResearchVertex(n.Id, $"{i + 1}. {n.Title}\n{ResearchGraphWindow.StateLabel(n)}")).ToArray();
+            var vertices = snapshot.Nodes.Select(n => new ResearchVertex(n)).ToArray();
             candidate.ControlFactory = new ResearchGraphControlFactory(candidate);
             var byId = vertices.ToDictionary(n => n.Id);
             var data = new BidirectionalGraph<ResearchVertex, ResearchEdge>(true);
@@ -268,6 +324,12 @@ public sealed class ResearchDiagram : UserControl
             zoom.Content = candidate;
             await candidate.GenerateGraph(data);
             if (!attached || version != revision) return;
+            // Recency can change without requiring another layout. Reconcile
+            // with the newest same-diagram snapshot after the asynchronous work.
+            var latestNodes = graph?.Nodes.ToDictionary(n => n.Id);
+            if (latestNodes is not null)
+                foreach (var node in vertices)
+                    if (latestNodes.TryGetValue(node.Id, out var latest)) node.Node = latest;
             candidate.SetVerticesDrag(true, true);
             candidate.ShowAllEdgesLabels(false);
             foreach (var edge in candidate.EdgesList.Values)
@@ -316,10 +378,12 @@ public sealed class ResearchDiagram : UserControl
         foreach (var (node, vertex) in area.VertexList)
         {
             vertex.IsSelected = node.Id == selected;
-            vertex.Background = theme.Button;
+            vertex.Background = node.Node.Cited
+                ? ResearchNodePresentation.CitationFill(theme, node.Node.CitationRecencyPackets)
+                : Brushes.Transparent;
             vertex.Foreground = theme.Text;
-            vertex.BorderBrush = node.Id == selected ? theme.Accent : theme.Muted;
-            vertex.BorderThickness = new Thickness(node.Id == selected ? 3 : 1);
+            vertex.BorderBrush = node.Id == selected ? theme.Accent : Brushes.Transparent;
+            vertex.BorderThickness = new Thickness(2);
         }
         foreach (var edge in area.EdgesList.Values) edge.Foreground = theme.Muted;
     }

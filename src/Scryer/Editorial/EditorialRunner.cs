@@ -68,6 +68,7 @@ public sealed class EditorialRunner
         }
     }
     internal SourceGraph SourceGraph => graph;
+    internal int RecentPacketLimit => policy.RecentPackets;
     public ImmutableArray<EditorialPacket> Recent => Packets.TakeLast(policy.RecentPackets).ToImmutableArray();
     public ImmutableArray<EditorialChat> Chat => Recent.Select(p =>
         new EditorialChat(p.Turn, p.Query, p.Responses) { IsStaticOpening = p.IsStaticOpening }).ToImmutableArray();

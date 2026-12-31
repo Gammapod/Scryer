@@ -17,6 +17,17 @@ if (ResearchGraphWindow.StateLabel(graphNode) != "cited, starting research, curr
     throw new Exception("Research graph must distinguish citations, opening research and current offers.");
 Console.WriteLine("CONTRACT research graph state labels passed");
 
+if (ResearchNodePresentation.RecencyStrength(0) <= ResearchNodePresentation.RecencyStrength(1) ||
+    ResearchNodePresentation.RecencyStrength(1) <= ResearchNodePresentation.RecencyStrength(3) ||
+    ResearchNodePresentation.RecencyStrength(3) <= ResearchNodePresentation.RecencyStrength(6) ||
+    ResearchNodePresentation.RecencyStrength(6) <= 0 ||
+    ResearchNodePresentation.RecencyStrength(6) >= 0.2 ||
+    ResearchNodePresentation.RecencyLabel(null) != "Citation age unavailable" ||
+    ResearchNodePresentation.RecencyLabel(0) != "Cited in the latest editorial turn" ||
+    ResearchNodePresentation.RecencyLabel(2) != "Last cited 2 editorial turns ago")
+    throw new Exception("Citation age must use bounded visible recency levels and identify unavailable ages.");
+Console.WriteLine("CONTRACT research citation recency presentation passed");
+
 // Live research inspection retains selection by identity and never revives an
 // expired selection merely because an article later reappears.
 var researchState = new ResearchViewState();

@@ -552,6 +552,21 @@ citations in the recent packet window, including the static opening; duplicate
 occurrences are retained in response order. These are not citation text or
 evidence of grounding. Transcript citations outlive the window and retain IDs.
 
+Each displayed node's nullable `CitationRecencyPackets` is the number of created
+non-opening runner packets after its most recent resolvable accepted non-opening,
+non-Null Reading citation in retained packet history. Zero means the citation is
+in the latest runner packet; null means unavailable, including when no such
+citation can be resolved or a later accepted citation has unresolved identity
+and could refer to the node. An unresolved citation in the same packet cannot
+change the packet difference. Static
+opening citations never count. Failed, cancelled and in-progress packets count
+once created; pre-packet rejections and other actions do not. The host captures
+one packet-list revision for both window and recency. Recency can refer to a
+citation older than the graph window if the node remains displayed for another
+reason; graph membership and occurrence references still use the window. This
+value reveals session activity and citation history, not age in time, editorial
+importance, grounding or secrecy. Rebuild consumers of the experimental contract.
+
 Edges are non-membership package semantic relationships induced by displayed
 articles, preserving direction, parallel edges and self-loops. The predicate is
 shown only when it matches the bounded lowercase underscore predicate syntax;
@@ -586,6 +601,14 @@ The same suite checks `citation identity and occurrence join graph node`,
 identities survive graph eviction` with synthetic fixtures. It does not separately
 exercise duplicate-title citation identities, ambiguous identity mappings or
 reentry after eviction through the session contract.
+`tests/EditorialDesktopChecks` checks `citation recency ignores other actions and
+pre-packet cancellation`, `citation recency counts failure and detaches old
+snapshot`, `citation recency counts in-progress packet on late attach`, `citation
+recency counts cancelled packet`, and `citation recency node follows graph window
+eviction`; the existing graph distinction and bounds checks cover same-packet
+citations, suggested-only nodes and static openings. Older-than-window recency
+for a still-displayed node and ambiguous citation mapping are not separately
+tested. These synthetic checks do not establish disclosure safety or visual fading.
 
 ### EDITORIAL-DESKTOP-TOPICS — Session offers and citation follow-ups
 
