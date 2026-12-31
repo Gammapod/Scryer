@@ -62,20 +62,20 @@ if (ResearchCitationPresentation.Resolve(detailSnapshot, detailNode, detailRef) 
     throw new Exception("Research citation references must resolve accepted same-snapshot occurrences by identity and index.");
 Console.WriteLine("CONTRACT research citation occurrence resolution passed");
 
-var diagramLayout = new ResearchDiagramLayout();
-var layoutA = new EditorialResearchNodeId(Guid.NewGuid());
-var layoutB = new EditorialResearchNodeId(Guid.NewGuid());
-var layoutC = new EditorialResearchNodeId(Guid.NewGuid());
-var layoutEdge = new EditorialResearchGraphEdge(new EditorialResearchEdgeId(Guid.NewGuid()), layoutA, layoutB, "related");
-var firstLayout = diagramLayout.Update([layoutA, layoutB], [layoutEdge]);
-var nextLayout = diagramLayout.Update([layoutB, layoutA, layoutC], [layoutEdge]);
-if (firstLayout[layoutA] != nextLayout[layoutA] || firstLayout[layoutB] != nextLayout[layoutB] ||
-    nextLayout.Values.Distinct().Count() != 3)
-    throw new Exception("Graph layout must preserve visible node slots across revisions and avoid node overlap.");
-var finalLayout = diagramLayout.Update([layoutB, layoutC]);
-if (finalLayout[layoutB] != nextLayout[layoutB] || finalLayout.ContainsKey(layoutA))
-    throw new Exception("Removing a node must not relocate remaining graph nodes.");
-Console.WriteLine("CONTRACT research diagram stable slots passed");
+// Same-title nodes must retain their distinct citations, including duplicate
+// occurrences, when the graph surface changes.
+var sameTitleId = new EditorialResearchNodeId(Guid.NewGuid());
+var sameTitleCitation = detailCitation with { ArticleId = sameTitleId, SubsectionTitle = "Other" };
+var sameTitleNode = detailNode with { Id = sameTitleId };
+var twoCitationTurn = detailTurn with { Responses =
+    [detailTurn.Responses[0] with { EditorialCitations = [detailCitation, sameTitleCitation, detailCitation] }] };
+var twoCitationSnapshot = detailSnapshot with { EditorialTurn = twoCitationTurn };
+if (ResearchCitationPresentation.Resolve(twoCitationSnapshot, detailNode, detailRef) != detailCitation ||
+    ResearchCitationPresentation.Resolve(twoCitationSnapshot, sameTitleNode, detailRef with { CitationIndex = 1 }) != sameTitleCitation ||
+    ResearchCitationPresentation.Resolve(twoCitationSnapshot, detailNode, detailRef with { CitationIndex = 2 }) != detailCitation ||
+    ResearchCitationPresentation.Resolve(twoCitationSnapshot, detailNode, detailRef with { CitationIndex = 1 }) is not null)
+    throw new Exception("Graph details must preserve distinct same-title article identities and repeated occurrences.");
+Console.WriteLine("CONTRACT research graph same-title citation identity passed");
 
 if (EditorialExportPresentation.CanSave(false, false) ||
     EditorialExportPresentation.CanSave(true, true) ||

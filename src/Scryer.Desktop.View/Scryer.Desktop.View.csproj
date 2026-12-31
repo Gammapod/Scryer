@@ -7,5 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="../Scryer.Contracts/Scryer.Contracts.csproj" />
     <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Westermo.GraphX.Controls.Avalonia" Version="4.4.8" />
+    <PackageReference Include="Westermo.GraphX.Controls.Avalonia.Themes.Fluent" Version="4.2.0" />
+    <PackageReference Include="Westermo.GraphX.Logic" Version="4.4.8" />
   </ItemGroup>
 </Project>
