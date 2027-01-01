@@ -4,6 +4,21 @@ namespace Scryer.Desktop.View;
 
 public static class ProviderMenuPresentation
 {
+    // Keep the host's provider identifier intact; display names need not be
+    // accepted as identifiers by the settings implementation.
+    public static Func<Task> SavedSwitchAction(ProviderCapability provider, Func<string, Task> switchProvider) =>
+        () => switchProvider(provider.Provider);
+
+    public static string OverviewState(ProviderCapability? provider, bool isActive, bool recoveryRequired)
+    {
+        if (recoveryRequired || provider?.ConnectionRecoveryRequired == true) return "Recovery required";
+        if (isActive) return "Active";
+        if (provider is null) return "Unavailable";
+        if (provider.PlatformSupport == ProviderPlatformSupport.Unsupported) return "Unsupported on this platform";
+        if (provider.PlatformSupport == ProviderPlatformSupport.Unknown) return "Platform support unknown";
+        return AccountState(provider, false);
+    }
+
     public static string? PlatformState(ProviderCapability provider) => provider.PlatformSupport switch
     {
         ProviderPlatformSupport.Supported => null,

@@ -594,6 +594,10 @@ if (InterfaceThemes.Player.Length < 2 ||
 Console.WriteLine("CONTRACT player and debug theme sets passed");
 
 var offline = new ProviderCapabilitiesSnapshot([], null);
+if (ProviderMenuPresentation.OverviewState(null, false, false) != "Unavailable" ||
+    ProviderMenuPresentation.OverviewState(null, true, false) != "Active" ||
+    ProviderMenuPresentation.OverviewState(null, false, true) != "Recovery required")
+    throw new Exception("Provider overview must distinguish unavailable, active and recovery states.");
 var chat = new ProviderCapabilitiesSnapshot([], new("chatgpt", "example"));
 var router = new ProviderCapabilitiesSnapshot([], new("openrouter", "example"));
 var other = new ProviderCapabilitiesSnapshot([], new("other", "example"));
@@ -621,8 +625,19 @@ if (ProviderMenuPresentation.CanRemove(capability, true) ||
 if (ProviderMenuPresentation.AccountState(capability, true) != "Recovery required; account status unavailable")
     throw new Exception("Recovery must not imply that suppressed credentials were removed.");
 var recoverableSaved = capability with { SavedConfiguration = new("chatgpt", "example"), SupportsSavedSwitch = true, ConnectionRecoveryRequired = true };
-if (ProviderMenuPresentation.CanSwitch(recoverableSaved, false))
-    throw new Exception("A provider requiring recovery must not offer switching.");
+var switchableSaved = recoverableSaved with { ConnectionRecoveryRequired = false };
+if (ProviderMenuPresentation.CanSwitch(recoverableSaved, false) ||
+    !ProviderMenuPresentation.CanSwitch(switchableSaved, false) ||
+    ProviderMenuPresentation.CanSwitch(switchableSaved, true) ||
+    ProviderMenuPresentation.CanSwitch(switchableSaved with { SavedConfiguration = null }, false) ||
+    ProviderMenuPresentation.CanSwitch(switchableSaved with { SupportsSavedSwitch = false }, false))
+    throw new Exception("Saved switching must require an available host capability and configuration, without recovery.");
+var switchedProviders = new List<string>();
+var switchAction = ProviderMenuPresentation.SavedSwitchAction(switchableSaved,
+    provider => { switchedProviders.Add(provider); return Task.CompletedTask; });
+await switchAction();
+if (!switchedProviders.SequenceEqual(["chatgpt"]))
+    throw new Exception("The overview switch must pass the exact host-issued provider identifier, not its display name.");
 Console.WriteLine("CONTRACT credential-only and recovery presentation passed");
 
 // A host can advertise only OpenRouter or include ChatGPT as unsupported.

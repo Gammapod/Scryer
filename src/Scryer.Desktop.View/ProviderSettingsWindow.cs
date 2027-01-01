@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.Automation;
 using Scryer;
 
 namespace Scryer.Desktop.View;
@@ -15,6 +17,15 @@ internal sealed class ProviderSettingsWindow : UserControl
     private readonly Action changed;
     private readonly StackPanel content = new() { Spacing = 10 };
     private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock title = new() { FontWeight = FontWeight.Bold };
+    private readonly TextBlock active = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock notice = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Button back = MenuButton("Back");
+    private readonly Button dismiss = MenuButton("Close");
+    private readonly StackPanel operation = new() { Spacing = 5 };
+    private readonly ScrollViewer scroll = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+    private string? selectedProvider;
+    private Vector overviewOffset;
     private bool busy;
     private bool turnReady;
     private bool shuttingDown;
@@ -35,11 +46,37 @@ internal sealed class ProviderSettingsWindow : UserControl
         Foreground = amber.Text;
         FontFamily = amber.Font;
         Focusable = true;
+        back.Click += (_, _) =>
+        {
+            selectedProvider = null;
+            message.Text = "";
+            Refresh();
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (selectedProvider is null) scroll.Offset = overviewOffset;
+            }, DispatcherPriority.Loaded);
+        };
+        dismiss.Click += (_, _) => this.close();
+        var header = new DockPanel { LastChildFill = true };
+        var navigation = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        navigation.Children.Add(back);
+        navigation.Children.Add(dismiss);
+        DockPanel.SetDock(navigation, Dock.Right);
+        header.Children.Add(navigation);
+        header.Children.Add(title);
+        var top = new StackPanel { Spacing = 8, Children = { header, active, notice } };
+        var root = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(top, Dock.Top);
+        root.Children.Add(top);
+        DockPanel.SetDock(operation, Dock.Bottom);
+        root.Children.Add(operation);
+        scroll.Content = content;
+        root.Children.Add(scroll);
         Content = new Border
         {
             Background = amber.Background, BorderBrush = amber.Accent, BorderThickness = new Thickness(1),
             Padding = new Thickness(20),
-            Child = new ScrollViewer { Content = content }
+            Child = root
         };
         Refresh();
     }
@@ -60,35 +97,66 @@ internal sealed class ProviderSettingsWindow : UserControl
     private void Refresh()
     {
         content.Children.Clear();
-        content.Children.Add(new TextBlock { Text = "PROVIDER SETTINGS", FontWeight = FontWeight.Bold });
+        operation.Children.Clear();
+        title.Text = selectedProvider is null ? "PROVIDER SETTINGS" : $"PROVIDER SETTINGS / {DisplayName(selectedProvider).ToUpperInvariant()}";
+        back.IsVisible = selectedProvider is not null;
+        back.IsEnabled = !busy;
+        dismiss.IsEnabled = !busy;
+        active.Text = "";
+        notice.Text = "";
         ProviderCapabilitiesSnapshot snapshot;
         try { snapshot = settings.Snapshot(); }
         catch
         {
             content.Children.Add(new TextBlock { Text = "Provider settings could not be loaded." });
-            content.Children.Add(message);
             AddCancelControl();
-            var dismiss = MenuButton("Close", !busy);
-            dismiss.Click += (_, _) => this.close();
-            content.Children.Add(dismiss);
+            operation.Children.Add(message);
             return;
         }
         var activeName = ProviderMenuPresentation.ActiveName(snapshot);
         var canChange = !busy && turnReady && !snapshot.RecoveryRequired;
-        if (!turnReady) content.Children.Add(new TextBlock { Text = "A turn is in progress. Settings can be changed when it finishes.", TextWrapping = TextWrapping.Wrap });
-        content.Children.Add(new TextBlock { Text = $"Active provider: {activeName}", FontWeight = FontWeight.Bold, Foreground = InterfaceThemes.Player[1].Accent });
+        active.Text = snapshot.Active is null ? "Active: Offline" : $"Active: {DisplayName(activeName)} · {snapshot.Active.Model}";
+        active.Foreground = InterfaceThemes.Player[1].Accent;
         if (snapshot.RecoveryRequired)
-            content.Children.Add(new TextBlock { Text = "Recovery required: settings changes are blocked. Remain offline and seek independent review; do not retry or delete credentials.", TextWrapping = TextWrapping.Wrap });
-        if (activeName == "Offline")
-            content.Children.Add(new TextBlock { Text = "Scrying unavailable; Scouring still online.", TextWrapping = TextWrapping.Wrap });
-        foreach (var name in new[] { "ChatGPT", "OpenRouter" })
+            notice.Text = "Recovery required: settings changes are blocked. Remain offline and seek independent review; do not retry or delete credentials.";
+        else if (!turnReady) notice.Text = "A turn is in progress. Settings can be changed when it finishes.";
+        notice.IsVisible = notice.Text.Length != 0;
+        if (selectedProvider is null)
         {
-            content.Children.Add(new TextBlock { Text = name, FontSize = 18, FontWeight = FontWeight.Bold, Foreground = InterfaceThemes.Player[1].Accent, Margin = new Thickness(0, 16, 0, 0) });
+            AddOverviewRow("Offline", activeName == "Offline" ? "Active" : "Inactive",
+                "No provider-backed scrying. Saved configurations are retained.",
+                null, false, null,
+                activeName == "Offline" ? null : "Go offline", canChange, GoOffline);
+            foreach (var name in new[] { "ChatGPT", "OpenRouter" })
+            {
+                var provider = snapshot.Providers.FirstOrDefault(p => string.Equals(p.Provider, name, StringComparison.OrdinalIgnoreCase));
+                var state = ProviderMenuPresentation.OverviewState(provider, activeName == name, snapshot.RecoveryRequired);
+                AddOverviewRow(DisplayName(name), state,
+                    name == "ChatGPT" ? "Use a connected ChatGPT account." : "Use OpenRouter with a selected model.",
+                    provider is null ? null : "Configure", !busy, () =>
+                    {
+                        overviewOffset = scroll.Offset;
+                        selectedProvider = name;
+                        message.Text = "";
+                        Refresh();
+                        scroll.Offset = default;
+                        return Task.CompletedTask;
+                    },
+                    provider is not null && activeName != name &&
+                        ProviderMenuPresentation.CanSwitch(provider, snapshot.RecoveryRequired)
+                            ? "Switch" : null,
+                    canChange, provider is null ? null : ProviderMenuPresentation.SavedSwitchAction(provider, Switch));
+            }
+            AddOverviewRow("ChatGPT API key", "Not available", "", null, false, null);
+            AddOverviewRow("Anthropic API key", "Not available", "", null, false, null);
+            AddOverviewRow("Local inference", "Not available", "", null, false, null);
+        }
+        else
+        {
+            var name = selectedProvider;
             var provider = snapshot.Providers.FirstOrDefault(p => string.Equals(p.Provider, name, StringComparison.OrdinalIgnoreCase));
             if (provider is null)
-            {
                 content.Children.Add(new TextBlock { Text = "Unavailable in the current app configuration.", TextWrapping = TextWrapping.Wrap });
-            }
             else
             {
             var saved = provider.SavedConfiguration;
@@ -96,13 +164,6 @@ internal sealed class ProviderSettingsWindow : UserControl
             if (ProviderMenuPresentation.PlatformState(provider) is { } platformState)
                 content.Children.Add(new TextBlock { Text = platformState, TextWrapping = TextWrapping.Wrap });
             content.Children.Add(new TextBlock { Text = ProviderMenuPresentation.AccountState(provider, snapshot.RecoveryRequired), TextWrapping = TextWrapping.Wrap });
-            if (activeName == name || ProviderMenuPresentation.CanSwitch(provider, snapshot.RecoveryRequired))
-            {
-                var select = MenuButton(activeName == name ? "Go offline" : $"Switch to {name}", canChange);
-                if (activeName == name) select.Click += async (_, _) => await GoOffline();
-                else select.Click += async (_, _) => await Switch(provider.Provider);
-                content.Children.Add(select);
-            }
             if (ProviderMenuPresentation.CanConnect(provider, snapshot.RecoveryRequired))
             {
                 var setup = MenuButton($"Connect {name}", canChange);
@@ -159,20 +220,60 @@ internal sealed class ProviderSettingsWindow : UserControl
             }
         }
         AddCancelControl();
-        content.Children.Add(message);
-        var close = MenuButton("Close", !busy);
-        close.Click += (_, _) => closePanel();
-        content.Children.Add(close);
+        operation.Children.Add(message);
     }
 
-    private void closePanel() => close();
+    private static string DisplayName(string name) => name switch
+    {
+        "ChatGPT" => "ChatGPT Subscription",
+        "OpenRouter" => "OpenRouter API Key",
+        _ => name
+    };
+
+    private void AddOverviewRow(string name, string state, string explanation, string? action,
+        bool enabled, Func<Task>? execute, string? switchAction = null,
+        bool switchEnabled = false, Func<Task>? executeSwitch = null)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("2*,*,120,220"),
+            MinWidth = 760, MinHeight = 82, ColumnSpacing = 12, Margin = new Thickness(0, 4)
+        };
+        var labels = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        labels.Children.Add(new TextBlock { Text = name, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap });
+        labels.Children.Add(new TextBlock { Text = explanation, TextWrapping = TextWrapping.Wrap });
+        row.Children.Add(labels);
+        var status = new TextBlock { Text = state, TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(status, 1);
+        row.Children.Add(status);
+        if (action is not null && execute is not null)
+        {
+            var button = MenuButton(action, enabled);
+            button.Click += async (_, _) => await execute();
+            button.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(button, 2);
+            row.Children.Add(button);
+        }
+        if (switchAction is not null && executeSwitch is not null)
+        {
+            var button = MenuButton(switchAction, switchEnabled);
+            AutomationProperties.SetName(button, switchAction == "Go offline" ? "Go offline" : $"Switch to {name}");
+            button.Click += async (_, _) => await executeSwitch();
+            button.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(button, 3);
+            row.Children.Add(button);
+        }
+        content.Children.Add(new Border { BorderBrush = InterfaceThemes.Player[1].Muted,
+            BorderThickness = new Thickness(0, 0, 0, 1), Child = row });
+    }
 
     private void AddCancelControl()
     {
         if (!busy || cancellation is null || !canCancel) return;
         var cancel = MenuButton("Cancel operation");
         cancel.Click += (_, _) => { cancellation?.Cancel(); cancel.IsEnabled = false; };
-        content.Children.Add(cancel);
+        operation.Children.Add(cancel);
     }
 
     private static Button MenuButton(string text, bool enabled = true) => new()
