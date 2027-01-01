@@ -6,6 +6,8 @@ using Scryer;
 
 namespace Scryer.Desktop.View;
 
+public readonly record struct ResearchSelectionTicket(EditorialResearchNodeId Id, long Version);
+
 // View-local state only: the host owns graph membership and revisions.
 public sealed class ResearchViewState
 {
@@ -13,6 +15,7 @@ public sealed class ResearchViewState
     public EditorialResearchNodeId? SelectedId { get; private set; }
     public bool SelectionExpired { get; private set; }
     public bool Stale { get; private set; }
+    private long selectionVersion;
 
     public void Apply(EditorialResearchGraphSnapshot? graph)
     {
@@ -21,17 +24,25 @@ public sealed class ResearchViewState
         {
             SelectedId = null;
             SelectionExpired = true;
+            selectionVersion++;
         }
     }
 
     public void Select(EditorialResearchNodeId id)
     {
         if (Graph is null || !Graph.Nodes.Any(n => n.Id == id)) return;
+        if (SelectedId != id) selectionVersion++;
         SelectedId = id;
         SelectionExpired = false;
     }
 
     public void MarkStale() => Stale = true;
+
+    public ResearchSelectionTicket? CaptureSelection() =>
+        SelectedId is { } id ? new ResearchSelectionTicket(id, selectionVersion) : null;
+
+    public bool IsCurrentSelection(ResearchSelectionTicket? ticket) =>
+        ticket is { } value && SelectedId == value.Id && selectionVersion == value.Version;
 }
 
 public sealed class ResearchView : UserControl
@@ -40,7 +51,7 @@ public sealed class ResearchView : UserControl
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel list = new() { Spacing = 4 };
     private readonly StackPanel detail = new() { Spacing = 5 };
-    private readonly TextBlock actionStatus = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock actionStatus = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly ResearchDiagram diagram;
     private readonly List<Button> actionLinks = [];
     private readonly Func<string, Task> askCitation;
@@ -48,6 +59,9 @@ public sealed class ResearchView : UserControl
     private readonly Button closeButton = new() { Content = "Close research" };
     private readonly TextBlock heading = new() { Text = "◈  RESEARCH ASTERISM", FontWeight = FontWeight.Bold,
         TextWrapping = TextWrapping.Wrap };
+    private readonly Border selectedEcho = new() { Padding = new Thickness(18, 9, 4, 9) };
+    private readonly TextBlock selectedHeading = new() { Text = "◈  SELECTED ECHO", FontWeight = FontWeight.Bold };
+    public Control SelectedEchoPanel => selectedEcho;
     private InquirySnapshot? snapshot;
     private InterfaceTheme theme;
     private bool actionsEnabled;
@@ -55,7 +69,7 @@ public sealed class ResearchView : UserControl
     private bool hasRendered;
 
     public ResearchView(Action close, Func<string, Task> askCitation,
-        Func<EditorialOfferId, Task> selectOffer, InterfaceTheme theme)
+        Func<EditorialOfferId, Task> selectOffer, InterfaceTheme theme, bool showClose = true)
     {
         this.askCitation = askCitation;
         this.selectOffer = selectOffer;
@@ -63,18 +77,31 @@ public sealed class ResearchView : UserControl
         diagram = new ResearchDiagram(SelectNode, theme);
         var header = new DockPanel { LastChildFill = true };
         closeButton.Click += (_, _) => close();
+        closeButton.IsVisible = showClose;
         DockPanel.SetDock(closeButton, Dock.Right);
         header.Children.Add(closeButton);
         header.Children.Add(heading);
-        var body = new StackPanel { Spacing = 10, Margin = new Thickness(12) };
+        var body = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 6, 4, 12) };
+        header.Margin = new Thickness(0, 0, 0, 5);
+        DockPanel.SetDock(header, Dock.Top);
         body.Children.Add(header);
-        body.Children.Add(diagram);
+        DockPanel.SetDock(status, Dock.Top);
         body.Children.Add(status);
-        body.Children.Add(actionStatus);
-        body.Children.Add(new TextBlock { Text = "SELECTED ECHO", FontWeight = FontWeight.Bold });
-        body.Children.Add(detail);
-        body.Children.Add(new Expander { Header = "Select an article (text list)", Content = list, IsVisible = false });
-        Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var textList = new Expander { Header = "Select an article (text list)", Content = list, IsVisible = false };
+        DockPanel.SetDock(textList, Dock.Top);
+        body.Children.Add(textList);
+        body.Children.Add(diagram);
+        Content = body;
+        var selectedLayout = new DockPanel { LastChildFill = true };
+        selectedHeading.Margin = new Thickness(0, 0, 0, 6);
+        DockPanel.SetDock(selectedHeading, Dock.Top);
+        selectedLayout.Children.Add(selectedHeading);
+        selectedLayout.Children.Add(new ScrollViewer
+        {
+            Content = new StackPanel { Spacing = 5, Children = { actionStatus, detail } },
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+        selectedEcho.Child = selectedLayout;
         ApplyTheme(theme);
         Refresh();
     }
@@ -89,6 +116,7 @@ public sealed class ResearchView : UserControl
         hasRendered = true;
         renderedGraph = graph;
         state.Apply(graph);
+        if (state.SelectedId is null) SetActionMessage("");
         Refresh();
     }
 
@@ -141,10 +169,22 @@ public sealed class ResearchView : UserControl
         }
     }
 
-    public void SetActionMessage(string message) => actionStatus.Text = message;
+    public void SetActionMessage(string message)
+    {
+        actionStatus.Text = message;
+        actionStatus.IsVisible = state.SelectedId is not null && !string.IsNullOrEmpty(message);
+    }
+
+    public ResearchSelectionTicket? CaptureSelection() => state.CaptureSelection();
+
+    public void SetActionMessageForSelection(string message, ResearchSelectionTicket? ticket)
+    {
+        if (state.IsCurrentSelection(ticket)) SetActionMessage(message);
+    }
 
     private void SelectNode(EditorialResearchNodeId id)
     {
+        if (state.SelectedId != id) SetActionMessage("");
         state.Select(id);
         diagram.Select(state.SelectedId);
         Refresh(false);
@@ -157,6 +197,8 @@ public sealed class ResearchView : UserControl
         Foreground = theme.Text;
         FontFamily = theme.Font;
         heading.Foreground = theme.Accent;
+        selectedHeading.Foreground = theme.Accent;
+        selectedEcho.Background = theme.State;
         closeButton.Background = theme.Button;
         closeButton.Foreground = theme.Text;
         Refresh();
@@ -167,6 +209,7 @@ public sealed class ResearchView : UserControl
         if (rebuildList) list.Children.Clear();
         detail.Children.Clear();
         actionLinks.Clear();
+        actionStatus.IsVisible = state.SelectedId is not null && !string.IsNullOrEmpty(actionStatus.Text);
         var graph = state.Graph;
         status.Text = (state.Stale ? "Display stream ended; this research view is stale. " : "") +
             (graph is null ? "Research graph unavailable." :
@@ -226,9 +269,7 @@ public sealed class ResearchView : UserControl
         else
             detail.Children.Add(new TextBlock
             {
-                Text = state.SelectionExpired
-                    ? "The selected article is no longer displayed; it may have left the recent window or been omitted by a graph limit. Its transcript citations remain."
-                    : "Select an article to inspect it.",
+                Text = "None Selected",
                 TextWrapping = TextWrapping.Wrap
             });
         if (!rebuildList) return;

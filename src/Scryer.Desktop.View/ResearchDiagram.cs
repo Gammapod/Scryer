@@ -309,7 +309,7 @@ public sealed class ResearchDiagram : UserControl
     private readonly Action<EditorialResearchNodeId> select;
     private readonly ZoomControl zoom = new()
     {
-        AllowZoomingWithoutCtrl = true, Height = 380, IsAnimationEnabled = false,
+        AllowZoomingWithoutCtrl = true, IsAnimationEnabled = false,
         Mode = Westermo.GraphX.Controls.Controls.ZoomControl.SupportClasses.ZoomControlModes.Custom
     };
     private readonly Border graphSurface = new() { BorderThickness = new Thickness(1) };
@@ -351,6 +351,17 @@ public sealed class ResearchDiagram : UserControl
     {
         this.select = select;
         this.theme = theme;
+        static void HideWhenEmpty(TextBlock block)
+        {
+            block.IsVisible = !string.IsNullOrEmpty(block.Text);
+            block.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == TextBlock.TextProperty)
+                    block.IsVisible = !string.IsNullOrEmpty(block.Text);
+            };
+        }
+        HideWhenEmpty(status);
+        HideWhenEmpty(fitStatus);
         Styles.Add(new GraphXFluentTheme());
         fit.Click += (_, _) => { viewportTouched = true; viewportInteractionRevision++; FitGraph(animate: true); };
         fitRecent.Click += (_, _) => { viewportTouched = true; viewportInteractionRevision++; FitGraph(recentOnly: true, animate: true); };
@@ -379,22 +390,25 @@ public sealed class ResearchDiagram : UserControl
             status.Text = "Laying out research graph…";
             StartPending();
         };
-        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var toolbar = new StackPanel { Orientation = Orientation.Vertical, Spacing = 8 };
         toolbar.Children.Add(fit);
         toolbar.Children.Add(fitRecent);
         toolbar.Children.Add(retry);
-        var root = new StackPanel { Spacing = 6 };
+        var root = new DockPanel { LastChildFill = true };
         graphSurface.Child = zoom;
         var map = new Grid { ColumnDefinitions = new ColumnDefinitions("*,180"), ColumnSpacing = 12 };
         map.Children.Add(graphSurface);
-        var legendColumn = new StackPanel { Spacing = 10, Children = { legend, ageLegend } };
+        var legendColumn = new StackPanel { Spacing = 10, Children = { legend, ageLegend, toolbar } };
         Grid.SetColumn(legendColumn, 1);
         map.Children.Add(legendColumn);
-        root.Children.Add(map);
-        root.Children.Add(toolbar);
+        DockPanel.SetDock(fitStatus, Dock.Bottom);
         root.Children.Add(fitStatus);
+        DockPanel.SetDock(status, Dock.Bottom);
         root.Children.Add(status);
-        root.Children.Add(new Expander { Header = "Directed relationships (text)", Content = relationships, IsVisible = false });
+        var relationshipList = new Expander { Header = "Directed relationships (text)", Content = relationships, IsVisible = false };
+        DockPanel.SetDock(relationshipList, Dock.Bottom);
+        root.Children.Add(relationshipList);
+        root.Children.Add(map);
         Content = root;
         AttachedToVisualTree += (_, _) =>
         {

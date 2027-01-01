@@ -16,13 +16,15 @@ accessibility verification.
 
 ## Implemented experience
 
-The debug controls include an experimental Recent research view, replacing
-the state/offers column while open and updating from the session snapshots.
+The default workspace shows State, Scryer transcript and Input on the left,
+and the Research Asterism and Selected Echo on the right. Four splitters resize
+the columns and the adjacent panels. Debug controls are hidden initially and
+can be revealed with Show debug controls. The research view updates from session snapshots.
 Its graph distinguishes cited research, starting research and current offers.
 It reports missing selections, truncation and stream
 failure. The selected article lists host-resolved recent citation display items
-and current offers, using the same inquiry and offer flows as the transcript and
-offers panel. It does not join packet turn numbers to transcript turn numbers;
+and current offers, using the existing citation inquiry and offer selection flows.
+It does not join packet turn numbers to transcript turn numbers;
 missing identities and unavailable offers are not guess-matched. Selected-echo
 links display the exact inquiry they will submit;
 identical citation inquiries are shown once, without turn or response labels.
@@ -38,7 +40,10 @@ time or unrelated actions; it may use retained history beyond the research
 window. The selected echo gives the exact available age, including for an
 offered node whose prior citation has left that window.
 The experimental selectable GraphX diagram initially uses force-directed layout,
-with dragging, pan, zoom and a fit control. Later snapshot changes update the
+with dragging, pan, zoom, Fit graph and Fit recent research controls. The recent
+fit targets latest-turn citations and current Oracle offers; it reports when
+neither is available. Initial fitting and automatic recent fitting on visual
+updates are subject to viewport interaction and layout timing. Later snapshot changes update the
 existing graph incrementally: arriving elements fade in and departing elements
 use noninteractive approximate drawings that fade out. After topology changes,
 surviving nodes move toward a model-only force-directed target based on the
@@ -47,12 +52,13 @@ FR/FSA and does not guarantee an overlap-free layout. Departing node drawings
 retain the star or circle, dashed offer outline, fill and selected ring;
 departing edge drawings include an approximate direction arrow. Labels can
 overlap, and departing drawings can clip or differ from the real shapes and routed edges,
-and nodes can move offscreen without an automatic fit. A selectable text
+and automatic fitting does not guarantee that every node stays onscreen. A selectable text
 list and a relationship list are currently hidden for the presentation
 experiment, so they are not available as an accessibility fallback. Links use
 the node symbol's circular connection point; stars use a circular-envelope
 approximation. Parallel links can overlap visually; self-links are represented
-by a star indicator.
+by a star indicator. Edges incident to Suggested nodes are hidden visually,
+including when those nodes are also cited, but remain in the graph for layout.
 Package links are not
 evidence or recommendations. This rolling view is not complete research history.
 One Windows synthetic integrated-view probe observed selection, dragging,
@@ -70,16 +76,23 @@ offer Scour and Editorial modes and a theme picker; legacy inquiry modes are no
 longer offered there. These controls are not the settled player-facing action
 interface. The debug mode selection change has not been checked with native input.
 Record results remain in transcript order; active rows can be selected and
-previously opened documents reopened in an overlay. Related-topic buttons
-represent current offers.
+previously opened documents reopened in an overlay. The user has accepted
+removing the legacy related-topic choices from this desktop workspace; this does
+not remove the underlying legacy session or CLI semantics.
 
-The latest editorial turn's actionable Oracle results appear in Current Offers
-as numbered, underlined button links; earlier Oracle lists are not retained or
-duplicated in transcript history. Selecting one starts the host-owned ordinary
+Graph nodes are selectable for inspection, not direct offer activation. Only
+host offers associated with a displayed node are actionable in Selected Echo;
+offers omitted from or unresolved in the graph have no separate list. Earlier
+Oracle lists are not retained or duplicated in transcript history. Selecting an
+offer starts the host-owned ordinary
 inquiry `Tell me about {label}`, not a direct source read or pinned evidence. The view
 retains an unfinished prompt draft. Offer buttons are disabled while busy or
 submitting, when the subscription fails, or when editorial capability is
 unavailable or requires recovery; stale selections produce an error.
+Selected Echo offer feedback belongs only to the uninterrupted selection that
+initiated the action. Changing selection or losing it invalidates delayed
+feedback, even if the same node is selected again; a retained selection can
+receive its feedback across graph updates.
 Accepted structured citations appear with their responses and persist in transcript
 history. Citations with both titles are grouped by session-local article identity;
 citations without an identity remain separate, even when titles match. Their
@@ -199,6 +212,11 @@ handoff. They do not establish native input, rendered pixels, accessibility,
 production shutdown, published packaging, live provider compatibility,
 grounding or disclosure safety. Use synthetic fixtures for routine checks;
 real vault use and paid provider calls require explicit authorization.
+Its `CONTRACT workspace panel minimum dimensions passed` checks the sizing
+calculations, not native splitter interaction. The user manually tested and
+accepted splitter behavior; this is not broader native or accessibility verification.
+`CONTRACT research offer feedback selection ownership` checks synthetic selection
+ownership, not end-to-end UI feedback or native interaction.
 
 `src/Scryer.ResearchHarness` provides a separately launched synthetic
 session host and an opt-in Windows native geometry probe of the actual view.
@@ -211,7 +229,7 @@ the harness README; routine checks do not use a vault or provider.
 The view follows transcript and state-panel updates when already near the bottom
 and rebuilds transcript controls. Review accessibility, focus, contrast,
 scaling, long transcripts, view-local state across updates, subscription
-recovery, provider recovery and published builds. The editorial opening turn
-remains planned, not implemented UX. Coordinate changes with the engine and authoring owners.
+recovery, provider recovery and published builds. The static editorial opening
+is implemented; see the invariant trace for its scope. Coordinate changes with the engine and authoring owners.
 See [editorial workflow](editorial-workflow.md), [operations](operations.md),
 [backlog](backlog.md) and [invariants](invariants.md).

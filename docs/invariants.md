@@ -663,6 +663,26 @@ late completion and subsequent retry of the UI-thread-confined ownership helper.
 These do not establish actual layout timing, all asynchronous lifecycle races,
 native input, rendered motion or accessibility.
 
+The desktop's default workspace displays the research diagram and selected echo
+alongside State, Scryer and Input, with resizable panel splitters. Debug controls
+start hidden. Editorial offers are available through graph nodes and selected
+echo, not a separate Current Offers panel. Legacy related-topic choices are no
+longer presented in this workspace, as accepted by the user; underlying legacy
+session and CLI commands are not removed. The graph offers full and recent fit;
+recent fit targets latest-turn citations and current offers. Visual updates can
+trigger automatic recent fitting, subject to viewport interaction and layout
+timing. These display behaviors do not change host offer authorization.
+Selected Echo offer feedback is scoped to the uninterrupted selection that
+initiated the action. A retained selection can receive delayed feedback across
+graph updates, but changing or losing selection invalidates it, even if the
+same node is selected again. `tests/FrontendBoundaryChecks` checks `CONTRACT
+research offer feedback selection ownership` with synthetic selection state;
+it does not exercise end-to-end UI feedback or native interaction.
+`tests/FrontendBoundaryChecks` checks `CONTRACT workspace panel minimum
+dimensions passed` as pure sizing calculations. The user manually tested and
+accepted splitter behavior; broader native input, rendering and accessibility
+remain unverified.
+
 The synthetic `tests/ResearchHarnessChecks` checks the
 scripted fixture's duplicate-title IDs, accepted citation and published offer
 identity, action recording, retained identities, citation refresh, offer expiry,
@@ -697,7 +717,7 @@ historical transcript citations additionally expose structured display labels an
 nullable `ArticleTitle` and `SubsectionTitle`: null denotes unavailable, while a resolved article
 without a heading uses its article title. They are not source identities. Earlier
 Oracle lists are not retained. This is not a secrecy guarantee.
-The view presents the current offers as numbered underlined button links,
+The view presents current offers through the research graph and selected echo,
 preserves the prompt draft, disables them when busy, disconnected or the
 stream has failed, and reports stale IDs. It does not duplicate the Oracle
 list in transcript history. Structured citations in accepted current and historical

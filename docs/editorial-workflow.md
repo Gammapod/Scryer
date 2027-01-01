@@ -38,7 +38,8 @@ superseded by the implementation and invariants.
   Oracle offers, not full packets or raw exceptions. Citations retain their
   display label and nullable article and subsection titles in both current responses
   and transcript history; null denotes unavailable, and an article without a heading
-  uses its title as the subsection title. The view presents offers in Current Offers
+  uses its title as the subsection title. The view presents offers through the
+  research graph and selected echo
   and groups resolved citations by their opaque session-local article identity in
   accepted responses and history. Citations without an identity remain separate;
   citations missing either title remain plain text. Synthetic frontend checks do not

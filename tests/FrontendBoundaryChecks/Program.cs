@@ -10,6 +10,12 @@ if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
 
+if (PanelMinimums.ScryerWidth(7, 18, 4, 18, 8) != 608 ||
+    PanelMinimums.StateHeight(15, 15) < 5 * 15 + 15 ||
+    PanelMinimums.InputHeight(15, 15) < 34 + 15 + 15)
+    throw new Exception("Panel minimums must include the output width, five state lines and the input with busy message.");
+Console.WriteLine("CONTRACT workspace panel minimum dimensions passed");
+
 var graphNode = new EditorialResearchGraphNode(new EditorialResearchNodeId(Guid.NewGuid()),
     "Synthetic article", true, true, true, []);
 if (ResearchGraphWindow.StateLabel(graphNode) != "cited, starting research, current offer" ||
@@ -210,6 +216,30 @@ researchState.MarkStale();
 if (researchState.SelectedId != researchNode.Id || researchState.SelectionExpired || !researchState.Stale)
     throw new Exception("Research view must report stream failure without losing the visible selection.");
 Console.WriteLine("CONTRACT research view selection and stale state passed");
+
+// Feedback from an offer belongs to the uninterrupted selection that started it.
+var feedbackState = new ResearchViewState();
+feedbackState.Apply(researchGraph);
+if (feedbackState.CaptureSelection() is not null)
+    throw new Exception("Offer feedback cannot be associated with an absent selection.");
+feedbackState.Select(researchNode.Id);
+var originalSelection = feedbackState.CaptureSelection();
+feedbackState.Apply(researchGraph with { Nodes = [researchOther, researchNode] });
+if (!feedbackState.IsCurrentSelection(originalSelection))
+    throw new Exception("A retained selection must accept its own delayed feedback.");
+feedbackState.Select(researchOther.Id);
+if (feedbackState.IsCurrentSelection(originalSelection))
+    throw new Exception("Feedback must not appear under another selected echo.");
+feedbackState.Select(researchNode.Id);
+if (feedbackState.IsCurrentSelection(originalSelection))
+    throw new Exception("Returning to an echo must not revive feedback from an earlier selection.");
+var newSelection = feedbackState.CaptureSelection();
+feedbackState.Apply(researchGraph with { Nodes = [researchOther] });
+feedbackState.Apply(researchGraph);
+feedbackState.Select(researchNode.Id);
+if (feedbackState.IsCurrentSelection(newSelection))
+    throw new Exception("An expired selection must not revive its delayed feedback.");
+Console.WriteLine("CONTRACT research offer feedback selection ownership passed");
 
 var detailId = new EditorialResearchNodeId(Guid.NewGuid());
 var detailCitation = new EditorialCitation("Article — Section", "Section")

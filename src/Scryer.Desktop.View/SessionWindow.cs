@@ -72,9 +72,7 @@ public sealed class SessionWindow : Window
     private InquiryActivity? lastBootActivity;
     private readonly Dictionary<(long Turn, EditorialTurnStage Stage), (string State, TextBlock Line)> editorialStageStates = [];
     private readonly HashSet<long> readyEditorialTurns = [];
-    private readonly StackPanel choices = new() { Spacing = 4 };
     private readonly TextBlock offerStatus = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly List<Button> editorialOfferLinks = [];
     private readonly List<Button> citationLinks = [];
     private EditorialOfferId? displayedFirstEditorialOffer;
     private readonly Border documentPanel = new() { IsVisible = false };
@@ -85,17 +83,25 @@ public sealed class SessionWindow : Window
     private IBrush Muted => theme.Muted;
     private IBrush Accent => theme.Accent;
     private readonly Border terminalSurface = new();
+    private readonly Border inputSurface = new();
+    private readonly GridSplitter terminalSplitter = new();
+    private readonly GridSplitter topSplitter = new();
+    private readonly GridSplitter stateScryerSplitter = new();
+    private readonly GridSplitter asterismEchoSplitter = new();
+    private readonly ColumnDefinition leftPanelColumn = new() { Width = new GridLength(1, GridUnitType.Star) };
+    private readonly RowDefinition statePanelRow = new() { Height = new GridLength(1, GridUnitType.Star) };
+    private readonly RowDefinition inputPanelRow = new() { Height = new GridLength(190) };
     private readonly Border stateSurface = new();
-    private readonly Border offersSurface = new();
     private readonly TextBlock heading = new();
     private readonly TextBlock terminalHeading = new();
+    private readonly TextBlock inputHeading = new();
     private readonly TextBlock stateHeading = new();
     private readonly TextBlock turnHeading = new();
-    private readonly TextBlock offersHeading = new();
     private readonly TextBlock documentHeading = new();
     private readonly TextBlock documentSubtitle = new();
     private readonly Button closeDocument = new() { Content = "CLOSE  [×]", HorizontalAlignment = HorizontalAlignment.Right };
     private readonly ComboBox themePicker = new();
+    private readonly CheckBox showDebug = new() { Content = "Show debug controls", IsChecked = false };
     private InquirySnapshot? latestSnapshot;
     private bool streamFailed;
     private ResearchView? researchView;
@@ -124,7 +130,14 @@ public sealed class SessionWindow : Window
     public SessionWindow(IInquirySession session)
     {
         this.session = session;
+        // Keep a dedicated scrollbar gutter without Fluent's wide hover treatment.
+        Resources["ScrollBarSize"] = 8d;
+        Resources["ScrollBarButtonArrowIconFontSize"] = 0d;
         terminalInput.Classes.Add("terminal-prompt-input");
+        Styles.Add(new Style(x => x.OfType<ScrollViewer>())
+        {
+            Setters = { new Setter(ScrollViewer.AllowAutoHideProperty, false) }
+        });
         Styles.Add(new Style(x => x.OfType<TextBox>().Class("terminal-prompt-input"))
         {
             Setters =
@@ -193,6 +206,8 @@ public sealed class SessionWindow : Window
                 settingsPanel.Focus();
             };
         }
+        DockPanel.SetDock(showDebug, Dock.Right);
+        headerRow.Children.Add(showDebug);
         headerRow.Children.Add(heading);
         header.Children.Add(headerRow);
         DockPanel.SetDock(header, Dock.Top);
@@ -214,8 +229,6 @@ public sealed class SessionWindow : Window
         debugHeading.Children.Add(new TextBlock { Text = "PLAYER THEME:", Foreground = InterfaceThemes.DebugText, VerticalAlignment = VerticalAlignment.Center });
         debugHeading.Children.Add(themePicker);
         debugHeading.Children.Add(metricsButton);
-        var graphButton = new Button { Content = "Recent research" };
-        debugHeading.Children.Add(graphButton);
         if (session is IEditorialExportSession exportSession)
         {
             var exportButton = new Button { Content = "Export session" };
@@ -224,13 +237,14 @@ public sealed class SessionWindow : Window
         }
         var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
         var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
-            BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0), Child = debugContent };
+            BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0),
+            IsVisible = false, Child = debugContent };
+        showDebug.IsCheckedChanged += (_, _) => debugArea.IsVisible = showDebug.IsChecked == true;
         DockPanel.SetDock(debugArea, Dock.Bottom);
         top.Children.Add(debugArea);
-        var columns = new Grid { ColumnDefinitions = new ColumnDefinitions("2*,*"), ColumnSpacing = 12 };
-        terminalSurface.Padding = new Thickness(18);
+        terminalSurface.Padding = new Thickness(18, 9, 4, 9);
         transcriptScroll.Content = conversation;
-        var terminalPromptRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 14, 0, 0) };
+        var terminalPromptRow = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(terminalPrompt, Dock.Left);
         terminalPromptRow.Children.Add(terminalPrompt);
         var terminalEntry = new Grid();
@@ -242,18 +256,22 @@ public sealed class SessionWindow : Window
         terminalPromptRow.Background = Brushes.Transparent;
         var terminalLayout = new DockPanel { LastChildFill = true };
         terminalHeading.Text = "◈  SCRYER"; terminalHeading.FontWeight = FontWeight.Bold;
-        terminalHeading.Margin = new Thickness(0, 0, 0, 12);
+        terminalHeading.Margin = new Thickness(0, 0, 0, 6);
         DockPanel.SetDock(terminalHeading, Dock.Top);
         terminalLayout.Children.Add(terminalHeading);
-        var terminalFooter = new StackPanel { Children = { terminalBusy, terminalPromptRow } };
-        DockPanel.SetDock(terminalFooter, Dock.Bottom);
-        terminalLayout.Children.Add(terminalFooter);
         terminalLayout.Children.Add(transcriptScroll);
         terminalSurface.Child = terminalLayout;
+        inputHeading.Text = "◈  INPUT"; inputHeading.FontWeight = FontWeight.Bold;
+        inputSurface.Padding = new Thickness(18, 9, 4, 9);
+        inputSurface.Child = new StackPanel { Spacing = 8, Children = { inputHeading, terminalPromptRow, terminalBusy } };
+        terminalSplitter.HorizontalAlignment = HorizontalAlignment.Stretch;
+        terminalSplitter.VerticalAlignment = VerticalAlignment.Stretch;
+        terminalSplitter.ResizeDirection = GridResizeDirection.Rows;
+        terminalSplitter.Opacity = 0.45;
+        Avalonia.Automation.AutomationProperties.SetName(terminalSplitter, "Resize terminal and input panels");
         stateHeading.Text = "◈  STATE"; stateHeading.FontWeight = FontWeight.Bold;
-        offersHeading.Text = "◈  FURTHER EXPLORATION"; offersHeading.FontWeight = FontWeight.Bold; offersHeading.Margin = new Thickness(0, 12, 0, 0);
-        stateSurface.Padding = new Thickness(18);
-        var stateHeader = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 12) };
+        stateSurface.Padding = new Thickness(18, 9, 4, 9);
+        var stateHeader = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 6) };
         DockPanel.SetDock(turnHeading, Dock.Right);
         stateHeader.Children.Add(turnHeading);
         stateHeader.Children.Add(stateHeading);
@@ -263,29 +281,57 @@ public sealed class SessionWindow : Window
         stateLayout.Children.Add(stateHeader);
         stateLayout.Children.Add(stateScroll);
         stateSurface.Child = stateLayout;
-        offersSurface.Padding = new Thickness(18);
-        offersSurface.Child = new ScrollViewer { Content = new StackPanel { Spacing = 12, Children = { offersHeading, choices, offerStatus } } };
-        var rightPanels = new Grid { RowDefinitions = new RowDefinitions("2*,*"), RowSpacing = 12 };
-        rightPanels.Children.Add(stateSurface);
-        Grid.SetRow(offersSurface, 1);
-        rightPanels.Children.Add(offersSurface);
-        Grid.SetColumn(rightPanels, 1);
-        columns.Children.Add(terminalSurface); columns.Children.Add(rightPanels);
-        researchView = new ResearchView(() =>
+        researchView = new ResearchView(() => { },
+            question => SubmitEditorialTurn(question), SelectEditorialOffer, theme, showClose: false);
+        void ConfigureColumnSplitter(GridSplitter splitter, string name, Grid grid, int column)
         {
-            researchView!.IsVisible = false;
-            rightPanels.IsVisible = true;
-            columns.ColumnDefinitions = new ColumnDefinitions("2*,*");
-        }, question => SubmitEditorialTurn(question), SelectEditorialOffer, theme) { IsVisible = false };
-        Grid.SetColumn(researchView, 1);
-        columns.Children.Add(researchView);
-        graphButton.Click += (_, _) =>
-        {
-            rightPanels.IsVisible = false;
-            researchView.IsVisible = true;
-            columns.ColumnDefinitions = new ColumnDefinitions("*,*");
-        };
-        top.Children.Add(columns);
+            splitter.HorizontalAlignment = HorizontalAlignment.Stretch;
+            splitter.VerticalAlignment = VerticalAlignment.Stretch;
+            splitter.ResizeDirection = GridResizeDirection.Columns;
+            splitter.Opacity = 0.45;
+            Avalonia.Automation.AutomationProperties.SetName(splitter, name);
+            Grid.SetColumn(splitter, column);
+            grid.Children.Add(splitter);
+        }
+        var upperPanels = new Grid { ColumnDefinitions = new ColumnDefinitions { leftPanelColumn,
+            new ColumnDefinition(new GridLength(12)), new ColumnDefinition(new GridLength(1, GridUnitType.Star)) } };
+        upperPanels.ColumnDefinitions[2].MinWidth = 100;
+        var leftPanels = new Grid { RowDefinitions = new RowDefinitions { statePanelRow,
+            new RowDefinition(new GridLength(12)), new RowDefinition(new GridLength(2, GridUnitType.Star)),
+            new RowDefinition(new GridLength(12)), inputPanelRow } };
+        leftPanels.RowDefinitions[2].MinHeight = 80;
+        leftPanels.Children.Add(stateSurface);
+        stateScryerSplitter.HorizontalAlignment = HorizontalAlignment.Stretch;
+        stateScryerSplitter.VerticalAlignment = VerticalAlignment.Stretch;
+        stateScryerSplitter.ResizeDirection = GridResizeDirection.Rows;
+        stateScryerSplitter.Opacity = 0.45;
+        Avalonia.Automation.AutomationProperties.SetName(stateScryerSplitter, "Resize state and Scryer panels");
+        Grid.SetRow(stateScryerSplitter, 1);
+        leftPanels.Children.Add(stateScryerSplitter);
+        Grid.SetRow(terminalSurface, 2);
+        leftPanels.Children.Add(terminalSurface);
+        Grid.SetRow(terminalSplitter, 3);
+        leftPanels.Children.Add(terminalSplitter);
+        Grid.SetRow(inputSurface, 4);
+        leftPanels.Children.Add(inputSurface);
+        upperPanels.Children.Add(leftPanels);
+        ConfigureColumnSplitter(topSplitter, "Resize left and right panels", upperPanels, 1);
+        var rightPanels = new Grid { RowDefinitions = new RowDefinitions("*,12,190") };
+        rightPanels.RowDefinitions[0].MinHeight = 80;
+        rightPanels.RowDefinitions[2].MinHeight = 80;
+        rightPanels.Children.Add(researchView);
+        asterismEchoSplitter.HorizontalAlignment = HorizontalAlignment.Stretch;
+        asterismEchoSplitter.VerticalAlignment = VerticalAlignment.Stretch;
+        asterismEchoSplitter.ResizeDirection = GridResizeDirection.Rows;
+        asterismEchoSplitter.Opacity = 0.45;
+        Avalonia.Automation.AutomationProperties.SetName(asterismEchoSplitter, "Resize asterism and selected echo panels");
+        Grid.SetRow(asterismEchoSplitter, 1);
+        rightPanels.Children.Add(asterismEchoSplitter);
+        Grid.SetRow(researchView.SelectedEchoPanel, 2);
+        rightPanels.Children.Add(researchView.SelectedEchoPanel);
+        Grid.SetColumn(rightPanels, 2);
+        upperPanels.Children.Add(rightPanels);
+        top.Children.Add(upperPanels);
         closeDocument.Click += (_, _) => documentPanel.IsVisible = false;
         var documentLayout = new DockPanel { LastChildFill = true };
         var documentHeader = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 18) };
@@ -332,6 +378,9 @@ public sealed class SessionWindow : Window
             if (latestSnapshot is not null) Render(latestSnapshot);
         };
         ApplyTheme();
+        // Initial sizing only: subsequent theme changes must not undo manual resizing.
+        statePanelRow.Height = new GridLength(statePanelRow.MinHeight);
+        inputPanelRow.Height = new GridLength(inputPanelRow.MinHeight);
         send.Click += async (_, _) => await Submit();
         input.KeyDown += async (_, e) =>
         {
@@ -431,6 +480,7 @@ public sealed class SessionWindow : Window
     {
         if (editorialSubmitting || streamFailed) return;
         editorialSubmitting = true;
+        var initiatingSelection = fromOffer ? researchView?.CaptureSelection() : null;
         if (fromOffer)
         {
             offerStatus.Text = "";
@@ -507,7 +557,7 @@ public sealed class SessionWindow : Window
         finally
         {
             editorialSubmitting = false;
-            if (fromOffer) researchView?.SetActionMessage(offerStatus.Text ?? "");
+            if (fromOffer) researchView?.SetActionMessageForSelection(offerStatus.Text ?? "", initiatingSelection);
             UpdateEditorialInputState();
             if (metricsPanel.IsVisible) RefreshMetrics();
         }
@@ -705,8 +755,6 @@ public sealed class SessionWindow : Window
             Dispatcher.UIThread.Post(() => transcriptScroll.ScrollToEnd());
         if (followState)
             Dispatcher.UIThread.Post(() => stateScroll.ScrollToEnd());
-        choices.Children.Clear();
-        editorialOfferLinks.Clear();
         var firstOffer = snapshot.EditorialTurn is { OracleOffers.IsDefaultOrEmpty: false } turnWithOffers
             ? turnWithOffers.OracleOffers[0].Id : (EditorialOfferId?)null;
         if (displayedFirstEditorialOffer != firstOffer)
@@ -714,24 +762,6 @@ public sealed class SessionWindow : Window
             displayedFirstEditorialOffer = firstOffer;
             offerStatus.Text = "";
         }
-        if (snapshot.EditorialTurn is { OracleOffers.IsDefaultOrEmpty: false } editorialOffers)
-        {
-            for (var i = 0; i < editorialOffers.OracleOffers.Length; i++)
-            {
-                var link = EditorialResponsePresentation.OracleLink(editorialOffers.OracleOffers[i], i + 1,
-                    theme, false, SelectEditorialOffer);
-                editorialOfferLinks.Add(link);
-                choices.Children.Add(link);
-            }
-        }
-        if (snapshot.RelatedTopics is { } related)
-            for (var i = 0; i < related.Titles.Length; i++)
-            {
-                var number = i + 1;
-                var button = new Button { Content = related.Titles[i], IsEnabled = send.IsEnabled, Foreground = Ink, Background = theme.Button };
-                button.Click += async (_, _) => await Select(() => session.SelectRelatedTopicAsync(related.Id, number));
-                choices.Children.Add(button);
-            }
         UpdateOracleLinks();
         AppliedRevision = snapshot.Revision;
     }
@@ -935,7 +965,11 @@ public sealed class SessionWindow : Window
     private void ApplyTheme()
     {
         Background = theme.Background; Foreground = theme.Text; FontFamily = theme.Font;
-        terminalSurface.Background = theme.Terminal; stateSurface.Background = offersSurface.Background = theme.State;
+        UpdatePanelMinimums();
+        showDebug.Foreground = theme.Text;
+        terminalSurface.Background = inputSurface.Background = theme.Terminal; stateSurface.Background = theme.State;
+        terminalSplitter.Background = topSplitter.Background = stateScryerSplitter.Background =
+            asterismEchoSplitter.Background = theme.Muted;
         terminalInput.Background = theme.Terminal; terminalInput.BorderBrush = theme.Terminal;
         terminalInput.Foreground = theme.Text; terminalPlaceholder.Foreground = theme.Muted;
         terminalCursor.Foreground = theme.Accent;
@@ -943,7 +977,7 @@ public sealed class SessionWindow : Window
         terminalCursor.FontFamily = theme.Font;
         terminalInput.CaretBrush = Brushes.Transparent;
         terminalInput.CaretBrush = theme.Accent; terminalPrompt.Foreground = theme.Accent;
-        heading.Foreground = terminalHeading.Foreground = stateHeading.Foreground = offersHeading.Foreground = documentHeading.Foreground = theme.Accent;
+        heading.Foreground = terminalHeading.Foreground = inputHeading.Foreground = stateHeading.Foreground = documentHeading.Foreground = theme.Accent;
         turnHeading.Foreground = documentSubtitle.Foreground = theme.Muted;
         offerStatus.Foreground = theme.Muted;
         documentPanel.Background = theme.Document; documentPanel.BorderBrush = theme.Accent;
@@ -952,6 +986,23 @@ public sealed class SessionWindow : Window
         metricsClose.Background = metricsRefresh.Background = theme.Button;
         closeDocument.Foreground = theme.Text; closeDocument.Background = theme.Button;
         researchView?.ApplyTheme(theme);
+    }
+
+    private void UpdatePanelMinimums()
+    {
+        var typeface = new Typeface(theme.Font);
+        double Width(string text, double size) => new FormattedText(text, CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, typeface, size, theme.Text).WidthIncludingTrailingWhitespace;
+        double Height(string text, double size) => new FormattedText(text, CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, typeface, size, theme.Text).Height;
+        var widest = Enumerable.Range(32, 95).Max(c => Width(((char)c).ToString(), transcriptScroll.FontSize));
+        leftPanelColumn.MinWidth = PanelMinimums.ScryerWidth(widest, 18, 4, 18, 8);
+        statePanelRow.MinHeight = PanelMinimums.StateHeight(
+            Height("Ag", stateScroll.FontSize), Height("STATE", stateHeading.FontSize));
+        inputPanelRow.MinHeight = PanelMinimums.InputHeight(
+            Height("INPUT", inputHeading.FontSize), Height(terminalBusy.Text ?? "", terminalBusy.FontSize));
+        MinWidth = Math.Max(700, leftPanelColumn.MinWidth + 100 + 12 + 48);
+        MinHeight = Math.Max(450, statePanelRow.MinHeight + inputPanelRow.MinHeight + 80 + 24 + 150);
     }
 
     private void UpdateProviderLabel()
@@ -991,7 +1042,7 @@ public sealed class SessionWindow : Window
         var enabled = EditorialResponsePresentation.OracleOffersEnabled(streamFailed, editorialSubmitting,
             latestSnapshot?.Activity, capability);
         researchView?.SetActionsEnabled(enabled);
-        foreach (var link in editorialOfferLinks.Concat(citationLinks))
+        foreach (var link in citationLinks)
         {
             link.IsEnabled = enabled;
             link.Opacity = enabled ? 1.0 : 0.6;

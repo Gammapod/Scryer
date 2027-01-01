@@ -14,11 +14,17 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `6f82e03` — research graph UX and cleanup.
+**Latest existing commit:** `53e4c6e` — Auto-zoom.
 
 ## Now
 
 ### User-prioritized graph follow-up
+
+The current workspace places State, Scryer and Input alongside the research
+asterism and selected echo. The user manually tested and accepted its splitters,
+and accepted removal of legacy related-topic choices from the desktop view.
+Broader native and accessibility verification remains open. Changes at this
+checkpoint are not yet a commit.
 
 1. Simplify the citation API: the view now consumes host-projected
    `ResolvedCitations` rather than joining runner turns to the transcript.
@@ -94,7 +100,7 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Selectable editorial Oracle follow-ups
 
-- Evaluate the implemented Oracle follow-up controls, especially accessibility,
+- Evaluate the implemented graph and selected-echo Oracle follow-up controls, especially accessibility,
   disclosure, focus and real rendering; the opening has no Oracle suggestions.
   A selected topic is an ordinary inquiry, not a direct file lookup or a
   guaranteed evidence source. Evaluate ranking and usefulness separately.
