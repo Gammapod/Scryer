@@ -74,7 +74,7 @@ public sealed class ResearchView : UserControl
         this.askCitation = askCitation;
         this.selectOffer = selectOffer;
         this.theme = theme;
-        diagram = new ResearchDiagram(SelectNode, theme);
+        diagram = new ResearchDiagram(SelectNode, SearchNode, theme);
         var header = new DockPanel { LastChildFill = true };
         closeButton.Click += (_, _) => close();
         closeButton.IsVisible = showClose;
@@ -188,6 +188,14 @@ public sealed class ResearchView : UserControl
         state.Select(id);
         diagram.Select(state.SelectedId);
         Refresh(false);
+    }
+
+    private async void SearchNode(EditorialResearchNodeId id)
+    {
+        if (!actionsEnabled || state.Stale || state.SelectedId != id) return;
+        var node = state.Graph?.Nodes.FirstOrDefault(n => n.Id == id);
+        if (node is null || string.IsNullOrWhiteSpace(node.Title)) return;
+        await askCitation(ResearchNodePresentation.SearchInquiry(node.Title));
     }
 
     public void ApplyTheme(InterfaceTheme value)

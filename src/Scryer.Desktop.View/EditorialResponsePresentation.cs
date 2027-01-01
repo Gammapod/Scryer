@@ -70,7 +70,10 @@ public static class EditorialResponsePresentation
 
     public static string? CitationInquiry(EditorialCitation citation) =>
         string.IsNullOrWhiteSpace(citation.ArticleTitle) || string.IsNullOrWhiteSpace(citation.SubsectionTitle)
-            ? null : $"Tell me more about {citation.ArticleTitle}: {citation.SubsectionTitle}";
+            ? null
+            : string.Equals(citation.ArticleTitle, citation.SubsectionTitle, StringComparison.Ordinal)
+                ? ResearchNodePresentation.SearchInquiry(citation.ArticleTitle)
+                : $"Tell me more about {citation.ArticleTitle}: {citation.SubsectionTitle}";
 
     public static Button CitationLink(EditorialCitation citation, string display, InterfaceTheme theme,
         bool enabled, Func<string, Task> activate, bool bracketDisplay = true)

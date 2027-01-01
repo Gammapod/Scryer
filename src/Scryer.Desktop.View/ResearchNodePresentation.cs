@@ -5,6 +5,8 @@ namespace Scryer.Desktop.View;
 
 public static class ResearchNodePresentation
 {
+    public static string SearchInquiry(string title) => $"Tell me about {title}";
+
     // Suggestions remain connected in the model and layout, but not on the diagram.
     public static bool ShowConnection(EditorialResearchGraphNode from, EditorialResearchGraphNode to) =>
         !from.Suggested && !to.Suggested;

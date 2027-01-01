@@ -23,6 +23,10 @@ if (ResearchGraphWindow.StateLabel(graphNode) != "cited, starting research, curr
     throw new Exception("Research graph must distinguish citations, opening research and current offers.");
 Console.WriteLine("CONTRACT research graph state labels passed");
 
+if (ResearchNodePresentation.SearchInquiry(graphNode.Title) != "Tell me about Synthetic article")
+    throw new Exception("A graph node search must use the displayed article title as an ordinary inquiry.");
+Console.WriteLine("CONTRACT research node inquiry presentation passed");
+
 var ordinaryNode = graphNode with { Suggested = false };
 if (!ResearchNodePresentation.ShowConnection(ordinaryNode, ordinaryNode) ||
     ResearchNodePresentation.ShowConnection(graphNode, ordinaryNode) ||
@@ -483,6 +487,20 @@ if (ToolTip.GetTip(amberLink) is not ToolTip amberTip ||
     amberTip.Content is not TextBlock amberText || amberText.FontFamily != InterfaceThemes.Player[1].Font)
     throw new Exception("Inquiry hints must use the selected player theme.");
 Console.WriteLine("CONTRACT citation link inquiry matches its hint passed");
+
+var openingQueries = new List<string>();
+var openingCitation = new EditorialCitation("Aethernet", "Aethernet")
+    { ArticleTitle = "Aethernet", ArticleId = graphNode.Id };
+var openingLink = EditorialResponsePresentation.CitationLink(openingCitation, "Aethernet",
+    InterfaceThemes.Player[0], true, query => { openingQueries.Add(query); return Task.CompletedTask; });
+openingLink.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+var openingItems = ResearchCitationPresentation.Items(graphNode with { ResolvedCitations = [openingCitation] });
+if (ToolTip.GetTip(openingLink) is not ToolTip { Content: TextBlock { Text: "Ask: Tell me about Aethernet" } } ||
+    !openingQueries.SequenceEqual(["Tell me about Aethernet"]) ||
+    openingItems.Count != 1 || openingItems[0].Text != "Tell me about Aethernet" ||
+    EditorialResponsePresentation.CitationInquiry(new EditorialCitation("Missing", null) { ArticleTitle = "Missing" }) is not null)
+    throw new Exception("Matching article and subsection titles must use the article inquiry in transcript and research.");
+Console.WriteLine("CONTRACT article-level citation inquiry passed");
 
 var researchQueries = new List<string>();
 var researchCitation = new EditorialCitation("Article — Section", "Section") { ArticleTitle = "Article" };

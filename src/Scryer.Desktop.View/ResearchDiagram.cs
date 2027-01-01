@@ -35,6 +35,7 @@ internal sealed class ResearchVertex(EditorialResearchGraphNode node) : VertexBa
     public EditorialResearchGraphNode Node { get; set; } = node;
     public string Label => $"{Node.Title}, {ResearchGraphWindow.StateLabel(Node)}" +
         (Node.Cited ? $", {ResearchNodePresentation.RecencyLabel(Node.CitationRecencyPackets)}" : "");
+    public string Hint => $"{Label}\nDouble-click to search: {ResearchNodePresentation.SearchInquiry(Node.Title)}";
     public override string ToString() => Node.Title;
 }
 
@@ -307,6 +308,8 @@ internal sealed class ResearchGraphControlFactory : GraphControlFactory
 public sealed class ResearchDiagram : UserControl
 {
     private readonly Action<EditorialResearchNodeId> select;
+    private readonly Action<EditorialResearchNodeId> search;
+    private EditorialResearchNodeId? previousPressedNode;
     private readonly ZoomControl zoom = new()
     {
         AllowZoomingWithoutCtrl = true, IsAnimationEnabled = false,
@@ -347,9 +350,10 @@ public sealed class ResearchDiagram : UserControl
     private int viewportInteractionRevision;
     private int automaticFitInteractionRevision;
 
-    public ResearchDiagram(Action<EditorialResearchNodeId> select, InterfaceTheme theme)
+    public ResearchDiagram(Action<EditorialResearchNodeId> select, Action<EditorialResearchNodeId> search, InterfaceTheme theme)
     {
         this.select = select;
+        this.search = search;
         this.theme = theme;
         static void HideWhenEmpty(TextBlock block)
         {
@@ -431,6 +435,7 @@ public sealed class ResearchDiagram : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             attached = false;
+            previousPressedNode = null;
             CancelFitAnimation();
             pointerRoot?.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
             pointerRoot = null;
@@ -529,7 +534,7 @@ public sealed class ResearchDiagram : UserControl
     private void ConfigureVertex(ResearchArea owner, ResearchVertex node, VertexControl vertex)
     {
         AutomationProperties.SetName(vertex, node.Label.Replace("\n", ", "));
-        ToolTip.SetTip(vertex, node.Label);
+        ToolTip.SetTip(vertex, node.Hint);
         vertex.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             if (!attached || !ReferenceEquals(area, owner)) return;
@@ -548,7 +553,16 @@ public sealed class ResearchDiagram : UserControl
             if (attached && ReferenceEquals(area, owner) &&
                 owner.VertexList.TryGetValue(node, out var current) && ReferenceEquals(current, vertex) &&
                 graph is not null && graph.Nodes.Any(n => n.Id == node.Id))
+            {
                 select(node.Id);
+                if (e.GetCurrentPoint(vertex).Properties.IsLeftButtonPressed)
+                {
+                    var activate = e.ClickCount == 2 && previousPressedNode == node.Id;
+                    previousPressedNode = node.Id;
+                    if (activate) search(node.Id);
+                }
+                else previousPressedNode = null;
+            }
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         vertex.AddHandler(InputElement.PointerCaptureLostEvent, (_, e) => OnCaptureLost(e.Pointer),
             RoutingStrategies.Direct, handledEventsToo: true);
@@ -599,7 +613,7 @@ public sealed class ResearchDiagram : UserControl
                 node.Node = item;
                 var control = owner.VertexList[node];
                 AutomationProperties.SetName(control, node.Label);
-                ToolTip.SetTip(control, node.Label);
+                ToolTip.SetTip(control, node.Hint);
             }
             ApplySelection(false);
             return;
@@ -686,7 +700,7 @@ public sealed class ResearchDiagram : UserControl
                 if (old.Title != item.Title || old.StartingResearch != item.StartingResearch || old.Suggested != item.Suggested)
                     factory.RefreshVertex(control);
                 AutomationProperties.SetName(control, existing.Label);
-                ToolTip.SetTip(control, existing.Label);
+                ToolTip.SetTip(control, existing.Hint);
                 continue;
             }
             var vertex = new ResearchVertex(item);
