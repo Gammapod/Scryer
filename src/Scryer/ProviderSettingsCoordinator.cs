@@ -90,7 +90,7 @@ public interface IPreparedProvider : IDisposable
 // All access to the enclosed session and backend must go through this wrapper.
 // Calls are rejected while another action/settings operation is in progress.
 public sealed class ProviderSettingsCoordinator(IInquirySession session, IProviderSettingsBackend backend, TimeSpan? proposalLifetime = null, SavedProviderPlatform? platform = null)
-    : IInquirySession, IEditorialInquirySession, IEditorialMetricsSession, IEditorialExportSession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
+    : IInquirySession, IEditorialInquirySession, IEditorialMetricsSession, IEditorialExportSession, IApplicationVersionSession, IProviderSettings, IProviderSettingsSession, IProviderRemovalCoordinator, IProviderSetupCoordinator, IProviderModelChangeCoordinator, IProviderConnectionCoordinator, IProviderDiscoveryCoordinator, IDisposable, IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly object sync = new();
@@ -122,6 +122,7 @@ public sealed class ProviderSettingsCoordinator(IInquirySession session, IProvid
             () => new SavedProviderCapabilities(this, providerPlatform));
 
     public InquiryView Attach() => session.Attach();
+    public string? ApplicationVersion => (session as IApplicationVersionSession)?.ApplicationVersion;
     public EditorialMetricsSnapshot EditorialMetrics =>
         session is IEditorialMetricsSession metrics ? metrics.EditorialMetrics : new(false, 0, [], null, null);
     public EditorialExportSnapshot ExportSnapshot =>

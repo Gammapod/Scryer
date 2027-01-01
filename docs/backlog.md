@@ -18,6 +18,10 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Now
 
+- The optional session application-version contract is implemented and covered
+  by offline desktop host checks; frontend presentation and packaged version
+  metadata remain to be verified separately.
+
 ### User-prioritized graph follow-up
 
 The current workspace places State, Scryer and Input alongside the research

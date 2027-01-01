@@ -53,6 +53,12 @@ try
         "offline startup requires package approval");
     await using (var offline = DesktopInquiryHost.StartOffline(package.Path, true))
     {
+        var expectedVersion = typeof(Shell).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
+            ?? typeof(Shell).Assembly.GetName().Version?.ToString();
+        Check(offline.Session is IApplicationVersionSession versioned && versioned.ApplicationVersion == expectedVersion,
+            "offline session exposes application informational version");
         using var offlineView = offline.Session.Attach();
         Check(offlineView.Initial.EditorialTurn is { Turn: 0, IsStaticOpening: true } opening &&
             opening.OracleOffers.IsEmpty && opening.Responses.Single().EditorialCitations.Single().ArticleTitle == "Lantern" &&
@@ -351,6 +357,12 @@ try
         var windowsDirectory = Path.Combine(root, "empty-windows-settings");
         await using (var windowsHost = DesktopInquiryHost.StartOfflineWithSavedSettings(package.Path, true, windowsDirectory))
         {
+            Check(windowsHost.Session is IApplicationVersionSession versioned &&
+                versioned.ApplicationVersion == (typeof(Shell).Assembly
+                    .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                    .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
+                    ?? typeof(Shell).Assembly.GetName().Version?.ToString()),
+                "settings session forwards application informational version");
             Check(windowsHost.Capabilities is not null && windowsHost.Settings!.Snapshot().Active is null,
                 "Windows settings factory starts offline with synthetic empty directory");
             Check(await ProbeLeaseAsync(windowsDirectory) == "busy",

@@ -4,6 +4,18 @@ namespace Scryer.Desktop.View;
 
 public static class ProviderMenuPresentation
 {
+    public static string? OfflineWarning(ProviderCapabilitiesSnapshot snapshot) =>
+        snapshot.RecoveryRequired ? "Warning: Provider recovery required. Remain offline and seek independent review." :
+        snapshot.Active is null ? "Warning: Scryer offline. Configure provider settings first." : null;
+
+    public static string? OfflineWarningWithoutSettings(EditorialCapabilityStatus? capability) => capability switch
+    {
+        EditorialCapabilityStatus.Available => null,
+        EditorialCapabilityStatus.Unavailable => "Warning: Editorial inquiries unavailable. Provider settings are unavailable in this session.",
+        EditorialCapabilityStatus.RecoveryRequired => "Warning: Provider recovery required. Remain offline and seek independent review.",
+        _ => "Warning: Provider status unavailable."
+    };
+
     public static string DiscoveryPrompt(ModelDiscoveryDisclosure disclosure)
     {
         var credentials = disclosure.Provider.Equals("chatgpt", StringComparison.OrdinalIgnoreCase)

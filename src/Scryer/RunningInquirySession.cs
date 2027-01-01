@@ -6,8 +6,12 @@ namespace Scryer;
 
 // The factory supplies a fresh, exclusively owned shell with this session's sink.
 // The host still owns provider choice, authorization and any package lifetime.
-public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySession, IEditorialMetricsSession, IEditorialExportSession
+public sealed class RunningInquirySession : IInquirySession, IEditorialInquirySession, IEditorialMetricsSession, IEditorialExportSession, IApplicationVersionSession
 {
+    public string? ApplicationVersion =>
+        typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion
+        ?? typeof(Shell).Assembly.GetName().Version?.ToString();
     private readonly object gate = new();
     private readonly Shell shell;
     private readonly List<ChannelWriter<InquirySnapshot>> writers = [];

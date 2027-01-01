@@ -10,6 +10,27 @@ if (!references.Any(r => r.Name == "Scryer.Contracts") || references.Any(r => r.
     throw new Exception("View must reference the contract, not the engine.");
 Console.WriteLine("CONTRACT frontend view excludes engine passed");
 
+if (SessionWindow.ApplicationVersionHeading("1.2.3+build.42") != "SCRYER / 1.2.3+build.42" ||
+    SessionWindow.ApplicationVersionHeading(null) != "SCRYER / VERSION UNAVAILABLE" ||
+    SessionWindow.ApplicationVersionHeading("  ") != "SCRYER / VERSION UNAVAILABLE")
+    throw new Exception("The header must use the full host-provided application version or an unavailable fallback.");
+Console.WriteLine("CONTRACT application version heading passed");
+
+var failureTurn = new EditorialTurnView(42, EditorialTurnStatus.Failed, [], []);
+if (EditorialFailurePresentation.Message(failureTurn, EditorialCapabilityStatus.Available) !=
+        "Turn failed. See State for details; you can try again when ready." ||
+    EditorialFailurePresentation.Message(failureTurn, EditorialCapabilityStatus.RecoveryRequired) !=
+        "Turn failed. Provider recovery is required; remain offline and seek independent review." ||
+    EditorialFailurePresentation.Message(failureTurn with { Status = EditorialTurnStatus.Running },
+        EditorialCapabilityStatus.Available) is not null ||
+    EditorialFailurePresentation.Message(failureTurn with { Status = EditorialTurnStatus.Partial },
+        EditorialCapabilityStatus.Available) is not null ||
+    EditorialFailurePresentation.Message(failureTurn with { Status = EditorialTurnStatus.Partial,
+        Stages = [new(EditorialTurnStage.Scry, EditorialTurnStageStatus.Failed, "provider_failure")] },
+        EditorialCapabilityStatus.Available) is null)
+    throw new Exception("Editorial failure feedback must distinguish failures, partial failures, recovery and running turns.");
+Console.WriteLine("CONTRACT editorial failure feedback passed");
+
 if (PanelMinimums.ScryerWidth(7, 18, 4, 18, 8) != 608 ||
     PanelMinimums.StateHeight(15, 15) < 5 * 15 + 15 ||
     PanelMinimums.InputHeight(15, 15) < 34 + 15 + 15)
@@ -594,6 +615,15 @@ if (InterfaceThemes.Player.Length < 2 ||
 Console.WriteLine("CONTRACT player and debug theme sets passed");
 
 var offline = new ProviderCapabilitiesSnapshot([], null);
+if (ProviderMenuPresentation.OfflineWarning(offline) != "Warning: Scryer offline. Configure provider settings first." ||
+    ProviderMenuPresentation.OfflineWarning(new ProviderCapabilitiesSnapshot([], new("openrouter", "model"))) is not null ||
+    ProviderMenuPresentation.OfflineWarning(offline with { RecoveryRequired = true }) !=
+        "Warning: Provider recovery required. Remain offline and seek independent review." ||
+    ProviderMenuPresentation.OfflineWarningWithoutSettings(EditorialCapabilityStatus.Unavailable) !=
+        "Warning: Editorial inquiries unavailable. Provider settings are unavailable in this session." ||
+    ProviderMenuPresentation.OfflineWarningWithoutSettings(EditorialCapabilityStatus.Available) is not null ||
+    ProviderMenuPresentation.OfflineWarningWithoutSettings(null) != "Warning: Provider status unavailable.")
+    throw new Exception("Provider header must distinguish offline, active and recovery-required status.");
 var discoveryDisclosure = new ModelDiscoveryDisclosure("chatgpt", "OpenAI", ["credential", "network address"],
     true, true, true, true);
 if (ProviderMenuPresentation.DiscoveryPrompt(discoveryDisclosure) !=

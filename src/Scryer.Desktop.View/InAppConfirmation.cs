@@ -80,6 +80,12 @@ internal static class InAppConfirmation
         cancel.Click += (_, _) => Finish(false);
         close.Click += (_, _) => Finish(false);
         confirm.Click += (_, _) => Finish(true);
+        overlay.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (!ReferenceEquals(e.Source, overlay)) return;
+            e.Handled = true;
+            Finish(false);
+        }, RoutingStrategies.Bubble);
         overlay.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Escape) { e.Handled = true; Finish(false); return; }

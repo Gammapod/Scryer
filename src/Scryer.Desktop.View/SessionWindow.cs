@@ -51,6 +51,9 @@ public sealed class SessionWindow : Window
     };
     private readonly Button send = new() { Content = "Submit" };
     private readonly Button providerSettings = new() { Content = "Provider settings" };
+    private readonly Button menuButton = new() { Content = "Menu" };
+    private Grid? menuOverlay;
+    private readonly List<(Control Control, bool Enabled)> menuDisabled = [];
     private readonly TextBlock status = new();
     private readonly StackPanel conversation = new() { Spacing = 10 };
     private readonly ScrollViewer transcriptScroll = new();
@@ -93,6 +96,7 @@ public sealed class SessionWindow : Window
     private readonly RowDefinition inputPanelRow = new() { Height = new GridLength(190) };
     private readonly Border stateSurface = new();
     private readonly TextBlock heading = new();
+    private readonly TextBlock offlineWarning = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
     private readonly TextBlock terminalHeading = new();
     private readonly TextBlock inputHeading = new();
     private readonly TextBlock stateHeading = new();
@@ -178,22 +182,116 @@ public sealed class SessionWindow : Window
         });
         Title = "Scryer — interface experiment";
         Width = 1100; Height = 720; MinWidth = 700; MinHeight = 450;
+        WindowState = WindowState.FullScreen;
         view = session.Attach();
         var top = new DockPanel { LastChildFill = true, Margin = new Thickness(24) };
         var header = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 0, 20) };
-        heading.Text = "SCRYER / VERSION UNAVAILABLE"; heading.FontSize = 11;
+        string? applicationVersion = null;
+        try { applicationVersion = (session as IApplicationVersionSession)?.ApplicationVersion; }
+        catch { /* An unavailable host identity must not prevent the session opening. */ }
+        heading.Text = ApplicationVersionHeading(applicationVersion); heading.FontSize = 11;
         var headerRow = new DockPanel();
+        DockPanel.SetDock(menuButton, Dock.Right);
+        headerRow.Children.Add(menuButton);
+        void CloseMenu()
+        {
+            if (menuOverlay is null || Content is not Grid root) return;
+            if (providerSettings.Parent is Panel panel) panel.Children.Remove(providerSettings);
+            root.Children.Remove(menuOverlay);
+            menuOverlay = null;
+            foreach (var (control, enabled) in menuDisabled) control.IsEnabled = enabled;
+            menuDisabled.Clear();
+            menuButton.Focus();
+        }
+        void OpenMenu()
+        {
+            if (menuOverlay is not null || Content is not Grid root || root.Children.Count > 3) return;
+            var menuTheme = InterfaceThemes.Player[1];
+            menuDisabled.Clear();
+            foreach (var child in root.Children)
+            {
+                menuDisabled.Add((child, child.IsEnabled));
+                child.IsEnabled = false;
+            }
+            var exit = new Button { Content = "Close menu", Background = menuTheme.Button, Foreground = menuTheme.Text };
+            var fullscreen = new Button
+            {
+                Content = WindowState == WindowState.FullScreen ? "Exit fullscreen  [F11]" : "Enter fullscreen  [F11]",
+                Background = menuTheme.Button, Foreground = menuTheme.Text
+            };
+            var quit = new Button { Content = "Quit Scryer", Background = menuTheme.Button, Foreground = menuTheme.Text };
+            providerSettings.Background = menuTheme.Button;
+            providerSettings.Foreground = menuTheme.Text;
+            providerSettings.FontFamily = fullscreen.FontFamily = quit.FontFamily = exit.FontFamily = menuTheme.Font;
+            var options = new StackPanel { Spacing = 10 };
+            options.Children.Add(new TextBlock { Text = "MENU", Foreground = menuTheme.Accent,
+                FontFamily = menuTheme.Font, FontWeight = FontWeight.Bold });
+            options.Children.Add(providerSettings);
+            options.Children.Add(fullscreen);
+            options.Children.Add(quit);
+            options.Children.Add(exit);
+            var card = new Border
+            {
+                Background = menuTheme.Background, BorderBrush = menuTheme.Accent, BorderThickness = new Thickness(1),
+                Padding = new Thickness(24), Width = 340, MaxWidth = 340,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = options
+            };
+            menuOverlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)) };
+            menuOverlay.Children.Add(card);
+            var currentOverlay = menuOverlay;
+            currentOverlay.AddHandler(PointerPressedEvent, (_, e) =>
+            {
+                if (!ReferenceEquals(e.Source, currentOverlay)) return;
+                e.Handled = true;
+                CloseMenu();
+            }, Avalonia.Interactivity.RoutingStrategies.Bubble);
+            menuOverlay.AddHandler(KeyDownEvent, (_, e) =>
+            {
+                if (e.Key != Key.Tab) return;
+                var buttons = new[] { providerSettings, fullscreen, quit, exit }.Where(b => b.IsEnabled).ToArray();
+                var current = FocusManager?.GetFocusedElement();
+                var index = Array.FindIndex(buttons, b => ReferenceEquals(b, current));
+                var direction = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
+                buttons[index < 0 ? 0 : (index + direction + buttons.Length) % buttons.Length].Focus();
+                e.Handled = true;
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            root.Children.Add(menuOverlay);
+            exit.Click += (_, _) => CloseMenu();
+            fullscreen.Click += (_, _) =>
+            {
+                WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+                CloseMenu();
+            };
+            quit.Click += (_, _) => { CloseMenu(); Close(); };
+            Dispatcher.UIThread.Post(() => (providerSettings.IsEnabled ? providerSettings : fullscreen).Focus());
+        }
+        menuButton.Click += (_, _) => OpenMenu();
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.F11)
+            {
+                WindowState = WindowState == WindowState.FullScreen ? WindowState.Normal : WindowState.FullScreen;
+                if (menuOverlay is not null) CloseMenu();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape)
+            {
+                if (menuOverlay is not null) { CloseMenu(); e.Handled = true; }
+                else if (Content is Grid root && root.Children.Count == 3)
+                {
+                    OpenMenu();
+                    e.Handled = true;
+                }
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var metricsButton = new Button { Content = "Turn metrics" };
         metricsButton.Click += (_, _) => { RefreshMetrics(); metricsPanel.IsVisible = true; };
         if (session is IProviderSettingsSession providerSession)
         {
-            DockPanel.SetDock(providerSettings, Dock.Right);
-            providerSettings.Background = InterfaceThemes.Player[1].Button;
-            providerSettings.Foreground = InterfaceThemes.Player[1].Text;
-            headerRow.Children.Add(providerSettings);
             providerSettings.Click += (_, _) =>
             {
                 if (settingsPanel is not null) return;
+                CloseMenu();
                 var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)) };
                 top.IsEnabled = false;
                 documentPanel.IsEnabled = false;
@@ -203,6 +301,12 @@ public sealed class SessionWindow : Window
                     () => (session as IEditorialMetricsSession)?.EditorialMetrics)
                 { Margin = new Thickness(100, 65, 100, 65) };
                 overlay.Children.Add(settingsPanel);
+                overlay.AddHandler(PointerPressedEvent, (_, e) =>
+                {
+                    if (!ReferenceEquals(e.Source, overlay)) return;
+                    e.Handled = true;
+                    settingsPanel?.DismissIfIdle();
+                }, Avalonia.Interactivity.RoutingStrategies.Bubble);
                 ((Grid)Content!).Children.Add(overlay);
                 settingsPanel.Focus();
             };
@@ -211,6 +315,7 @@ public sealed class SessionWindow : Window
         headerRow.Children.Add(showDebug);
         headerRow.Children.Add(heading);
         header.Children.Add(headerRow);
+        header.Children.Add(offlineWarning);
         DockPanel.SetDock(header, Dock.Top);
         top.Children.Add(header);
         var query = new DockPanel { LastChildFill = true };
@@ -236,6 +341,7 @@ public sealed class SessionWindow : Window
             exportButton.Click += async (_, _) => await new EditorialExportWindow(exportSession).ShowDialog(this);
             debugHeading.Children.Add(exportButton);
         }
+        else providerSettings.IsEnabled = false;
         var debugContent = new StackPanel { Spacing = 7, Children = { debugHeading, query, status } };
         var debugArea = new Border { Background = InterfaceThemes.DebugBackground, BorderBrush = InterfaceThemes.DebugAccent,
             BorderThickness = new Thickness(1), Padding = new Thickness(10), Margin = new Thickness(0, 12, 0, 0),
@@ -370,6 +476,14 @@ public sealed class SessionWindow : Window
         metricsPanel.Margin = new Thickness(100, 65, 100, 65);
         metricsPanel.Child = metricsLayout;
         layers.Children.Add(metricsPanel);
+        layers.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (layers.Children.Count > 3) return;
+            var panel = metricsPanel.IsVisible ? metricsPanel : documentPanel.IsVisible ? documentPanel : null;
+            if (panel is null || new Rect(panel.Bounds.Size).Contains(e.GetPosition(panel))) return;
+            panel.IsVisible = false;
+            e.Handled = true;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         Content = layers;
         themePicker.SelectionChanged += (_, _) =>
         {
@@ -728,6 +842,12 @@ public sealed class SessionWindow : Window
                 else if (EditorialResponsePresentation.ResponseCitations(response) is { } citations)
                     conversation.Children.Add(new TextBlock { Text = citations, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(18, 0, 0, 0) });
             }
+            EditorialCapabilityStatus? capability = null;
+            try { capability = (session as IEditorialInquirySession)?.EditorialAvailability; }
+            catch { /* Unknown capability must not be presented as permission to retry. */ }
+            if (EditorialFailurePresentation.Message(editorialTurn, capability) is { } failure)
+                conversation.Children.Add(new TextBlock { Text = failure, Foreground = theme.Error,
+                    TextWrapping = TextWrapping.Wrap, FontWeight = FontWeight.Bold });
         }
         foreach (var key in reveals.Keys.Where(key => !currentReveals.Contains(key)).ToArray())
             reveals.Remove(key);
@@ -947,6 +1067,9 @@ public sealed class SessionWindow : Window
     private void ApplyTheme()
     {
         Background = theme.Background; Foreground = theme.Text; FontFamily = theme.Font;
+        menuButton.Background = InterfaceThemes.Player[1].Button;
+        menuButton.Foreground = InterfaceThemes.Player[1].Text;
+        offlineWarning.Foreground = theme.Error;
         UpdatePanelMinimums();
         showDebug.Foreground = theme.Text;
         terminalSurface.Background = inputSurface.Background = theme.Terminal; stateSurface.Background = theme.State;
@@ -989,10 +1112,32 @@ public sealed class SessionWindow : Window
 
     private void UpdateProviderLabel()
     {
-        if (session is not IProviderSettingsSession providerSession) return;
-        try { providerSettings.Content = $"Provider: {ProviderMenuPresentation.ActiveName(providerSession.ProviderSettings.Snapshot())}"; }
-        catch { providerSettings.Content = "Provider: unavailable"; }
+        if (session is not IProviderSettingsSession providerSession)
+        {
+            EditorialCapabilityStatus? capability = null;
+            try { capability = (session as IEditorialInquirySession)?.EditorialAvailability; }
+            catch { /* An unreadable capability is unknown, not proof of offline state. */ }
+            offlineWarning.Text = ProviderMenuPresentation.OfflineWarningWithoutSettings(capability);
+            offlineWarning.IsVisible = offlineWarning.Text is not null;
+            return;
+        }
+        try
+        {
+            var snapshot = providerSession.ProviderSettings.Snapshot();
+            providerSettings.Content = $"Provider settings — {ProviderMenuPresentation.ActiveName(snapshot)}";
+            offlineWarning.Text = ProviderMenuPresentation.OfflineWarning(snapshot);
+            offlineWarning.IsVisible = offlineWarning.Text is not null;
+        }
+        catch
+        {
+            providerSettings.Content = "Provider settings — unavailable";
+            offlineWarning.Text = "Warning: Provider status unavailable.";
+            offlineWarning.IsVisible = true;
+        }
     }
+
+    public static string ApplicationVersionHeading(string? version) =>
+        string.IsNullOrWhiteSpace(version) ? "SCRYER / VERSION UNAVAILABLE" : $"SCRYER / {version.Trim()}";
 
     private void UpdateEditorialInputState()
     {

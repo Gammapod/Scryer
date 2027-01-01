@@ -289,6 +289,11 @@ internal sealed class ProviderSettingsWindow : UserControl
         operation.Children.Add(message);
     }
 
+    public void DismissIfIdle()
+    {
+        if (!busy) close();
+    }
+
     private void AddOpenRouterBrowser(ModelDiscoveryResult? result, TextBox model, bool enabled, string provider)
     {
         content.Children.Add(new TextBlock

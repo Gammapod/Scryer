@@ -40,6 +40,21 @@ this trace remains authoritative for named invariants and verification scope.
 
 ## Commands and session
 
+### APPLICATION-VERSION — Host-provided application identity
+
+The optional `IApplicationVersionSession.ApplicationVersion` exposes the full
+informational version of the Scryer application assembly (including any build
+metadata), falling back to its assembly version and then null. It is not the
+view assembly version. The settings coordinator forwards the wrapped session's
+value, or null if it lacks the capability. Existing session clients need not
+implement the optional interface. The static opening continues to show its
+shorter version without `+` metadata; CLI `--version` is unchanged.
+
+**Tests:** `tests/DesktopHostChecks` checks `offline session exposes application
+informational version` and, on Windows, `settings session forwards application
+informational version`, using synthetic offline packages. These do not test
+frontend rendering or packaged distribution metadata.
+
 ### DISCOVERY-PRICING — Indicative OpenRouter catalog rates
 
 Successful OpenRouter discovery adds a UTC `RetrievedAt` and per-model `Pricing`.
