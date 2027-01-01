@@ -15,6 +15,26 @@ var result = await OpenRouterModelDiscovery.ListAsync(client, keys, default);
 Check(result.Status == ProviderOperationStatus.Succeeded && result.ResultsMayBeIncomplete && result.Models.Single().Id == "vendor/model" &&
     handler.Uri == "https://openrouter.ai/api/v1/models?limit=100&offset=0" && handler.Authorization == "Bearer synthetic",
     "DISCOVERY bounded request and sanitized result");
+Check(result.RetrievedAt is not null && result.Models.Single().Pricing is { InputUsdPerMillionTokens: null, OutputUsdPerMillionTokens: null, Classification: ModelPriceClassification.Unknown, InformationIncomplete: true },
+    "DISCOVERY missing pricing remains unknown");
+handler.Body = """
+{"data":[
+  {"id":"a","name":"A","pricing":{"prompt":"0.0000015","completion":"0.000002","request":"0.1"}},
+  {"id":"b","name":"B","pricing":{"prompt":"0","completion":"0"}},
+  {"id":"c","name":"C","pricing":{"prompt":"dynamic","completion":"-1"}},
+  {"id":"d","name":"D","pricing":{"prompt":"1e-100","completion":"1e100"}},
+  {"id":"e","name":"E","pricing":{"prompt":"0","prompt":"1","completion":"0"}},
+  {"id":"f","name":"F","pricing":{"prompt":"0","completion":"0","image":"0.5"}}
+]}
+""";
+var prices = (await OpenRouterModelDiscovery.ListAsync(client, keys, default)).Models.Select(m => m.Pricing!).ToArray();
+Check(prices[0] is { InputUsdPerMillionTokens: 1.5m, OutputUsdPerMillionTokens: 2m, Classification: ModelPriceClassification.Variable, InformationIncomplete: true } &&
+    prices[1].Classification == ModelPriceClassification.Unknown &&
+    prices[2] is { InputUsdPerMillionTokens: null, OutputUsdPerMillionTokens: null, Classification: ModelPriceClassification.Unknown } &&
+    prices[3] is { InputUsdPerMillionTokens: null, OutputUsdPerMillionTokens: null } &&
+    prices[4].InputUsdPerMillionTokens is null &&
+    prices[5].Classification == ModelPriceClassification.Variable,
+    "DISCOVERY pricing conservative rates and other costs");
 handler.Body = """{"data":[{"id":"bad\u202evalue","name":"bad"}]}""";
 Check((await OpenRouterModelDiscovery.ListAsync(client, keys, default)).Status == ProviderOperationStatus.InvalidResponse,
     "DISCOVERY unsafe identifier rejected");

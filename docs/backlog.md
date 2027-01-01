@@ -82,6 +82,9 @@ checkpoint are not yet a commit.
 
 ### Provider settings and recovery
 
+- OpenRouter discovery now exposes conservative indicative pricing metadata to
+  the host contract; frontend integration and live schema/billing verification
+  remain separate. Zero token rates alone are not classified as free.
 - Review and test the desktop provider panel, model configuration, frontend
   lifecycle, discovery and recovery. Extend synthetic checks for the editorial
   settings gate and run broader offline regression checks. Live OAuth, real

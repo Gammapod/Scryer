@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Globalization;
 
 namespace Scryer;
 
@@ -46,15 +47,57 @@ internal static class OpenRouterModelDiscovery
                 if (string.IsNullOrWhiteSpace(id) || id.Length > 256 || id.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) ||
                     string.IsNullOrWhiteSpace(name) || name.Length > 256 || name.Any(c => char.IsControl(c) || char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.Format or System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator) ||
                     !ids.Add(id)) return new(ProviderOperationStatus.InvalidResponse, []);
-                models.Add(new(id, name));
+                models.Add(new(id, name) { Pricing = ReadPricing(item) });
             }
             cancellationToken.ThrowIfCancellationRequested();
-            return new(ProviderOperationStatus.Succeeded, models.AsReadOnly()) { ResultsMayBeIncomplete = true };
+            return new(ProviderOperationStatus.Succeeded, models.AsReadOnly()) { ResultsMayBeIncomplete = true, RetrievedAt = DateTimeOffset.UtcNow };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return new(ProviderOperationStatus.Canceled, []); }
         catch (OperationCanceledException) { return new(ProviderOperationStatus.NetworkFailure, []); }
         catch (HttpRequestException) { return new(ProviderOperationStatus.NetworkFailure, []); }
         catch (IOException) { return new(ProviderOperationStatus.NetworkFailure, []); }
         catch (JsonException) { return new(ProviderOperationStatus.InvalidResponse, []); }
+    }
+
+    private static ModelPricing ReadPricing(JsonElement item)
+    {
+        if (item.EnumerateObject().Count(p => p.NameEquals("pricing")) != 1 ||
+            !item.TryGetProperty("pricing", out var pricing) || pricing.ValueKind != JsonValueKind.Object)
+            return new(null, null, ModelPriceClassification.Unknown, true);
+
+        decimal? input = null, output = null;
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var nonzero = false;
+        foreach (var property in pricing.EnumerateObject())
+        {
+            // Duplicate keys are ambiguous; never use either occurrence.
+            if (!names.Add(property.Name))
+                return new(null, null, ModelPriceClassification.Unknown, true);
+            var text = property.Value.ValueKind switch
+            {
+                JsonValueKind.String => property.Value.GetString(),
+                JsonValueKind.Number => property.Value.GetRawText(),
+                _ => null
+            };
+            if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var rate) || rate < 0 ||
+                (rate == 0 && text!.Split('e', 'E')[0].Any(c => c is >= '1' and <= '9')))
+            {
+                continue;
+            }
+            if (rate > 0) nonzero = true;
+            if (property.Name is "prompt" or "completion")
+            {
+                try
+                {
+                    var perMillion = checked(rate * 1_000_000m);
+                    if (property.Name == "prompt") input = perMillion;
+                    else output = perMillion;
+                }
+                catch (OverflowException) { }
+            }
+        }
+        // The catalog does not establish absence of endpoint/account overrides or
+        // all other charges. Even two zero rates cannot prove an inference is free.
+        return new(input, output, nonzero ? ModelPriceClassification.Variable : ModelPriceClassification.Unknown, true);
     }
 }

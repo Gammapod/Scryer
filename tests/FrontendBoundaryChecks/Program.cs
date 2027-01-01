@@ -669,6 +669,46 @@ var metrics = new EditorialMetricsSnapshot(true, 10,
         [new(1, EditorialTurnStage.Augury, EditorialTurnStageStatus.Failed, 2, 80,
             "example", "model/example", 42, null, 0, null, null)])],
     new(1, 123.5, 123.5, 123.5), null);
+var usageCalls = new[]
+{
+    new EditorialMetricCall(1, EditorialTurnStage.Scry, EditorialTurnStageStatus.Succeeded, 0, 1, null, null, 100, 20, null, 10, null),
+    new EditorialMetricCall(2, EditorialTurnStage.Augury, EditorialTurnStageStatus.Succeeded, 0, 1, null, null, 200, null, null, null, null)
+};
+var usageMetrics = metrics with { RecentTurns = [
+    new EditorialMetricTurn(1, 1, [], [usageCalls[0]]),
+    new EditorialMetricTurn(2, 1, [], [.. usageCalls]),
+    new EditorialMetricTurn(3, 1, [], []) { Completion = EditorialMetricTurnCompletion.Interrupted }
+] };
+var usageSummary = ProviderUsagePresentation.Summarize(usageMetrics);
+if (usageSummary.EndedTurns != 3 || usageSummary.InputTurns != 2 || usageSummary.AverageInput != 200 ||
+    usageSummary.OutputTurns != 1 || usageSummary.AverageOutput != 20 ||
+    ProviderUsagePresentation.Summarize(usageMetrics with { Enabled = false }).AverageInput is not null)
+    throw new Exception("Observed usage must average only complete measured turns, with independent input and output coverage.");
+Console.WriteLine("CONTRACT provider recent usage coverage passed");
+var pricedModel = new DiscoveredModel("synthetic/paid", null)
+    { Pricing = new ModelPricing(0.3m, 1.2m, ModelPriceClassification.Variable, true) };
+var zeroModel = new DiscoveredModel("synthetic/zero", null)
+    { Pricing = new ModelPricing(0, 0, ModelPriceClassification.Unknown, true) };
+var unknownModel = new DiscoveredModel("synthetic/unknown", null);
+if (!OpenRouterPricePresentation.TryFilter("", "", false, out var allPrices) ||
+    !OpenRouterPricePresentation.Matches(unknownModel, allPrices) ||
+    !OpenRouterPricePresentation.TryFilter("$1.00", "", false, out var cheapPrices) ||
+    !OpenRouterPricePresentation.Matches(pricedModel, cheapPrices) ||
+    OpenRouterPricePresentation.Matches(unknownModel, cheapPrices) ||
+    !OpenRouterPricePresentation.TryFilter("", "", true, out var zeroPrices) ||
+    !OpenRouterPricePresentation.Matches(zeroModel, zeroPrices) ||
+    OpenRouterPricePresentation.Matches(unknownModel, zeroPrices) ||
+    OpenRouterPricePresentation.TryFilter("-1", "", false, out _) ||
+    OpenRouterPricePresentation.TryFilter("$", "", false, out _) ||
+    OpenRouterPricePresentation.FormatPrice(1.2m) != "$1.20" ||
+    !OpenRouterPricePresentation.ShowFreeUsageNotice("synthetic/zero", [zeroModel]) ||
+    !OpenRouterPricePresentation.ShowFreeUsageNotice("example/model:free", []) ||
+    OpenRouterPricePresentation.ShowFreeUsageNotice("synthetic/unknown", [unknownModel]) ||
+    OpenRouterPricePresentation.ShowFreeUsageNotice("synthetic/paid", [pricedModel]) ||
+    !OpenRouterPricePresentation.Describe(pricedModel).Contains("0.0042") ||
+    OpenRouterPricePresentation.Estimate(unknownModel) != "Unavailable")
+    throw new Exception("Price filtering must preserve unknowns, reject invalid ranges, and estimate the disclosed illustrative workload.");
+Console.WriteLine("CONTRACT OpenRouter price filter and estimate passed");
 var latestMetrics = metrics.RecentCompletedTurns[0] with { Outcome = EditorialTurnStatus.Failed };
 var priorCalls = new EditorialMetricComparisonCalls(1, [new(EditorialTurnStageStatus.Succeeded, 1)],
     new(1, 50, 50, 50), new(1, 30), null, null);

@@ -53,12 +53,23 @@ public sealed record ModelDiscoveryDisclosure(
 {
     public bool ResultsMayBeIncomplete { get; init; }
 }
-public sealed record DiscoveredModel(string Id, string? DisplayName);
+// Indicative catalog data, not a quote or an assessment of account/endpoint overrides.
+public enum ModelPriceClassification { Unknown, Variable, Free }
+public sealed record ModelPricing(
+    decimal? InputUsdPerMillionTokens,
+    decimal? OutputUsdPerMillionTokens,
+    ModelPriceClassification Classification,
+    bool InformationIncomplete);
+public sealed record DiscoveredModel(string Id, string? DisplayName)
+{
+    public ModelPricing? Pricing { get; init; }
+}
 public sealed record ModelDiscoveryResult(
     ProviderOperationStatus Status,
     IReadOnlyList<DiscoveredModel> Models)
 {
     public bool ResultsMayBeIncomplete { get; init; }
+    public DateTimeOffset? RetrievedAt { get; init; }
 }
 
 public sealed record ActivationDisclosure(

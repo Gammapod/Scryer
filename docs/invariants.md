@@ -40,6 +40,26 @@ this trace remains authoritative for named invariants and verification scope.
 
 ## Commands and session
 
+### DISCOVERY-PRICING — Indicative OpenRouter catalog rates
+
+Successful OpenRouter discovery adds a UTC `RetrievedAt` and per-model `Pricing`.
+The host parses nonnegative catalog prompt and completion prices as USD per token
+and exposes nullable decimals in USD per million tokens. Missing, dynamic,
+invalid, duplicate, underflowed-to-zero and overflowing rates are unknown.
+`Variable` means at least one numeric catalog pricing field is positive, including
+other charge types; it does not mean the total or actual rate is known. Otherwise
+classification is `Unknown`. The contract reserves `Free`, but this host never
+asserts it: zero token prices do not rule out other costs or endpoint/account
+overrides. `InformationIncomplete` is always true. Prices are not quotes or
+billing guarantees, and may change; catalog paging is still incomplete. Other
+providers may supply no pricing or retrieval time. Discovery authorization and
+exact-model activation remain separate and unchanged.
+
+**Tests:** `tests/ModelDiscoveryChecks` checks `DISCOVERY missing pricing remains
+unknown` and `DISCOVERY pricing conservative rates and other costs`, using
+synthetic mocked HTTP; existing checks cover consent and cancellation. These do
+not verify provider schema, billing, real overrides or frontend presentation.
+
 ### EDITORIAL-OPENING — Provider-independent turn zero
 
 At session startup the CLI and Desktop create one static editorial packet with

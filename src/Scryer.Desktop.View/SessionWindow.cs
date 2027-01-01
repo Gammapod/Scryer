@@ -199,7 +199,8 @@ public sealed class SessionWindow : Window
                 documentPanel.IsEnabled = false;
                 settingsPanel = new ProviderSettingsWindow(providerSession.ProviderSettings, this,
                     () => { ((Grid)Content!).Children.Remove(overlay); settingsPanel = null; top.IsEnabled = true; documentPanel.IsEnabled = true; UpdateEditorialInputState(); if (terminalInput.IsEnabled) terminalInput.Focus(); },
-                    () => { UpdateProviderLabel(); UpdateEditorialInputState(); }, !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready)
+                    () => { UpdateProviderLabel(); UpdateEditorialInputState(); }, !streamFailed && latestSnapshot?.Activity == InquiryActivity.Ready,
+                    () => (session as IEditorialMetricsSession)?.EditorialMetrics)
                 { Margin = new Thickness(100, 65, 100, 65) };
                 overlay.Children.Add(settingsPanel);
                 ((Grid)Content!).Children.Add(overlay);

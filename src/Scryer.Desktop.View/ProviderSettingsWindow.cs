@@ -15,6 +15,7 @@ internal sealed class ProviderSettingsWindow : UserControl
     private readonly Window owner;
     private readonly Action close;
     private readonly Action changed;
+    private readonly Func<EditorialMetricsSnapshot?> metrics;
     private readonly StackPanel content = new() { Spacing = 10 };
     private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock title = new() { FontWeight = FontWeight.Bold };
@@ -23,7 +24,9 @@ internal sealed class ProviderSettingsWindow : UserControl
     private readonly Button back = MenuButton("Back");
     private readonly Button dismiss = MenuButton("Close");
     private readonly StackPanel operation = new() { Spacing = 5 };
-    private readonly ScrollViewer scroll = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
+    // Measure content against the available width so wrapped disclosures do not
+    // expand the whole menu horizontally.
+    private readonly ScrollViewer scroll = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     private string? selectedProvider;
     private Vector overviewOffset;
     private bool busy;
@@ -32,14 +35,18 @@ internal sealed class ProviderSettingsWindow : UserControl
     private bool canCancel;
     private CancellationTokenSource? cancellation;
     private readonly Dictionary<string, string> modelDrafts = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, IReadOnlyList<DiscoveredModel>> discovered = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ModelDiscoveryResult> discovered = new(StringComparer.OrdinalIgnoreCase);
+    private string maxInput = "", maxOutput = "";
+    private bool zeroRates;
 
-    public ProviderSettingsWindow(IProviderSettingsCapabilities settings, Window owner, Action close, Action changed, bool turnReady)
+    public ProviderSettingsWindow(IProviderSettingsCapabilities settings, Window owner, Action close, Action changed, bool turnReady,
+        Func<EditorialMetricsSnapshot?> metrics)
     {
         this.settings = settings;
         this.owner = owner;
         this.close = close;
         this.changed = changed;
+        this.metrics = metrics;
         this.turnReady = turnReady;
         var amber = InterfaceThemes.Player[1];
         Background = amber.Background;
@@ -160,6 +167,23 @@ internal sealed class ProviderSettingsWindow : UserControl
             else
             {
             var saved = provider.SavedConfiguration;
+            if (name == "OpenRouter")
+            {
+                EditorialMetricsSnapshot? currentMetrics;
+                try { currentMetrics = metrics(); } catch { currentMetrics = null; }
+                var usage = ProviderUsagePresentation.Summarize(currentMetrics);
+                static string Usage(decimal? value, int count, int total) =>
+                    value is null ? $"unavailable (0/{total} turns)" : $"{value.Value:N0} tokens/turn ({count}/{total} turns)";
+                content.Children.Add(new TextBlock
+                {
+                    Text = $"RECENT OBSERVED USAGE (up to 10 ended turns)\n" +
+                        $"Input: {Usage(usage.AverageInput, usage.InputTurns, usage.EndedTurns)}\n" +
+                        $"Output: {Usage(usage.AverageOutput, usage.OutputTurns, usage.EndedTurns)}\n" +
+                        "Includes failed or interrupted turns when measured; missing call counts exclude a turn. " +
+                        "Usage may reflect other models and is not a price or prediction.",
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
             content.Children.Add(new TextBlock { Text = activeName == name ? "Status: Currently active" : "Status: Currently inactive", TextWrapping = TextWrapping.Wrap });
             if (ProviderMenuPresentation.PlatformState(provider) is { } platformState)
                 content.Children.Add(new TextBlock { Text = platformState, TextWrapping = TextWrapping.Wrap });
@@ -190,18 +214,23 @@ internal sealed class ProviderSettingsWindow : UserControl
                     model.TextChanged += (_, _) => modelDrafts[provider.Provider] = model.Text ?? "";
                     var change = MenuButton(saved is null ? "Select model and use provider" : "Change model and use provider", canChange);
                     change.Click += async (_, _) => await ChangeModel(provider.Provider, model.Text);
-                    content.Children.Add(new TextBlock { Text = "Enter an exact model ID. Applying it selects this provider after approval.", TextWrapping = TextWrapping.Wrap });
-                    content.Children.Add(model);
                     if (provider.ModelDiscovery == ModelDiscoverySupport.Available && provider.HasLocalCredential)
                     {
+                        if (name == "OpenRouter")
+                        {
+                            discovered.TryGetValue(provider.Provider, out var result);
+                            AddOpenRouterBrowser(result, model, canChange, provider.Provider);
+                        }
+                        else
+                        {
                         var browse = MenuButton("Find available models", canChange);
                         browse.Click += async (_, _) => await Discover(provider.Provider);
                         content.Children.Add(browse);
-                        if (discovered.TryGetValue(provider.Provider, out var options) && options.Count > 0)
+                        if (discovered.TryGetValue(provider.Provider, out var result) && result.Models.Count > 0)
                         {
                             var list = new ComboBox
                             {
-                                ItemsSource = options.Select(m => m.Id).ToArray(),
+                                ItemsSource = result.Models.Select(m => m.Id).ToArray(),
                                 PlaceholderText = "Choose a model",
                                 Foreground = InterfaceThemes.Player[1].Text,
                                 Background = InterfaceThemes.Player[1].State,
@@ -211,8 +240,26 @@ internal sealed class ProviderSettingsWindow : UserControl
                             content.Children.Add(list);
                             content.Children.Add(new TextBlock { Text = "This list may be incomplete; model availability and prices may change.", TextWrapping = TextWrapping.Wrap });
                         }
+                        }
                     }
                     else content.Children.Add(new TextBlock { Text = "Model discovery is unavailable; enter an exact model ID.", TextWrapping = TextWrapping.Wrap });
+                    content.Children.Add(new TextBlock { Text = "Exact model ID (or select a result above). Applying it selects this provider after approval.", TextWrapping = TextWrapping.Wrap });
+                    content.Children.Add(model);
+                    if (name == "OpenRouter")
+                    {
+                        var freeNotice = new TextBlock
+                        {
+                            Text = OpenRouterPricePresentation.FreeUsageNotice,
+                            Foreground = InterfaceThemes.Player[1].Text,
+                            TextWrapping = TextWrapping.Wrap
+                        };
+                        void UpdateFreeNotice() => freeNotice.IsVisible =
+                            OpenRouterPricePresentation.ShowFreeUsageNotice(model.Text,
+                                discovered.TryGetValue(provider.Provider, out var catalog) ? catalog.Models : []);
+                        model.TextChanged += (_, _) => UpdateFreeNotice();
+                        UpdateFreeNotice();
+                        content.Children.Add(freeNotice);
+                    }
                     content.Children.Add(change);
                 }
                 else content.Children.Add(new TextBlock { Text = "Changing the model is not available.", TextWrapping = TextWrapping.Wrap });
@@ -221,6 +268,88 @@ internal sealed class ProviderSettingsWindow : UserControl
         }
         AddCancelControl();
         operation.Children.Add(message);
+    }
+
+    private void AddOpenRouterBrowser(ModelDiscoveryResult? result, TextBox model, bool enabled, string provider)
+    {
+        content.Children.Add(new TextBlock
+        {
+            Text = $"MODEL PRICES · {(result?.RetrievedAt is { } time ? $"retrieved {time.ToLocalTime():g}" : "not yet retrieved")}\n" +
+                "Indicative default token rates only, USD per million; other fees, routing and overrides may apply. " +
+                "Prices and availability may change. Results may be incomplete; not a quote.",
+            TextWrapping = TextWrapping.Wrap
+        });
+        var panel = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 8 };
+        TextBox Field(string label, string value, int column, Action<string> update)
+        {
+            var box = new TextBox { Text = value, PlaceholderText = "Any", IsEnabled = enabled,
+                Foreground = InterfaceThemes.Player[1].Text, Background = InterfaceThemes.Player[1].State };
+            var field = new StackPanel { Spacing = 3, Children = { new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }, box } };
+            Grid.SetColumn(field, column);
+            panel.Children.Add(field);
+            box.TextChanged += (_, _) => update(box.Text ?? "");
+            box.LostFocus += (_, _) =>
+            {
+                if (OpenRouterPricePresentation.TryPrice(box.Text, out var price) && price is not null)
+                    box.Text = OpenRouterPricePresentation.FormatPrice(price.Value);
+            };
+            return box;
+        }
+        var input = Field("Max input (USD / 1M tokens)", maxInput, 0, v => maxInput = v);
+        var output = Field("Max output (USD / 1M tokens)", maxOutput, 1, v => maxOutput = v);
+        content.Children.Add(panel);
+        var zero = new CheckBox
+        {
+            Content = "Only zero input and output token rates", IsChecked = zeroRates, IsEnabled = enabled,
+            Foreground = InterfaceThemes.Player[1].Text
+        };
+        content.Children.Add(zero);
+        var browse = MenuButton("Find available models", enabled);
+        browse.Click += async (_, _) => await Discover(provider);
+        content.Children.Add(browse);
+        var summary = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var list = new ListBox { Height = 280, Foreground = InterfaceThemes.Player[1].Text,
+            Background = InterfaceThemes.Player[1].State, IsEnabled = enabled, HorizontalAlignment = HorizontalAlignment.Stretch };
+        ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+        list.SelectionChanged += (_, _) => { if (list.SelectedItem is ListBoxItem { Tag: DiscoveredModel selected }) model.Text = selected.Id; };
+        static Grid Columns(string id, string inputRate, string outputRate, string estimate)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,*,*,*"), ColumnSpacing = 8 };
+            var values = new[] { id, inputRate, outputRate, estimate };
+            for (var i = 0; i < values.Length; i++)
+            {
+                var cell = new TextBlock { Text = values[i], TextWrapping = TextWrapping.Wrap };
+                Grid.SetColumn(cell, i);
+                row.Children.Add(cell);
+            }
+            return row;
+        }
+        void Update()
+        {
+            zeroRates = zero.IsChecked == true;
+            if (!OpenRouterPricePresentation.TryFilter(maxInput, maxOutput, zeroRates, out var filter))
+            {
+                list.ItemsSource = Array.Empty<ListBoxItem>();
+                summary.Text = "Enter nonnegative maximum prices in USD.";
+                return;
+            }
+            var matches = (result?.Models ?? []).Where(m => OpenRouterPricePresentation.Matches(m, filter))
+                .Select(m => new ListBoxItem { Tag = m, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = Columns(m.Id,
+                    OpenRouterPricePresentation.Rate(m.Pricing?.InputUsdPerMillionTokens),
+                    OpenRouterPricePresentation.Rate(m.Pricing?.OutputUsdPerMillionTokens),
+                    OpenRouterPricePresentation.Estimate(m)) }).ToArray();
+            list.ItemsSource = matches;
+            summary.Text = result is null ? "Find available models to populate the list." :
+                $"{matches.Length} of {result.Models.Count} models match. Unknown rates are excluded when filtering that rate. " +
+                "Zero token rates do not guarantee free use. Illustrative estimate uses 10,000 input and 1,000 output tokens per turn; excludes other charges.";
+        }
+        input.TextChanged += (_, _) => Update();
+        output.TextChanged += (_, _) => Update();
+        zero.IsCheckedChanged += (_, _) => Update();
+        Update();
+        content.Children.Add(summary);
+        content.Children.Add(Columns("Model", "Input / 1M", "Output / 1M", "Est. / turn"));
+        content.Children.Add(list);
     }
 
     private static string DisplayName(string name) => name switch
@@ -236,8 +365,8 @@ internal sealed class ProviderSettingsWindow : UserControl
     {
         var row = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("2*,*,120,220"),
-            MinWidth = 760, MinHeight = 82, ColumnSpacing = 12, Margin = new Thickness(0, 4)
+            ColumnDefinitions = new ColumnDefinitions("2*,*,100,110"),
+            MinHeight = 82, ColumnSpacing = 12, Margin = new Thickness(0, 4)
         };
         var labels = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(new TextBlock { Text = name, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap });
@@ -365,7 +494,7 @@ internal sealed class ProviderSettingsWindow : UserControl
             if (cancellation.IsCancellationRequested) { message.Text = "Model discovery canceled."; return; }
             if (result.Status == ProviderOperationStatus.Succeeded)
             {
-                discovered[provider] = result.Models.ToArray();
+                discovered[provider] = result;
                 message.Text = result.Models.Count == 0 ? "No models were returned. You can enter an exact model ID." : "Choose a model or enter an exact model ID. This does not activate it.";
             }
             else message.Text = $"Could not find models: {result.Status}. You can enter an exact model ID.";
