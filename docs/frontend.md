@@ -36,15 +36,27 @@ editorial packets since the latest accepted non-opening citation, not elapsed
 time or unrelated actions; it may use retained history beyond the research
 window. The selected echo gives the exact available age, including for an
 offered node whose prior citation has left that window.
-The experimental selectable GraphX diagram uses force-directed
-layout, with dragging, pan, zoom and a fit control. Graph changes
-regenerate the layout, so positions and viewport may change. A selectable text
+The experimental selectable GraphX diagram initially uses force-directed layout,
+with dragging, pan, zoom and a fit control. Later snapshot changes update the
+existing graph incrementally: arriving elements fade in and departing elements
+use noninteractive approximate drawings that fade out. After topology changes,
+surviving nodes move toward a model-only force-directed target based on the
+graph's edges, current positions and measured node sizes. This is not GraphX
+FR/FSA and does not guarantee an overlap-free layout. Departing node drawings
+retain the star or circle, dashed offer outline, fill and selected ring;
+departing edge drawings include an approximate direction arrow. Labels can
+overlap, and departing drawings can clip or differ from the real shapes and routed edges,
+and nodes can move offscreen without an automatic fit. A selectable text
 list and a relationship list are currently hidden for the presentation
-experiment, so they are not available as an accessibility fallback. Links can
-overlap visually; self-links are represented by a star indicator.
+experiment, so they are not available as an accessibility fallback. Links use
+the node symbol's circular connection point; stars use a circular-envelope
+approximation. Parallel links can overlap visually; self-links are represented
+by a star indicator.
 Package links are not
-evidence or recommendations. This rolling view is not complete research history;
-native rendering and accessibility are unverified.
+evidence or recommendations. This rolling view is not complete research history.
+One Windows synthetic integrated-view probe observed selection, dragging,
+same-title identity and offer-outline expiry; broader native interaction and
+accessibility remain unverified.
 
 `src/Scryer.Desktop.View` presents a pseudo-terminal transcript, not just chat:
 input, generated output, record searches and opened records have distinct

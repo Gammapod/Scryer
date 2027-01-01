@@ -20,6 +20,12 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ### Recent research graph experiment
 
+- An isolated `experiments/graphx-live-snapshot` synthetic snapshot experiment
+  is available for review. It is not integrated; its README records offline
+  checks, the synthetic layout substitution and unverified native behavior.
+- An isolated `experiments/graphx-transition` synthetic transition spike is
+  available for evaluation; it is not integrated. Its README records the narrow
+  offline and Windows pointer evidence and unverified motion/accessibility gaps.
 - Target: upgrade production Avalonia to 12 first, then evaluate and integrate
   GraphX as a replacement for only the current research diagram, retaining the
   existing citation detail and action flows and the existing session contract.

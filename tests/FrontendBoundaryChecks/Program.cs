@@ -28,6 +28,82 @@ if (ResearchNodePresentation.RecencyStrength(0) <= ResearchNodePresentation.Rece
     throw new Exception("Citation age must use bounded visible recency levels and identify unavailable ages.");
 Console.WriteLine("CONTRACT research citation recency presentation passed");
 
+// An incremental update must preserve retained article identities and keep
+// distinct parallel links and same-title articles separate.
+var graphIdA = new EditorialResearchNodeId(Guid.NewGuid());
+var graphIdB = new EditorialResearchNodeId(Guid.NewGuid());
+var graphIdC = new EditorialResearchNodeId(Guid.NewGuid());
+var edgeId1 = new EditorialResearchEdgeId(Guid.NewGuid());
+var edgeId2 = new EditorialResearchEdgeId(Guid.NewGuid());
+var graphA = new EditorialResearchGraphNode(graphIdA, "Duplicate", true, false, false, []);
+var graphB = new EditorialResearchGraphNode(graphIdB, "Duplicate", false, false, true, []);
+var graphC = new EditorialResearchGraphNode(graphIdC, "Incoming", true, false, false, []);
+var link1 = new EditorialResearchGraphEdge(edgeId1, graphIdA, graphIdB, "linked");
+var link2 = new EditorialResearchGraphEdge(edgeId2, graphIdA, graphIdB, "linked");
+var oldGraph = new EditorialResearchGraphSnapshot([graphA, graphB], [link1, link2], false);
+var newGraph = new EditorialResearchGraphSnapshot([graphA, graphC],
+    [link1 with { To = graphIdC }, new EditorialResearchGraphEdge(new(Guid.NewGuid()), graphIdC, graphIdC, "self")], false);
+var changes = ResearchDiagramSnapshotDiff.Compare(oldGraph, newGraph);
+if (!changes.RemoveNodes.SequenceEqual([graphIdB]) ||
+    !changes.RemoveEdges.ToHashSet().SetEquals([edgeId1, edgeId2]) ||
+    changes.AddNodes.Length != 1 || changes.AddNodes[0].Id != graphIdC ||
+    changes.AddEdges.Length != 2 || changes.AddEdges[0].Id != edgeId1)
+    throw new Exception("Graph diff must preserve retained IDs and distinguish removed, rewired and parallel edges.");
+var anchorPositions = new Dictionary<EditorialResearchNodeId, ResearchDiagramSnapshotDiff.Position>
+    { [graphIdA] = new(300, 250) };
+var seed = ResearchDiagramSnapshotDiff.Seed(newGraph, [graphIdC], anchorPositions);
+if (!seed.TryGetValue(graphIdC, out var incomingPosition) ||
+    Math.Abs(incomingPosition.X - 300) > 200 || Math.Abs(incomingPosition.Y - 250) > 120)
+    throw new Exception("Incoming graph nodes should initially appear near a retained connected neighbor.");
+var invalidPositions = new Dictionary<EditorialResearchNodeId, ResearchDiagramSnapshotDiff.Position>
+    { [graphIdA] = new(double.NaN, double.PositiveInfinity) };
+var fallbackSeed = ResearchDiagramSnapshotDiff.Seed(newGraph, [graphIdC], invalidPositions)[graphIdC];
+if (!double.IsFinite(fallbackSeed.X) || !double.IsFinite(fallbackSeed.Y))
+    throw new Exception("Invalid retained coordinates must not block or poison incoming-node placement.");
+Console.WriteLine("CONTRACT research graph identity diff and placement passed");
+
+var forceIdA = new EditorialResearchNodeId(Guid.NewGuid());
+var forceIdB = new EditorialResearchNodeId(Guid.NewGuid());
+var forceNodes = new[]
+{
+    new ResearchGraphLayout.Node(forceIdA, 0, 0, 60, 40, true),
+    new ResearchGraphLayout.Node(forceIdB, 500, 0, 60, 40, true)
+};
+var forceEdge = new ResearchGraphLayout.Edge(forceIdA, forceIdB);
+var linkedPositions = ResearchGraphLayout.Calculate(forceNodes, [forceEdge]);
+var reversedPositions = ResearchGraphLayout.Calculate(forceNodes.Reverse(),
+    [forceEdge, forceEdge with { From = forceIdB, To = forceIdA },
+     new ResearchGraphLayout.Edge(forceIdA, forceIdA)]);
+var unlinkedPositions = ResearchGraphLayout.Calculate(forceNodes, []);
+if (linkedPositions[forceIdA] != reversedPositions[forceIdA] ||
+    linkedPositions[forceIdB] != reversedPositions[forceIdB] ||
+    Math.Abs(linkedPositions[forceIdB].X - linkedPositions[forceIdA].X) >=
+        Math.Abs(unlinkedPositions[forceIdB].X - unlinkedPositions[forceIdA].X) ||
+    Math.Abs(linkedPositions[forceIdA].X + linkedPositions[forceIdB].X - 500) > 0.001)
+    throw new Exception("Research targets must use graph connections, preserve retained center, and handle parallel/reversed/self edges deterministically.");
+if (ResearchGraphLayout.Calculate([], []).Count != 0)
+    throw new Exception("An empty research graph must produce no layout positions.");
+var widerNodes = new[] { forceNodes[0] with { Width = 300 }, forceNodes[1] };
+var widerPositions = ResearchGraphLayout.Calculate(widerNodes, [forceEdge]);
+if (widerPositions[forceIdA] == linkedPositions[forceIdA] &&
+    widerPositions[forceIdB] == linkedPositions[forceIdB])
+    throw new Exception("Measured node dimensions must influence graph targets.");
+var invalidForceNodes = new[] { forceNodes[0] with { X = double.NaN }, forceNodes[1] };
+var rejectedInvalidLayout = false;
+try { ResearchGraphLayout.Calculate(invalidForceNodes, [forceEdge]); }
+catch (ArgumentException) { rejectedInvalidLayout = true; }
+if (!rejectedInvalidLayout)
+    throw new Exception("A non-finite layout input must not produce usable graph positions.");
+using (var forceCancellation = new CancellationTokenSource())
+{
+    forceCancellation.Cancel();
+    var cancelled = false;
+    try { ResearchGraphLayout.Calculate(forceNodes, [forceEdge], forceCancellation.Token); }
+    catch (OperationCanceledException) { cancelled = true; }
+    if (!cancelled) throw new Exception("A cancelled research layout must not return targets.");
+}
+Console.WriteLine("CONTRACT research graph-aware layout passed");
+
 // Live research inspection retains selection by identity and never revives an
 // expired selection merely because an article later reappears.
 var researchState = new ResearchViewState();

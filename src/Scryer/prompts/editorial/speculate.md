@@ -1,5 +1,5 @@
 Objective:
-The user is seeking inference about a specific topic. Make one or two hypothetical inferences related to the current query, beyond what the echoes state directly. Avoid repeating information already stated.
+The user is seeking inference about a specific topic. Make one or two hypothetical inferences related to the current query, based on the available echoes and response_prefixes. Carry on from the prefixes if they exist, and avoid repeating information already stated.
 
 Example speculate output:
 - Treat the user's query as a hypothesis, and find reasons to favor the idea
