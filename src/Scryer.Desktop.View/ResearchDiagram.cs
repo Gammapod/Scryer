@@ -329,7 +329,7 @@ public sealed class ResearchDiagram : UserControl
     private ResearchArea? area;
     private ResearchDepartureLayer? departures;
     private Dictionary<EditorialResearchNodeId, Point>? motionTargets;
-    private CancellationTokenSource? targetCancellation;
+    private readonly ResearchLayoutRequests targetRequests = new();
     private bool targetPending;
     private bool targetFailed;
     private HashSet<EditorialResearchNodeId> targetRetained = [];
@@ -408,7 +408,7 @@ public sealed class ResearchDiagram : UserControl
             pointerRoot?.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
             pointerRoot = null;
             revision++;
-            targetCancellation?.Cancel();
+            targetRequests.Cancel();
             targetPending |= motionTargets is not null;
             interactingPointers.Clear();
             interactionRevision++;
@@ -453,7 +453,7 @@ public sealed class ResearchDiagram : UserControl
             {
                 // Never leave a partially reconciled graph actionable.
                 revision++;
-                targetCancellation?.Cancel();
+                targetRequests.Cancel();
                 targetPending = false;
                 targetFailed = false;
                 departures?.Clear();
@@ -469,7 +469,7 @@ public sealed class ResearchDiagram : UserControl
         if (changed)
         {
             revision++;
-            targetCancellation?.Cancel();
+            targetRequests.Cancel();
             targetPending = false;
             targetFailed = false;
             // Never display the previous snapshot as though it were current.
@@ -505,7 +505,7 @@ public sealed class ResearchDiagram : UserControl
             interactingPointers.Add(e.Pointer);
             interactionRevision++;
             revision++;
-            targetCancellation?.Cancel();
+            targetRequests.Cancel();
             targetPending |= motionTargets is not null;
             motionTargets = null;
             foreach (var control in owner.VertexList.Values) control.Opacity = 1;
@@ -552,24 +552,12 @@ public sealed class ResearchDiagram : UserControl
     private void Reconcile(EditorialResearchGraphSnapshot previous, EditorialResearchGraphSnapshot next, bool themeChanged)
     {
         var owner = area!;
-        var diff = ResearchDiagramSnapshotDiff.Compare(previous, next);
         var nodes = owner.VertexList.Keys.ToDictionary(v => v.Id);
         var edges = owner.EdgesList.Keys.ToDictionary(e => e.ResearchId);
-        var topologyChanged = diff.RemoveEdges.Length != 0 || diff.RemoveNodes.Length != 0 ||
-            diff.AddEdges.Length != 0 || diff.AddNodes.Length != 0;
-        // A title changes the measured label bounds even when graph membership
-        // is unchanged, so the model target must be recomputed.
-        var sizeChanged = next.Nodes.Any(item =>
-            nodes.TryGetValue(item.Id, out var existing) && existing.Node.Title != item.Title);
-        var visualChanged = topologyChanged || themeChanged || next.Nodes.Any(item =>
-        {
-            if (!nodes.TryGetValue(item.Id, out var existing)) return true;
-            var old = existing.Node;
-            return old.Title != item.Title || old.StartingResearch != item.StartingResearch ||
-                old.Suggested != item.Suggested || old.Cited != item.Cited ||
-                old.CitationRecencyPackets != item.CitationRecencyPackets;
-        });
-        if (!visualChanged)
+        var plan = ResearchDiagramSnapshotDiff.Reconcile(previous, next,
+            nodes.ToDictionary(p => p.Key, p => p.Value.Node), themeChanged);
+        var diff = plan.Membership;
+        if (!plan.VisualChanged)
         {
             // Citation references and offer IDs are authoritative data even when
             // their visible representation is unchanged. Leave motion untouched.
@@ -593,9 +581,9 @@ public sealed class ResearchDiagram : UserControl
                 var pos = owner.VertexList[p.Value].GetPosition();
                 return new ResearchDiagramSnapshotDiff.Position(pos.X, pos.Y);
             });
-        if (topologyChanged || sizeChanged)
+        if (plan.TopologyChanged || plan.SizeChanged)
         {
-            targetCancellation?.Cancel();
+            targetRequests.Cancel();
             targetPending = true;
             targetFailed = false;
             targetRetained = retained.Keys.ToHashSet();
@@ -701,9 +689,7 @@ public sealed class ResearchDiagram : UserControl
     {
         if (!attached || interactingPointers.Count != 0 || !ReferenceEquals(area, owner) ||
             graph is null || !targetPending) return;
-        targetCancellation?.Cancel();
-        var cancellation = new CancellationTokenSource();
-        targetCancellation = cancellation;
+        var cancellation = targetRequests.Begin();
         var generation = revision;
         try
         {
@@ -721,7 +707,7 @@ public sealed class ResearchDiagram : UserControl
             var edges = graph.Edges.Select(e => new ResearchGraphLayout.Edge(e.From, e.To)).ToArray();
             var token = cancellation.Token;
             var result = await Task.Run(() => ResearchGraphLayout.Calculate(nodes, edges, token), token);
-            if (!attached || interactingPointers.Count != 0 || cancellation.IsCancellationRequested || generation != revision ||
+            if (!attached || interactingPointers.Count != 0 || !targetRequests.IsCurrent(cancellation) || generation != revision ||
                 !ReferenceEquals(area, owner) || graph is null) return;
             if (result.Count != nodes.Length || nodes.Any(n => !result.TryGetValue(n.Id, out var p) ||
                     !double.IsFinite(p.X) || !double.IsFinite(p.Y)))
@@ -742,7 +728,7 @@ public sealed class ResearchDiagram : UserControl
         catch (OperationCanceledException) { }
         catch (Exception)
         {
-            if (attached && generation == revision && ReferenceEquals(area, owner))
+            if (attached && targetRequests.IsCurrent(cancellation) && generation == revision && ReferenceEquals(area, owner))
             {
                 targetPending = false;
                 targetFailed = true;
@@ -753,8 +739,7 @@ public sealed class ResearchDiagram : UserControl
         }
         finally
         {
-            if (ReferenceEquals(targetCancellation, cancellation)) targetCancellation = null;
-            cancellation.Dispose();
+            targetRequests.Complete(cancellation);
         }
     }
 

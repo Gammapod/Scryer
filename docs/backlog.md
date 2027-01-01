@@ -14,32 +14,40 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `54514d2` — graph prototypes; Avalonia 12 upgrade forthcoming.
+**Latest existing commit:** `6f82e03` — research graph UX and cleanup.
 
 ## Now
 
+### User-prioritized graph follow-up
+
+1. Simplify the citation API: the view now consumes host-projected
+   `ResolvedCitations` rather than joining runner turns to the transcript.
+   Synthetic host and frontend checks cover the boundary; a non-pointer native
+   synthetic probe also checks a selected citation refresh. Verify mixed actions,
+   wrong-subsection cases and real input separately. Focused synthetic
+   host checks now cover partial failure, provisional/rejected output and equal
+   citation labels on distinct articles; graph omission for ambiguous mappings
+   remains untested at the session boundary.
+2. Continue separating view responsibilities: a pure reconciliation planner and
+   UI-thread-confined layout request ownership are extracted, while broader
+   lifecycle and interaction work remains.
+3. Maintain the synthetic harness in `src/Scryer.ResearchHarness` and portable
+   checks in `tests/ResearchHarnessChecks` for repeatable interaction checks.
+   The typed synthetic session uses the public session window and an opt-in Windows
+   geometry probe. Its non-pointer assertions have passed in multiple Windows runs with
+   synthetic data; pointer/drag, accessibility and screenshot interaction checks
+   remain unimplemented.
+
 ### Recent research graph experiment
 
-- An isolated `experiments/graphx-live-snapshot` synthetic snapshot experiment
-  is available for review. It is not integrated; its README records offline
-  checks, the synthetic layout substitution and unverified native behavior.
-- An isolated `experiments/graphx-transition` synthetic transition spike is
-  available for evaluation; it is not integrated. Its README records the narrow
-  offline and Windows pointer evidence and unverified motion/accessibility gaps.
-- Target: upgrade production Avalonia to 12 first, then evaluate and integrate
-  GraphX as a replacement for only the current research diagram, retaining the
-  existing citation detail and action flows and the existing session contract.
-  The user prefers the revised synthetic GraphX prototype; this preference is
-  not product approval. The uncommitted phase-1 upgrade uses Avalonia 12.2.2;
-  graph integration remains future work. Review native behavior and release
-  dependencies separately.
-- Two isolated synthetic graph-library comparison prototypes are being
-  evaluated separately from the desktop view. Their offline builds and
-  limitations do not establish native interaction, accessibility or UX value.
-  The user preferred Nodify as first shown; a subsequent GraphX-only revision
-  addresses obscuring edge labels and input, with narrow Windows screenshot and
-  simulated-pointer checks. User review and broader interaction remain open.
-- The host exposes an experimental article graph for a future desktop view;
+- The experimental desktop research diagram already uses GraphX and Avalonia
+  12.2.2, retaining the citation detail and action flows and the session contract.
+  This implementation is not product approval or a release-readiness claim.
+  Review native behavior, accessibility and release dependencies separately.
+- Local, untracked synthetic graph-library and transition experiments are
+  historical comparison work, not dependencies of the implemented diagram;
+  their source and evidence are not guaranteed to be present in a checkout.
+- The host exposes an experimental article graph consumed by the desktop view;
   review the contract and evaluate native rendering, accessibility, disclosure,
   and usefulness separately. This is not a claim of grounding. See
   [invariants](invariants.md#editorial-research-graph--recent-article-projection)
@@ -47,8 +55,8 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 - Citation article identities and recent-window node occurrence references are
   available in the host contract; coordinate frontend grouping and graph display,
   and separately test duplicate-title citation resolution and native interaction.
-- The host now projects nullable citation recency in created runner packets for
-  displayed nodes; visual fading remains an experiment, not implemented behavior.
+- The host projects nullable citation recency in created runner packets for
+  displayed nodes; the experimental view uses recency bands for fading.
   Evaluate its disclosure and usefulness separately; add focused older-than-window
   and ambiguous-identity checks.
 

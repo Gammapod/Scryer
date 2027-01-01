@@ -38,6 +38,7 @@ internal sealed class EditorialResearchGraphProjection
         var cited = new HashSet<SourceKey>();
         var opening = new HashSet<SourceKey>();
         var references = new Dictionary<EditorialResearchNodeId, List<EditorialResearchCitationReference>>();
+        var resolved = new Dictionary<EditorialResearchNodeId, List<EditorialCitation>>();
         // Capture once: history, window and recency must describe the same packet revision.
         var packets = runner.Packets;
         var recency = new Dictionary<EditorialResearchNodeId, int>();
@@ -62,6 +63,8 @@ internal sealed class EditorialResearchGraphProjection
                     if (citations[i].ArticleId is not { } id) continue;
                     if (!references.TryGetValue(id, out var list)) references[id] = list = [];
                     list.Add(new(packet.Turn, Enum.Parse<EditorialResponseMode>(response.Mode.ToString()), i));
+                    if (!resolved.TryGetValue(id, out var displays)) resolved[id] = displays = [];
+                    displays.Add(citations[i]);
                 }
             }
             if (packet.IsStaticOpening)
@@ -95,6 +98,7 @@ internal sealed class EditorialResearchGraphProjection
                 offerGroups.ContainsKey(key), offerGroups.GetValueOrDefault(key, []))
                 {
                     Citations = references.TryGetValue(Id(key), out var refs) ? refs.ToImmutableArray() : [],
+                    ResolvedCitations = resolved.TryGetValue(Id(key), out var displays) ? displays.ToImmutableArray() : [],
                     CitationRecencyPackets = recency.TryGetValue(Id(key), out var last) &&
                         lastUnresolvedCitation <= last ? runnerCount - last : null
                 };

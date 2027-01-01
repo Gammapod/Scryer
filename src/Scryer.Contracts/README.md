@@ -32,6 +32,12 @@ work; changes require coordination with the application owner.
   search entries carry structured metadata; opened records carry their body.
   Accepted editorial response entries retain resolved `Citations` display
   labels; they are not raw citation handles or source-opening capabilities.
+- Research graph nodes' `ResolvedCitations` contain accepted, stage-resolved
+  display occurrences in recent packet order, including the static opening.
+  Duplicates remain; unresolvable identities are omitted. These detached display
+  values do not expose source bodies or paths and do not establish grounding.
+  Legacy node `Citations` references use runner-local turns, not transcript turn
+  IDs; do not join them to transcript entries.
 - `Provisional` is unvalidated output. Render it as such and replace the
   response when a later snapshot finalizes or rejects it. A retained earlier
   snapshot, screen capture or log may still contain a provisional draft.

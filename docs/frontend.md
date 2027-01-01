@@ -18,12 +18,13 @@ accessibility verification.
 
 The debug controls include an experimental Recent research view, replacing
 the state/offers column while open and updating from the session snapshots.
-Its selectable article list distinguishes cited research, starting research
-and current offers. It reports missing selections, truncation and stream
-failure. The selected article lists resolvable recent citation occurrences and
-current offers, using the same inquiry and offer flows as the transcript and
-offers panel. Missing citation references and unavailable offers are not
-guess-matched. Selected-echo links display the exact inquiry they will submit;
+Its graph distinguishes cited research, starting research and current offers.
+It reports missing selections, truncation and stream
+failure. The selected article lists host-resolved recent citation display items
+and current offers, using the same inquiry and offer flows as the transcript and
+offers panel. It does not join packet turn numbers to transcript turn numbers;
+missing identities and unavailable offers are not guess-matched. Selected-echo
+links display the exact inquiry they will submit;
 identical citation inquiries are shown once, without turn or response labels.
 The transcript retains its original citation history.
 The experimental graph uses stars for starting research and circles for other
@@ -198,6 +199,14 @@ handoff. They do not establish native input, rendered pixels, accessibility,
 production shutdown, published packaging, live provider compatibility,
 grounding or disclosure safety. Use synthetic fixtures for routine checks;
 real vault use and paid provider calls require explicit authorization.
+
+`src/Scryer.ResearchHarness` provides a separately launched synthetic
+session host and an opt-in Windows native geometry probe of the actual view.
+Windows runs exercised staged graph and action updates, connection-point
+retemplating and coarse edge geometry using programmatic activation. It does
+not establish real pointer input, dragging, focus, accessibility, visual quality
+or backend validation. Its runner and platform prerequisites are documented in
+the harness README; routine checks do not use a vault or provider.
 
 The view follows transcript and state-panel updates when already near the bottom
 and rebuilds transcript controls. Review accessibility, focus, contrast,

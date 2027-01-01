@@ -78,7 +78,10 @@ public sealed record EditorialResearchGraphNode(EditorialResearchNodeId Id, stri
     bool Cited, bool StartingResearch, bool Suggested, ImmutableArray<EditorialOfferId> OfferIds)
 {
     // Occurrences in the graph's rolling packet window, including static opening.
+    // Legacy runner-local references must not be joined to session transcript turns.
     public ImmutableArray<EditorialResearchCitationReference> Citations { get; init; } = [];
+    // Accepted, uniquely resolved display occurrences in packet/response/citation order.
+    public ImmutableArray<EditorialCitation> ResolvedCitations { get; init; } = [];
     // Created runner packets since the most recent accepted non-opening citation;
     // null means unavailable, including when later citation identity is ambiguous.
     public int? CitationRecencyPackets { get; init; }

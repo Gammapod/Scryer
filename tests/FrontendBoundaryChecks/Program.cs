@@ -62,6 +62,74 @@ if (!double.IsFinite(fallbackSeed.X) || !double.IsFinite(fallbackSeed.Y))
     throw new Exception("Invalid retained coordinates must not block or poison incoming-node placement.");
 Console.WriteLine("CONTRACT research graph identity diff and placement passed");
 
+// Architectural invariant: the pure reconciliation plan classifies changes
+// against rendered node data without treating action data as diagram motion.
+var renderedNodes = oldGraph.Nodes.ToDictionary(n => n.Id);
+ResearchDiagramSnapshotDiff.Plan MakePlan(EditorialResearchGraphSnapshot next, bool theme = false) =>
+    ResearchDiagramSnapshotDiff.Reconcile(oldGraph, next, renderedNodes, theme);
+var dataOnly = oldGraph with { Nodes = [graphA with {
+    OfferIds = [new(Guid.NewGuid())],
+    Citations = [new(7, EditorialResponseMode.Scry, 0)],
+    ResolvedCitations = [new EditorialCitation("Synthetic", "Section") { ArticleId = graphIdA }]
+}, graphB] };
+var dataPlan = MakePlan(dataOnly);
+if (dataPlan.TopologyChanged || dataPlan.SizeChanged || dataPlan.VisualChanged)
+    throw new Exception("Action data alone must not interrupt diagram motion.");
+var topologyPlan = MakePlan(newGraph);
+if (!topologyPlan.TopologyChanged || !topologyPlan.VisualChanged ||
+    !topologyPlan.Membership.RemoveEdges.SequenceEqual(changes.RemoveEdges))
+    throw new Exception("Reconciliation must preserve membership diff and animate topology changes.");
+var titlePlan = MakePlan(oldGraph with { Nodes = [graphA with { Title = "Longer" }, graphB] });
+if (titlePlan.TopologyChanged || !titlePlan.SizeChanged || !titlePlan.VisualChanged)
+    throw new Exception("A title change must trigger sizing and visual reconciliation.");
+foreach (var altered in new[] {
+    graphA with { StartingResearch = !graphA.StartingResearch },
+    graphA with { Suggested = !graphA.Suggested },
+    graphA with { Cited = !graphA.Cited },
+    graphA with { CitationRecencyPackets = 2 }
+})
+{
+    var plan = MakePlan(oldGraph with { Nodes = [altered, graphB] });
+    if (plan.TopologyChanged || plan.SizeChanged || !plan.VisualChanged)
+        throw new Exception("Node status changes should repaint without recomputing layout.");
+}
+var themePlan = MakePlan(oldGraph, true);
+var reorderedPlan = MakePlan(oldGraph with { Nodes = [graphB, graphA], Truncated = true,
+    Edges = [link2 with { Kind = "different" }, link1] });
+if (!themePlan.VisualChanged || themePlan.TopologyChanged || themePlan.SizeChanged ||
+    reorderedPlan.VisualChanged || reorderedPlan.TopologyChanged || reorderedPlan.SizeChanged)
+    throw new Exception("Theme, ordering, truncation and edge labels have distinct diagram effects.");
+var renderedDifferent = new Dictionary<EditorialResearchNodeId, EditorialResearchGraphNode>(renderedNodes)
+    { [graphIdA] = graphA with { Title = "Prior rendered title" } };
+if (!ResearchDiagramSnapshotDiff.Reconcile(oldGraph, oldGraph, renderedDifferent, false).SizeChanged)
+    throw new Exception("Size comparisons must use actual rendered node data.");
+var duplicateRejected = false;
+try { MakePlan(oldGraph with { Nodes = [graphA, graphA] }); }
+catch (ArgumentException) { duplicateRejected = true; }
+if (!duplicateRejected) throw new Exception("Duplicate identities must not produce a reconciliation plan.");
+Console.WriteLine("CONTRACT research diagram reconciliation plan passed");
+
+// Architectural invariant: a superseded or cancelled layout must not
+// publish or clear the ownership of a newer request, even if it finishes late.
+var layoutRequests = new ResearchLayoutRequests();
+var firstRequest = layoutRequests.Begin();
+var secondRequest = layoutRequests.Begin();
+if (!firstRequest.IsCancellationRequested || layoutRequests.IsCurrent(firstRequest) ||
+    !layoutRequests.IsCurrent(secondRequest))
+    throw new Exception("Starting a layout must supersede its predecessor.");
+layoutRequests.Complete(firstRequest);
+if (!layoutRequests.IsCurrent(secondRequest))
+    throw new Exception("A late request must not clear the current layout request.");
+layoutRequests.Cancel();
+if (layoutRequests.IsCurrent(secondRequest))
+    throw new Exception("A cancelled layout cannot publish success or failure.");
+layoutRequests.Complete(secondRequest);
+var retryRequest = layoutRequests.Begin();
+if (!layoutRequests.IsCurrent(retryRequest))
+    throw new Exception("A new layout request must be possible after cancellation.");
+layoutRequests.Complete(retryRequest);
+Console.WriteLine("CONTRACT research layout request ownership passed");
+
 var forceIdA = new EditorialResearchNodeId(Guid.NewGuid());
 var forceIdB = new EditorialResearchNodeId(Guid.NewGuid());
 var forceNodes = new[]
@@ -130,59 +198,61 @@ Console.WriteLine("CONTRACT research view selection and stale state passed");
 var detailId = new EditorialResearchNodeId(Guid.NewGuid());
 var detailCitation = new EditorialCitation("Article — Section", "Section")
     { ArticleTitle = "Article", ArticleId = detailId };
-var detailNode = new EditorialResearchGraphNode(detailId, "Article", true, false, false, []);
-var detailRef = new EditorialResearchCitationReference(5, EditorialResponseMode.Scry, 0);
-var detailTurn = new EditorialTurnView(5, EditorialTurnStatus.Completed, [],
-    [new EditorialTurnResponse(EditorialResponseMode.Scry, "synthetic", [])
-        { EditorialCitations = [detailCitation] }]);
-var detailSnapshot = new InquirySnapshot(1, InquiryActivity.Ready, ImmutableList.Create(
-    new InquiryLine(5, HandoffResponseId.Scry, "synthetic") {
-        EditorialOrigin = EditorialResponseOrigin.Generated, EditorialCitations = [detailCitation] }), [])
-    { EditorialTurn = detailTurn };
-if (ResearchCitationPresentation.Resolve(detailSnapshot, detailNode, detailRef) != detailCitation ||
-    ResearchCitationPresentation.Resolve(detailSnapshot with { EditorialTurn = null }, detailNode, detailRef) != detailCitation ||
-    ResearchCitationPresentation.Resolve(detailSnapshot, detailNode, detailRef with { CitationIndex = 1 }) is not null ||
-    ResearchCitationPresentation.Resolve(detailSnapshot, detailNode with { Id = new(Guid.NewGuid()) }, detailRef) is not null ||
-    ResearchCitationPresentation.Resolve(detailSnapshot with
-        { EditorialTurn = detailTurn with { Responses = [detailTurn.Responses[0], detailTurn.Responses[0]] } },
-        detailNode, detailRef) is not null)
-    throw new Exception("Research citation references must resolve accepted same-snapshot occurrences by identity and index.");
-Console.WriteLine("CONTRACT research citation occurrence resolution passed");
+var detailNode = new EditorialResearchGraphNode(detailId, "Article", true, false, false, [])
+    { ResolvedCitations = [detailCitation], Citations = [new(5, EditorialResponseMode.Scry, 0)] };
+var detailItems = ResearchCitationPresentation.Items(detailNode);
+if (detailItems.Count != 1 || detailItems[0].Citation != detailCitation ||
+    detailItems[0].Text != "Tell me more about Article: Section")
+    throw new Exception("Research citations must use the host-resolved display items.");
+// A node's legacy packet references are deliberately irrelevant: transcript
+// turn IDs need not match them, and their existence must never invent a link.
+var legacyOnlyNode = detailNode with { ResolvedCitations = [] };
+if (ResearchCitationPresentation.Items(legacyOnlyNode).Count != 0)
+    throw new Exception("Legacy packet references must not be joined to transcript turns.");
+Console.WriteLine("CONTRACT research citations use host-resolved items passed");
 
-// Same-title nodes must retain their distinct citations, including duplicate
-// occurrences, when the graph surface changes.
+// Same-title nodes retain distinct identities; even malformed host data must
+// never create an action for a citation associated with another article.
 var sameTitleId = new EditorialResearchNodeId(Guid.NewGuid());
 var sameTitleCitation = detailCitation with { ArticleId = sameTitleId, SubsectionTitle = "Other" };
-var sameTitleNode = detailNode with { Id = sameTitleId };
-var twoCitationTurn = detailTurn with { Responses =
-    [detailTurn.Responses[0] with { EditorialCitations = [detailCitation, sameTitleCitation, detailCitation] }] };
-var twoCitationSnapshot = detailSnapshot with { EditorialTurn = twoCitationTurn };
-if (ResearchCitationPresentation.Resolve(twoCitationSnapshot, detailNode, detailRef) != detailCitation ||
-    ResearchCitationPresentation.Resolve(twoCitationSnapshot, sameTitleNode, detailRef with { CitationIndex = 1 }) != sameTitleCitation ||
-    ResearchCitationPresentation.Resolve(twoCitationSnapshot, detailNode, detailRef with { CitationIndex = 2 }) != detailCitation ||
-    ResearchCitationPresentation.Resolve(twoCitationSnapshot, detailNode, detailRef with { CitationIndex = 1 }) is not null)
+var sameTitleNode = detailNode with { Id = sameTitleId, ResolvedCitations = [sameTitleCitation] };
+var mismatchedNode = detailNode with { ResolvedCitations = [sameTitleCitation] };
+if (ResearchCitationPresentation.Items(sameTitleNode).Single().Citation != sameTitleCitation ||
+    ResearchCitationPresentation.Items(mismatchedNode).Single().Citation is not null ||
+    ResearchCitationPresentation.Items(mismatchedNode).Single().Text != "Citation unavailable." ||
+    ResearchCitationPresentation.Items(detailNode with {
+        ResolvedCitations = [detailCitation with { ArticleId = null }]
+    }).Single().Text != "Citation unavailable.")
     throw new Exception("Graph details must preserve distinct same-title article identities and repeated occurrences.");
 Console.WriteLine("CONTRACT research graph same-title citation identity passed");
 
+var missingTitleItems = ResearchCitationPresentation.Items(detailNode with {
+    ResolvedCitations = [detailCitation with { SubsectionTitle = null }]
+});
+if (missingTitleItems.Count != 1 || missingTitleItems[0].Citation is not null ||
+    missingTitleItems[0].Text != detailCitation.Label)
+    throw new Exception("A matching article with an incomplete citation title must stay non-actionable text.");
+Console.WriteLine("CONTRACT incomplete research citation stays plain text passed");
+
 var secondDetailCitation = detailCitation with { SubsectionTitle = "Culture", Label = "Article — Culture" };
-var dedupeNode = detailNode with { Citations = [
-    new(4, EditorialResponseMode.Apocrypha, 0),
-    new(4, EditorialResponseMode.Apocrypha, 1),
-    new(5, EditorialResponseMode.Scry, 0),
-    new(5, EditorialResponseMode.Scry, 99),
-    new(5, EditorialResponseMode.Scry, 100)
+var dedupeNode = detailNode with { ResolvedCitations = [
+    detailCitation, secondDetailCitation, detailCitation, sameTitleCitation, sameTitleCitation
 ] };
-var priorDetail = new InquiryLine(4, HandoffResponseId.Apocrypha, "earlier") {
-    EditorialOrigin = EditorialResponseOrigin.Generated,
-    EditorialCitations = [detailCitation, secondDetailCitation]
-};
-var dedupeSnapshot = detailSnapshot with { Conversation = detailSnapshot.Conversation.Add(priorDetail) };
-var detailItems = ResearchCitationPresentation.Items(dedupeSnapshot, dedupeNode);
-if (!detailItems.Select(item => item.Text).SequenceEqual([
+var dedupeItems = ResearchCitationPresentation.Items(dedupeNode);
+if (!dedupeItems.Select(item => item.Text).SequenceEqual([
         "Tell me more about Article: Section", "Tell me more about Article: Culture", "Citation unavailable."]) ||
-    detailItems[0].Citation != detailCitation || detailItems[2].Citation is not null)
+    dedupeItems[0].Citation != detailCitation || dedupeItems[2].Citation is not null)
     throw new Exception("Recent citations must deduplicate identical inquiries across turns and stages without guessing unresolved references.");
 Console.WriteLine("CONTRACT research citation inquiries deduplicated passed");
+
+var detailsGraph = new EditorialResearchGraphSnapshot([detailNode], [], false);
+var changedDetailsGraph = detailsGraph with { Nodes = [dedupeNode] };
+if (ResearchView.SameGraph(detailsGraph, changedDetailsGraph) ||
+    !ResearchView.SameGraph(detailsGraph, detailsGraph with { Nodes = [
+        detailNode with { Citations = [new(999, EditorialResponseMode.Speculate, 3)] }
+    ] }))
+    throw new Exception("Graph refresh must observe resolved citation changes, not legacy packet references.");
+Console.WriteLine("CONTRACT research resolved citation refresh passed");
 
 if (EditorialExportPresentation.CanSave(false, false) ||
     EditorialExportPresentation.CanSave(true, true) ||

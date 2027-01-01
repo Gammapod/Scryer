@@ -70,6 +70,9 @@ foreach (var (nodeCount, edgeCount, expectedTruncation) in new[]
             openingCitations[c.CitationIndex].ArticleId == n.Id)) &&
         firstScaleView.Initial.Conversation.Last().EditorialCitations.SequenceEqual(openingCitations),
         $"opening citation identities join graph and transcript ({nodeCount}, {edgeCount})");
+    Check(firstGraph.Nodes.All(n => n.ResolvedCitations.SequenceEqual(
+        openingCitations.Where(c => c.ArticleId == n.Id))),
+        $"opening graph carries resolved citation displays ({nodeCount}, {edgeCount})");
     Check(firstGraph.Nodes.Length == Math.Min(nodeCount, 200) &&
         firstGraph.Edges.Length == Math.Min(edgeCount, 500) &&
         firstGraph.Truncated == expectedTruncation &&
@@ -184,12 +187,70 @@ using (var lateTopicView = topicSession.Attach())
     Check(cited.Id == firstCitation.ArticleId && cited.Citations.Any(c =>
         c.Turn == topicResult.Turn.Turn && c.Mode == EditorialResponseMode.Scry && c.CitationIndex == 0),
         "citation identity and occurrence join graph node");
+    Check(cited.ResolvedCitations.SequenceEqual([firstCitation]),
+        "graph carries self-contained accepted citation display");
     Check(cited.Cited && !cited.StartingResearch && suggested.Suggested &&
         !suggested.Cited && cited.CitationRecencyPackets == 0 &&
         suggested.CitationRecencyPackets is null && !graph.Truncated,
         "research graph distinguishes cited starting research and suggested neighbor");
     Check(graph.Edges.Any(edge => edge.From == cited.Id && edge.To == suggested.Id &&
         edge.Kind == "related"), "research graph preserves directed source relationship");
+}
+
+var mixedSources = new TopicSources();
+var mixedSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(mixedSources, new Generation(), new EditorialPolicy { RecentPackets = 3 }));
+await mixedSession.SubmitEditorialTurnAsync("first section");
+try { await mixedSession.SubmitActionAsync(new InquiryAction(InquiryActionKind.Scour, "fixture")); }
+catch (NotSupportedException) { }
+using (var cancelled = new CancellationTokenSource())
+{
+    cancelled.Cancel();
+    await mixedSession.SubmitEditorialTurnAsync("pre-packet", cancellationToken: cancelled.Token);
+}
+mixedSources.UseSecondSection = true;
+await mixedSession.SubmitEditorialTurnAsync("second section");
+using (var mixedLate = mixedSession.Attach())
+{
+    var node = mixedLate.Initial.ResearchGraph!.Nodes.Single(n => n.Title == "Synthetic source");
+    Check(node.ResolvedCitations.Select(c => c.SubsectionTitle).SequenceEqual(["Section", "Other section"]) &&
+        node.ResolvedCitations.All(c => c.ArticleId == node.Id),
+        "graph displays correct subsections across mixed actions and late attach");
+}
+await mixedSession.SubmitEditorialTurnAsync("repeat second section");
+using (var mixedRepeated = mixedSession.Attach())
+{
+    var node = mixedRepeated.Initial.ResearchGraph!.Nodes.Single(n => n.Title == "Synthetic source");
+    Check(node.ResolvedCitations.Select(c => c.SubsectionTitle).SequenceEqual(["Section", "Other section", "Other section"]),
+        "graph retains ordered duplicate citation occurrences");
+}
+
+var partialSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(new TopicSources(), new PartialFailureGeneration()));
+var partialResult = await partialSession.SubmitEditorialTurnAsync("partial synthetic");
+using (var partialView = partialSession.Attach())
+{
+    var node = partialView.Initial.ResearchGraph!.Nodes.Single(n => n.Title == "Synthetic source");
+    Check(partialResult.Status == EditorialTurnSubmissionStatus.Partial &&
+        partialResult.Turn!.Responses.Single().Mode == EditorialResponseMode.Scry &&
+        partialResult.Turn.Stages.Any(s => s.Stage == EditorialTurnStage.Speculate &&
+            s.Status == EditorialTurnStageStatus.Failed) &&
+        node.ResolvedCitations.Select(c => c.SubsectionTitle).SequenceEqual(["Section"]) &&
+        node.ResolvedCitations.Single().ArticleId == node.Id,
+        "graph retains accepted citation after later stage failure");
+}
+
+var sameTitleSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(new SameTitleCitationSources(), new BothCitationsGeneration()));
+await sameTitleSession.SubmitEditorialTurnAsync("same title synthetic");
+using (var sameTitleView = sameTitleSession.Attach())
+{
+    var nodes = sameTitleView.Initial.ResearchGraph!.Nodes.Where(n => n.Title == "Shared title").ToArray();
+    Check(nodes.Length == 2 && nodes[0].Id != nodes[1].Id &&
+        nodes.All(n => n.ResolvedCitations.Length == 1 && n.ResolvedCitations[0].ArticleId == n.Id) &&
+        nodes.All(n => n.ResolvedCitations[0].SubsectionTitle == "Shared section") &&
+        nodes[0].ResolvedCitations[0].Label == nodes[1].ResolvedCitations[0].Label,
+        "graph keeps same-title cited articles distinct");
 }
 
 var recencyGeneration = new Generation();
@@ -425,11 +486,30 @@ using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
 Check(incrementalSnapshot.EditorialTurn?.Responses.Single() is
     { Status: EditorialTurnResponseStatus.Provisional, Origin: EditorialResponseOrigin.Generated },
     "incremental text is projected as provisional");
+Check(incrementalSnapshot.ResearchGraph!.Nodes.All(n => n.ResolvedCitations.IsEmpty),
+    "graph excludes provisional citation");
 incremental.Release.TrySetResult();
 var incrementalResult = await incrementalTask;
 Check(incrementalResult.Turn?.Responses.Single() is
     { Text: "A provisional editorial answer.", Status: EditorialTurnResponseStatus.Accepted, Origin: EditorialResponseOrigin.Generated },
     "incremental text becomes accepted only after validation");
+using (var acceptedIncremental = incrementalSession.Attach())
+    Check(acceptedIncremental.Initial.ResearchGraph!.Nodes.Single(n => n.Cited)
+        .ResolvedCitations.Length == 1, "graph includes citation after provisional acceptance");
+
+var rejectedIncremental = new IncrementalGeneration { Reject = true };
+var rejectedSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
+    new EditorialRunner(new TopicSources(), rejectedIncremental));
+using var rejectedView = rejectedSession.Attach();
+var rejectedTask = rejectedSession.SubmitEditorialTurnAsync("rejected synthetic");
+await rejectedIncremental.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+rejectedIncremental.Emit("Rejected provisional text.");
+rejectedIncremental.Release.TrySetResult();
+var rejectedResult = await rejectedTask;
+using (var rejectedLate = rejectedSession.Attach())
+    Check(rejectedResult.Status == EditorialTurnSubmissionStatus.Failed &&
+        rejectedLate.Initial.ResearchGraph!.Nodes.All(n => n.ResolvedCitations.IsEmpty),
+        "graph excludes rejected citation proposal");
 
 var nullIncremental = new IncrementalGeneration();
 var nullIncrementalSession = new RunningInquirySession(_ => new Shell(TextWriter.Null, null, new NullLookup()),
@@ -624,11 +704,13 @@ sealed class ScaleSources : IEditorialSources, IEditorialStartingResearch
 sealed class TopicSources : IEditorialSources
 {
     public bool EmptySearch { get; set; }
+    public bool UseSecondSection { get; set; }
     public List<string> Queries { get; } = [];
     public List<string> Resolved { get; } = [];
     public string PackageId => "topic-fixture";
     private readonly SourceKey article = new("topic-fixture", "private-source");
     private readonly SourceKey section = new("topic-fixture", "private-source", 1);
+    private readonly SourceKey secondSection = new("topic-fixture", "private-source", 2);
     public SourceGraph Graph { get; }
     public TopicSources(bool duplicates = false)
     {
@@ -637,17 +719,66 @@ sealed class TopicSources : IEditorialSources
         Graph = new(
             [new(article, "a", "Synthetic source", "", ApocryphaPermission.Missing),
              new(section, "a", "Synthetic source", "Section", ApocryphaPermission.Missing),
+             new(secondSection, "a", "Synthetic source", "Other section", ApocryphaPermission.Missing),
              new(neighbor, "b", "Synthetic neighbor", "", ApocryphaPermission.Missing),
              ..(duplicates ? new[] { new SourceNode(other, "c", "Synthetic neighbor", "", ApocryphaPermission.Missing) } : [])],
             [new("member", article, section, "membership", "fixture", [], true),
+             new("member2", article, secondSection, "membership", "fixture", [], true),
              new("edge", article, neighbor, "related", "fixture", []),
              ..(duplicates ? new[] { new SourceEdge("edge2", article, other, "related", "fixture", []) } : [])]);
     }
-    public ImmutableArray<SourceKey> Search(string query, int limit) { Queries.Add(query); return EmptySearch ? [] : [section]; }
+    public ImmutableArray<SourceKey> Search(string query, int limit) { Queries.Add(query); return EmptySearch ? [] : [UseSecondSection ? secondSection : section]; }
     public ResolvedSource Resolve(SourceKey source, int maxCharacters)
     {
         Resolved.Add(source.Article);
         return new("Synthetic evidence about a cobalt marker.", false);
+    }
+}
+
+sealed class SameTitleCitationSources : IEditorialSources
+{
+    public string PackageId => "same-title";
+    private readonly SourceKey a = new("same-title", "a", 1);
+    private readonly SourceKey b = new("same-title", "b", 1);
+    public SourceGraph Graph { get; }
+    public SameTitleCitationSources()
+    {
+        var aa = new SourceKey(PackageId, "a");
+        var bb = new SourceKey(PackageId, "b");
+        Graph = new(
+            [new(aa, "a", "Shared title", "", ApocryphaPermission.Missing),
+             new(a, "a", "Shared title", "Shared section", ApocryphaPermission.Missing),
+             new(bb, "b", "Shared title", "", ApocryphaPermission.Missing),
+             new(b, "b", "Shared title", "Shared section", ApocryphaPermission.Missing)],
+            [new("ma", aa, a, "membership", "fixture", [], true),
+             new("mb", bb, b, "membership", "fixture", [], true)]);
+    }
+    public ImmutableArray<SourceKey> Search(string query, int limit) => [a, b];
+    public ResolvedSource Resolve(SourceKey source, int maxCharacters) => new("Synthetic evidence.", false);
+}
+
+sealed class BothCitationsGeneration : IEditorialGeneration, IEditorialSelectionIdentity
+{
+    public string? SelectionIdentity => "chatgpt:synthetic-model";
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new SelectionProposal(["e1", "e2"], Judgment.False, Judgment.False)
+            { QuestionType = EditorialQuestionType.Determinate });
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new AnswerProposal("Synthetic answer.", ["e1", "e2"], Judgment.True, Judgment.False)
+            { EvidenceState = EditorialEvidenceState.Strong });
+}
+
+sealed class PartialFailureGeneration : IEditorialGeneration, IEditorialSelectionIdentity
+{
+    public string? SelectionIdentity => "chatgpt:synthetic-model";
+    public Task<SelectionProposal> SelectAsync(EditorialRequest request, CancellationToken cancellationToken) =>
+        Task.FromResult(new SelectionProposal(["e1"], Judgment.False, Judgment.False)
+            { QuestionType = EditorialQuestionType.Interpretive });
+    public Task<AnswerProposal> ComposeAsync(EditorialStage stage, EditorialRequest request, CancellationToken cancellationToken)
+    {
+        if (stage == EditorialStage.Speculate) throw new EditorialException(EditorialFailure.Provider);
+        return Task.FromResult(new AnswerProposal("Synthetic answer.", ["e1"], Judgment.True, Judgment.False)
+            { EvidenceState = EditorialEvidenceState.Strong });
     }
 }
 
@@ -779,6 +910,7 @@ sealed class BlockingGeneration : IEditorialGeneration, IEditorialSelectionIdent
 
 sealed class IncrementalGeneration : IIncrementalEditorialGeneration, IEditorialSelectionIdentity
 {
+    public bool Reject { get; set; }
     private Action<string>? emit;
     public string? SelectionIdentity => "chatgpt:synthetic-model";
     public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -795,7 +927,7 @@ sealed class IncrementalGeneration : IIncrementalEditorialGeneration, IEditorial
         emit = onText;
         Entered.TrySetResult();
         await Release.Task.WaitAsync(cancellationToken);
-        return new("A provisional editorial answer.", stage == EditorialStage.NullReading ? [] : ["e1"], Judgment.True, Judgment.False)
+        return new("A provisional editorial answer.", stage == EditorialStage.NullReading ? [] : [Reject ? "invalid" : "e1"], Judgment.True, Judgment.False)
         { EvidenceState = stage == EditorialStage.NullReading ? EditorialEvidenceState.None : EditorialEvidenceState.Strong };
     }
 }

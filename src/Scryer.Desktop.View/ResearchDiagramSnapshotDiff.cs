@@ -16,6 +16,30 @@ public static class ResearchDiagramSnapshotDiff
         EditorialResearchGraphNode[] AddNodes,
         EditorialResearchGraphEdge[] AddEdges);
 
+    public sealed record Plan(Changes Membership, bool TopologyChanged, bool SizeChanged, bool VisualChanged);
+
+    /// <summary>
+    /// Plans changes without mutating controls. Current nodes reflect what the
+    /// renderer actually holds; even a nonvisual update must refresh their data.
+    /// </summary>
+    public static Plan Reconcile(EditorialResearchGraphSnapshot previous, EditorialResearchGraphSnapshot next,
+        IReadOnlyDictionary<EditorialResearchNodeId, EditorialResearchGraphNode> currentNodes, bool themeChanged)
+    {
+        var changes = Compare(previous, next);
+        var topology = changes.RemoveEdges.Length != 0 || changes.RemoveNodes.Length != 0 ||
+            changes.AddEdges.Length != 0 || changes.AddNodes.Length != 0;
+        var size = next.Nodes.Any(item =>
+            currentNodes.TryGetValue(item.Id, out var old) && old.Title != item.Title);
+        var visual = topology || themeChanged || next.Nodes.Any(item =>
+        {
+            if (!currentNodes.TryGetValue(item.Id, out var old)) return true;
+            return old.Title != item.Title || old.StartingResearch != item.StartingResearch ||
+                old.Suggested != item.Suggested || old.Cited != item.Cited ||
+                old.CitationRecencyPackets != item.CitationRecencyPackets;
+        });
+        return new(changes, topology, size, visual);
+    }
+
     /// <summary>
     /// Edges with retained identities but changed endpoints are removed and
     /// re-added. Changes to node presentation or edge kind are not membership

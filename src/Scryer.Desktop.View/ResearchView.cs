@@ -98,9 +98,6 @@ public sealed class ResearchView : UserControl
         if (state.SelectedId is not { } id) return true;
         var node = state.Graph?.Nodes.FirstOrDefault(n => n.Id == id);
         if (node is null) return true;
-        foreach (var reference in node.Citations)
-            if (!Equals(ResearchCitationPresentation.Resolve(previous, node, reference),
-                ResearchCitationPresentation.Resolve(current, node, reference))) return false;
         foreach (var offerId in node.OfferIds)
         {
             var oldOffers = previous.EditorialTurn?.OracleOffers.Where(o => o.Id == offerId).ToArray() ?? [];
@@ -110,7 +107,7 @@ public sealed class ResearchView : UserControl
         return true;
     }
 
-    private static bool SameGraph(EditorialResearchGraphSnapshot? a, EditorialResearchGraphSnapshot? b)
+    public static bool SameGraph(EditorialResearchGraphSnapshot? a, EditorialResearchGraphSnapshot? b)
     {
         if (ReferenceEquals(a, b)) return true;
         if (a is null || b is null || a.Truncated != b.Truncated ||
@@ -122,7 +119,7 @@ public sealed class ResearchView : UserControl
             if (x.Id != y.Id || x.Title != y.Title || x.Cited != y.Cited ||
                 x.StartingResearch != y.StartingResearch || x.Suggested != y.Suggested ||
                 x.CitationRecencyPackets != y.CitationRecencyPackets ||
-                !x.OfferIds.SequenceEqual(y.OfferIds) || !x.Citations.SequenceEqual(y.Citations))
+                !x.OfferIds.SequenceEqual(y.OfferIds) || !x.ResolvedCitations.SequenceEqual(y.ResolvedCitations))
                 return false;
         }
         return true;
@@ -182,10 +179,13 @@ public sealed class ResearchView : UserControl
             if (selected.Cited || selected.CitationRecencyPackets is not null)
                 detail.Children.Add(new TextBlock { Text = ResearchNodePresentation.RecencyLabel(selected.CitationRecencyPackets),
                     TextWrapping = TextWrapping.Wrap });
-            if (!selected.Citations.IsDefaultOrEmpty)
+            if (!selected.ResolvedCitations.IsDefaultOrEmpty || selected.Cited || selected.StartingResearch)
             {
                 detail.Children.Add(new TextBlock { Text = "RECENT CITATIONS", FontWeight = FontWeight.Bold });
-                foreach (var item in ResearchCitationPresentation.Items(snapshot, selected))
+                var items = ResearchCitationPresentation.Items(selected);
+                if (items.Count == 0)
+                    detail.Children.Add(new TextBlock { Text = "Citation unavailable.", TextWrapping = TextWrapping.Wrap });
+                foreach (var item in items)
                 {
                     if (item.Citation is { } citation)
                     {

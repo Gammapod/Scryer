@@ -546,11 +546,25 @@ the unique response-stage projection and handle, a unique source node and unique
 article node, with safe display metadata; missing or ambiguous identity is null.
 Equal titles do not imply equal IDs. IDs are opaque, session-local and not
 persisted or portable; an ID may have no displayed node because the rolling
-window or graph limits exclude it. Each displayed node's `Citations` contains
-occurrence references `(Turn, Mode, CitationIndex)` into accepted response
-citations in the recent packet window, including the static opening; duplicate
-occurrences are retained in response order. These are not citation text or
-evidence of grounding. Transcript citations outlive the window and retain IDs.
+window or graph limits exclude it. Each displayed node's `ResolvedCitations` is
+a detached array of accepted `EditorialCitation` display occurrences from the
+recent packet window, including static opening, ordered by packet, response, then
+citation. Duplicates are retained; consumers may deduplicate display actions.
+Each is resolved through its own response's unique stage projection and unique
+source and article identities. Unresolved or unsafe mappings are omitted, never
+guessed or assigned by title; an empty array includes both no citations and no
+resolvable citations. The array is bounded by retained window content, not a
+separate item limit. It contains no paths or source bodies. Labels and subsection
+titles are untrusted presentation data, not evidence of grounding or source access.
+Legacy `Citations` occurrence references remain for compatibility, but their
+`Turn` is runner-local and must not be joined to session transcript turn IDs.
+The desktop research view consumes `ResolvedCitations` directly and rejects
+items whose article ID does not match the selected node; it does not join
+legacy references to the transcript. Within a node it collapses identical
+inquiries in first-seen order, displays non-actionable labels as plain text,
+and shows an unavailable indication for mismatched identities or when a cited
+or starting node has no display items.
+Transcript citations outlive the window and retain IDs.
 
 Each displayed node's nullable `CitationRecencyPackets` is the number of created
 non-opening runner packets after its most recent resolvable accepted non-opening,
@@ -572,8 +586,9 @@ articles, preserving direction, parallel edges and self-loops. The predicate is
 shown only when it matches the bounded lowercase underscore predicate syntax;
 otherwise `Kind` is null. Titles and relationship labels are untrusted display
 data. Relationships reveal package metadata between displayed articles; they
-are not evidence that a claim is grounded or a secrecy guarantee. No sections,
-package paths, source bodies, scores, or raw source identities are projected.
+are not evidence that a claim is grounded or a secrecy guarantee. Citation
+subsection display titles may be projected; section bodies, package paths,
+scores, and raw source identities are not.
 At most 200 nodes sorted by package/article identity and 500 edges sorted by
 package edge identity are included; `Truncated` indicates either limit. Edges
 incident to omitted nodes are omitted. Offer IDs are associated before filtering
@@ -599,8 +614,37 @@ or secrecy.
 The same suite checks `citation identity and occurrence join graph node`,
 `opening citation identities join graph and transcript`, and `opening citation
 identities survive graph eviction` with synthetic fixtures. It does not separately
-exercise duplicate-title citation identities, ambiguous identity mappings or
-reentry after eviction through the session contract.
+exercise ambiguous identity mappings or reentry after eviction through the
+session contract.
+It also checks `graph carries self-contained accepted citation display`,
+`graph displays correct subsections across mixed actions and late attach`, and
+`graph retains ordered duplicate citation occurrences`, plus `opening graph
+carries resolved citation displays` at graph bounds. It also checks `graph
+retains accepted citation after later stage failure`, `graph keeps same-title
+cited articles distinct` (including identical labels), `graph excludes
+provisional citation`, `graph includes citation after provisional acceptance`,
+and `graph excludes rejected citation proposal`. The latter uses an invalid
+handle; provisional output does not itself contain citation handles. These
+synthetic checks do not separately establish graph projection for ambiguous
+identity mappings or every partial failure. The runner validates unique graph
+identities and creates its own projections, so those ambiguous mappings cannot
+be produced through these ordinary session fixtures. The runner-level `editorial
+topic labels resolve exact stage-local identities` check covers synthetic
+ambiguous display mapping, not graph-node omission.
+`tests/FrontendBoundaryChecks` checks `CONTRACT research citations use
+host-resolved items passed`, `CONTRACT research graph same-title citation
+identity passed`, `CONTRACT research citation inquiries deduplicated passed`,
+`CONTRACT incomplete research citation stays plain text passed`,
+`CONTRACT research resolved citation refresh passed`, and `CONTRACT research
+view selection and stale state passed`. The refresh check exercises graph
+comparison, not an actual rendered `ResearchView.Apply` update or subscription.
+The separate native synthetic probe below does exercise a selected citation
+refresh through the session window; it does not cover real runner mixed actions
+or every wrong-subsection case.
+The same-title check includes a null article ID, and the incomplete citation
+check covers a matching ID with a missing subsection title. A missing article
+title and repeated plain labels are not separately checked. Real native input,
+visual quality and accessibility remain unverified.
 `tests/EditorialDesktopChecks` checks `citation recency ignores other actions and
 pre-packet cancellation`, `citation recency counts failure and detaches old
 snapshot`, `citation recency counts in-progress packet on late attach`, `citation
@@ -609,6 +653,26 @@ eviction`; the existing graph distinction and bounds checks cover same-packet
 citations, suggested-only nodes and static openings. Older-than-window recency
 for a still-displayed node and ambiguous citation mapping are not separately
 tested. These synthetic checks do not establish disclosure safety or visual fading.
+
+`tests/FrontendBoundaryChecks` reports `CONTRACT research diagram reconciliation
+plan passed`: synthetic pure-plan checks classify membership, title/size,
+status, theme and nonvisual action-data changes, compare against rendered-node
+data and reject duplicate identities. It also reports `CONTRACT research layout
+request ownership passed`: synthetic checks cover supersession, cancellation,
+late completion and subsequent retry of the UI-thread-confined ownership helper.
+These do not establish actual layout timing, all asynchronous lifecycle races,
+native input, rendered motion or accessibility.
+
+The synthetic `tests/ResearchHarnessChecks` checks the
+scripted fixture's duplicate-title IDs, accepted citation and published offer
+identity, action recording, retained identities, citation refresh, offer expiry,
+departure and reentry. These checks exercise only the fake session, not the
+runner or frontend. Multiple Windows runs of the opt-in native probe passed its
+named checks for two vertex identities, action dispatch, selected citation
+refresh and offer expiry, selection retention and departure, reentry, live
+retemplated connection-point identity and coarse edge geometry. It uses
+reflection and raised click events, not native input, and does not establish
+pointer or drag input, accessibility, visual quality or backend validation.
 
 ### EDITORIAL-DESKTOP-TOPICS — Session offers and citation follow-ups
 
