@@ -4,6 +4,16 @@ namespace Scryer.Desktop.View;
 
 public static class ProviderMenuPresentation
 {
+    public static string DiscoveryPrompt(ModelDiscoveryDisclosure disclosure)
+    {
+        var credentials = disclosure.Provider.Equals("chatgpt", StringComparison.OrdinalIgnoreCase)
+            ? "ChatGPT credentials"
+            : disclosure.Provider.Equals("openrouter", StringComparison.OrdinalIgnoreCase)
+                ? "OpenRouter credentials" : "provider credentials";
+        return $"Authorize Scryer to contact {disclosure.Recipient} using your {credentials} to find available models? " +
+            "This does not activate a provider.";
+    }
+
     // Keep the host's provider identifier intact; display names need not be
     // accepted as identifiers by the settings implementation.
     public static Func<Task> SavedSwitchAction(ProviderCapability provider, Func<string, Task> switchProvider) =>

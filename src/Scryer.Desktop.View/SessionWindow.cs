@@ -566,29 +566,10 @@ public sealed class SessionWindow : Window
 
     private async Task<bool> ConfirmContextTransfer(EditorialContextTransfer transfer)
     {
-        var dialog = new Window
-        {
-            Title = "Confirm editorial context transfer",
-            Width = 480, Height = 250, CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        var accept = new Button { Content = "Transfer context and continue" };
-        var cancel = new Button { Content = "Cancel" };
-        var answer = false;
-        accept.Click += (_, _) => { answer = true; dialog.Close(); };
-        cancel.Click += (_, _) => dialog.Close();
-        dialog.Content = new StackPanel
-        {
-            Margin = new Thickness(20), Spacing = 12,
-            Children =
-            {
-                new TextBlock { Text = "Continuing would transfer earlier editorial context between provider/model identities. Review the identities before deciding.", TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = $"From: {string.Join(", ", transfer.From)}\nTo: {transfer.To}", TextWrapping = TextWrapping.Wrap },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { accept, cancel } }
-            }
-        };
-        await dialog.ShowDialog(this);
-        return answer;
+        return await InAppConfirmation.ShowAsync(this, theme, "CONFIRM EDITORIAL CONTEXT TRANSFER",
+            "Continuing would transfer earlier editorial context between provider/model identities. Review the identities before deciding.\n\n" +
+            $"From: {string.Join(", ", transfer.From)}\nTo: {transfer.To}",
+            null, "Transfer context and continue");
     }
 
     private async Task Observe()

@@ -3,6 +3,7 @@
 scryer-session.log
 *.sqlite
 *.log
+/*.json
 scryer-local.ps1
 Contents/*/
 artifacts/

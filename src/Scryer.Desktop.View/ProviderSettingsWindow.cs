@@ -20,6 +20,7 @@ internal sealed class ProviderSettingsWindow : UserControl
     private readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock title = new() { FontWeight = FontWeight.Bold };
     private readonly TextBlock active = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock recentUsage = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock notice = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button back = MenuButton("Back");
     private readonly Button dismiss = MenuButton("Close");
@@ -71,7 +72,13 @@ internal sealed class ProviderSettingsWindow : UserControl
         DockPanel.SetDock(navigation, Dock.Right);
         header.Children.Add(navigation);
         header.Children.Add(title);
-        var top = new StackPanel { Spacing = 8, Children = { header, active, notice } };
+        var introduction = new DisclosurePanel("Provider privacy and cost information",
+            "Provider operations can contact external services. Inquiries may transmit questions, " +
+            "session context and selected vault material and can incur charges. " +
+            "Discovery, activation, context transfer and credential removal require separate decisions.",
+            amber);
+        var divider = new Border { Height = 1, Background = amber.Muted, Margin = new Thickness(0, 4, 0, 4) };
+        var top = new StackPanel { Spacing = 8, Children = { header, active, recentUsage, notice, introduction, divider } };
         var root = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(top, Dock.Top);
         root.Children.Add(top);
@@ -110,6 +117,7 @@ internal sealed class ProviderSettingsWindow : UserControl
         back.IsEnabled = !busy;
         dismiss.IsEnabled = !busy;
         active.Text = "";
+        recentUsage.Text = "";
         notice.Text = "";
         ProviderCapabilitiesSnapshot snapshot;
         try { snapshot = settings.Snapshot(); }
@@ -124,6 +132,16 @@ internal sealed class ProviderSettingsWindow : UserControl
         var canChange = !busy && turnReady && !snapshot.RecoveryRequired;
         active.Text = snapshot.Active is null ? "Active: Offline" : $"Active: {DisplayName(activeName)} · {snapshot.Active.Model}";
         active.Foreground = InterfaceThemes.Player[1].Accent;
+        EditorialMetricsSnapshot? currentMetrics;
+        try { currentMetrics = metrics(); } catch { currentMetrics = null; }
+        var usage = ProviderUsagePresentation.Summarize(currentMetrics);
+        static string Usage(decimal? value, int count, int total) =>
+            value is null ? $"unavailable (0/{total} turns)" : $"{value.Value:N0} tokens/turn ({count}/{total} turns)";
+        recentUsage.Text = $"RECENT OBSERVED USAGE (up to 10 ended turns)\n" +
+            $"Input: {Usage(usage.AverageInput, usage.InputTurns, usage.EndedTurns)}\n" +
+            $"Output: {Usage(usage.AverageOutput, usage.OutputTurns, usage.EndedTurns)}\n" +
+            "Includes failed or interrupted turns when measured; missing call counts exclude a turn. " +
+            "Usage may reflect other models and is not a price or prediction.";
         if (snapshot.RecoveryRequired)
             notice.Text = "Recovery required: settings changes are blocked. Remain offline and seek independent review; do not retry or delete credentials.";
         else if (!turnReady) notice.Text = "A turn is in progress. Settings can be changed when it finishes.";
@@ -167,23 +185,6 @@ internal sealed class ProviderSettingsWindow : UserControl
             else
             {
             var saved = provider.SavedConfiguration;
-            if (name == "OpenRouter")
-            {
-                EditorialMetricsSnapshot? currentMetrics;
-                try { currentMetrics = metrics(); } catch { currentMetrics = null; }
-                var usage = ProviderUsagePresentation.Summarize(currentMetrics);
-                static string Usage(decimal? value, int count, int total) =>
-                    value is null ? $"unavailable (0/{total} turns)" : $"{value.Value:N0} tokens/turn ({count}/{total} turns)";
-                content.Children.Add(new TextBlock
-                {
-                    Text = $"RECENT OBSERVED USAGE (up to 10 ended turns)\n" +
-                        $"Input: {Usage(usage.AverageInput, usage.InputTurns, usage.EndedTurns)}\n" +
-                        $"Output: {Usage(usage.AverageOutput, usage.OutputTurns, usage.EndedTurns)}\n" +
-                        "Includes failed or interrupted turns when measured; missing call counts exclude a turn. " +
-                        "Usage may reflect other models and is not a price or prediction.",
-                    TextWrapping = TextWrapping.Wrap
-                });
-            }
             content.Children.Add(new TextBlock { Text = activeName == name ? "Status: Currently active" : "Status: Currently inactive", TextWrapping = TextWrapping.Wrap });
             if (ProviderMenuPresentation.PlatformState(provider) is { } platformState)
                 content.Children.Add(new TextBlock { Text = platformState, TextWrapping = TextWrapping.Wrap });
@@ -228,17 +229,35 @@ internal sealed class ProviderSettingsWindow : UserControl
                         content.Children.Add(browse);
                         if (discovered.TryGetValue(provider.Provider, out var result) && result.Models.Count > 0)
                         {
-                            var list = new ComboBox
+                            content.Children.Add(new TextBlock
                             {
-                                ItemsSource = result.Models.Select(m => m.Id).ToArray(),
-                                PlaceholderText = "Choose a model",
+                                Text = "Available models (results may be incomplete). Subscription allowances and limits depend on your account.",
+                                TextWrapping = TextWrapping.Wrap
+                            });
+                            var list = new ListBox
+                            {
+                                Height = 220,
+                                ItemsSource = result.Models.Select(m => new ListBoxItem
+                                {
+                                    Tag = m,
+                                    Content = new TextBlock
+                                    {
+                                        Text = string.IsNullOrWhiteSpace(m.DisplayName) || m.DisplayName == m.Id
+                                            ? m.Id : $"{m.DisplayName}  —  {m.Id}",
+                                        TextWrapping = TextWrapping.Wrap
+                                    },
+                                    HorizontalContentAlignment = HorizontalAlignment.Stretch
+                                }).ToArray(),
                                 Foreground = InterfaceThemes.Player[1].Text,
                                 Background = InterfaceThemes.Player[1].State,
                                 IsEnabled = canChange
                             };
-                            list.SelectionChanged += (_, _) => { if (list.SelectedItem is string id) model.Text = id; };
+                            ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
+                            list.SelectionChanged += (_, _) =>
+                            {
+                                if (list.SelectedItem is ListBoxItem { Tag: DiscoveredModel selected }) model.Text = selected.Id;
+                            };
                             content.Children.Add(list);
-                            content.Children.Add(new TextBlock { Text = "This list may be incomplete; model availability and prices may change.", TextWrapping = TextWrapping.Wrap });
                         }
                         }
                     }
@@ -463,21 +482,17 @@ internal sealed class ProviderSettingsWindow : UserControl
         try
         {
             var d = settings.GetModelDiscoveryDisclosure(provider);
-            var dialog = new Window { Title = "Find models", Width = 520, Height = 400 };
-            StyleDialog(dialog);
-            var panel = new StackPanel { Spacing = 12, Margin = new Thickness(20) };
-            panel.Children.Add(new TextBlock
-            {
-                Text = $"Contact {d.Recipient} to find models for {d.Provider}?\n\nPotentially sent: {string.Join(", ", d.PotentiallyTransmittedData)}\n\nMay refresh credentials: {(d.MayRefreshCredentials ? "Yes" : "No")}\nMay make account requests: {(d.MayMakeAccountRequests ? "Yes" : "No")}\nResults may be incomplete: {(d.ResultsMayBeIncomplete ? "Yes" : "No")}\nAvailability and prices may change: {(d.AvailabilityAndPricesMayChange ? "Yes" : "No")}\n\n{(d.MayRefreshCredentials ? "An interrupted credential refresh can require independent recovery before provider use. " : "")}Finding models does not approve provider use or guarantee prices.",
-                TextWrapping = TextWrapping.Wrap
-            });
-            var allow = MenuButton("Allow network request");
-            var deny = MenuButton("Cancel");
-            allow.Click += (_, _) => dialog.Close(true);
-            deny.Click += (_, _) => dialog.Close(false);
-            panel.Children.Add(allow); panel.Children.Add(deny);
-            dialog.Content = new ScrollViewer { Content = panel };
-            var authorized = await dialog.ShowDialog<bool>(owner);
+            var authorized = await InAppConfirmation.ShowAsync(owner, InterfaceThemes.Player[1],
+                "FIND MODELS",
+                ProviderMenuPresentation.DiscoveryPrompt(d),
+                $"Potentially sent: {string.Join(", ", d.PotentiallyTransmittedData)}\n\n" +
+                $"May refresh credentials: {(d.MayRefreshCredentials ? "Yes" : "No")}\n" +
+                $"May make account requests: {(d.MayMakeAccountRequests ? "Yes" : "No")}\n" +
+                $"Results may be incomplete: {(d.ResultsMayBeIncomplete ? "Yes" : "No")}\n" +
+                $"Availability and prices may change: {(d.AvailabilityAndPricesMayChange ? "Yes" : "No")}\n\n" +
+                (d.MayRefreshCredentials ? "An interrupted credential refresh can require independent recovery before provider use. " : "") +
+                "Finding models does not approve provider use or guarantee prices.",
+                "Find models");
             if (shuttingDown) return;
             if (!authorized) { message.Text = "Model discovery canceled; no request was made."; return; }
             discovered.Remove(provider);
@@ -531,21 +546,11 @@ internal sealed class ProviderSettingsWindow : UserControl
             }
             var proposal = result.Proposal;
             var disclosure = proposal.Disclosure;
-            var dialog = new Window { Title = "Approve provider", Width = 520, Height = 400 };
-            StyleDialog(dialog);
-            var panel = new StackPanel { Spacing = 12, Margin = new Avalonia.Thickness(20) };
-            panel.Children.Add(new TextBlock
-            {
-                Text = $"Provider: {disclosure.Configuration.Provider}\nModel: {disclosure.Configuration.Model}\nRecipient: {disclosure.Recipient}\n\nPotentially transmitted: {string.Join(", ", disclosure.PotentiallyTransmittedData)}\n\nAutomatic or multiple calls: {(disclosure.MayMakeAutomaticOrMultipleCalls ? "Yes" : "No")}\n\n{disclosure.PotentialCosts}",
-                TextWrapping = TextWrapping.Wrap
-            });
-            var approve = MenuButton("Approve");
-            var decline = MenuButton("Decline");
-            approve.Click += (_, _) => dialog.Close(true);
-            decline.Click += (_, _) => dialog.Close(false);
-            panel.Children.Add(approve); panel.Children.Add(decline);
-            dialog.Content = new ScrollViewer { Content = panel };
-            var approved = await dialog.ShowDialog<bool>(owner);
+            var approved = await InAppConfirmation.ShowAsync(owner, InterfaceThemes.Player[1], "APPROVE PROVIDER",
+                $"Provider: {disclosure.Configuration.Provider}\nModel: {disclosure.Configuration.Model}\n" +
+                $"Recipient: {disclosure.Recipient}\n\nPotentially transmitted: {string.Join(", ", disclosure.PotentiallyTransmittedData)}\n\n" +
+                $"Automatic or multiple calls: {(disclosure.MayMakeAutomaticOrMultipleCalls ? "Yes" : "No")}\n\n{disclosure.PotentialCosts}",
+                null, "Approve and use");
             if (shuttingDown) return;
             if (!approved)
             {
@@ -591,21 +596,10 @@ internal sealed class ProviderSettingsWindow : UserControl
             pending = proposal.Id;
             if (shuttingDown) return;
             var d = proposal.Disclosure;
-            var dialog = new Window { Title = "Confirm removal", Width = 520, Height = 380 };
-            StyleDialog(dialog);
-            var panel = new StackPanel { Spacing = 12, Margin = new Avalonia.Thickness(20) };
-            panel.Children.Add(new TextBlock
-            {
-                Text = $"Remove {d.Provider}?\n\nLocal: {d.LocalDeletion}\n\nRemote: {d.RemoteRevocation}\n\n{(d.IndependentEnvironmentCredentialMayRemain ? "An independent environment credential may remain.\n\n" : "")}{d.UserAction}",
-                TextWrapping = TextWrapping.Wrap
-            });
-            var confirm = MenuButton("Remove");
-            var decline = MenuButton("Cancel");
-            confirm.Click += (_, _) => dialog.Close(true);
-            decline.Click += (_, _) => dialog.Close(false);
-            panel.Children.Add(confirm); panel.Children.Add(decline);
-            dialog.Content = new ScrollViewer { Content = panel };
-            var confirmed = await dialog.ShowDialog<bool>(owner);
+            var confirmed = await InAppConfirmation.ShowAsync(owner, InterfaceThemes.Player[1], "CONFIRM REMOVAL",
+                $"Remove {d.Provider}?\n\nLocal: {d.LocalDeletion}\n\nRemote: {d.RemoteRevocation}\n\n" +
+                $"{(d.IndependentEnvironmentCredentialMayRemain ? "An independent environment credential may remain.\n\n" : "")}{d.UserAction}",
+                null, "Remove");
             if (shuttingDown) return;
             if (!confirmed)
             {
@@ -632,11 +626,4 @@ internal sealed class ProviderSettingsWindow : UserControl
         }
     }
 
-    private static void StyleDialog(Window dialog)
-    {
-        var amber = InterfaceThemes.Player[1];
-        dialog.Background = amber.Background;
-        dialog.Foreground = amber.Text;
-        dialog.FontFamily = amber.Font;
-    }
 }

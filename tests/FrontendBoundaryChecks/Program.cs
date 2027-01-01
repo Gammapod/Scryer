@@ -594,6 +594,13 @@ if (InterfaceThemes.Player.Length < 2 ||
 Console.WriteLine("CONTRACT player and debug theme sets passed");
 
 var offline = new ProviderCapabilitiesSnapshot([], null);
+var discoveryDisclosure = new ModelDiscoveryDisclosure("chatgpt", "OpenAI", ["credential", "network address"],
+    true, true, true, true);
+if (ProviderMenuPresentation.DiscoveryPrompt(discoveryDisclosure) !=
+        "Authorize Scryer to contact OpenAI using your ChatGPT credentials to find available models? This does not activate a provider." ||
+    !ProviderMenuPresentation.DiscoveryPrompt(discoveryDisclosure with { Provider = "openrouter", Recipient = "OpenRouter" })
+        .Contains("contact OpenRouter using your OpenRouter credentials"))
+    throw new Exception("Discovery prompts must identify the recipient and credentials without repeating disclosure details.");
 if (ProviderMenuPresentation.OverviewState(null, false, false) != "Unavailable" ||
     ProviderMenuPresentation.OverviewState(null, true, false) != "Active" ||
     ProviderMenuPresentation.OverviewState(null, false, true) != "Recovery required")
