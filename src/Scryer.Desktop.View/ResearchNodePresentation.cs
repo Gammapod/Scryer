@@ -1,9 +1,17 @@
 using Avalonia.Media;
+using Scryer;
 
 namespace Scryer.Desktop.View;
 
 public static class ResearchNodePresentation
 {
+    // Suggestions remain connected in the model and layout, but not on the diagram.
+    public static bool ShowConnection(EditorialResearchGraphNode from, EditorialResearchGraphNode to) =>
+        !from.Suggested && !to.Suggested;
+
+    public static bool IncludeInRecentFit(EditorialResearchGraphNode node) =>
+        node.Suggested || (node.Cited && node.CitationRecencyPackets == 0);
+
     // Only the fill fades; the outline and text stay visible.
     public static double RecencyStrength(int? packets) => packets switch
     {

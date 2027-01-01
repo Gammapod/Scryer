@@ -1,5 +1,5 @@
 Objective:
-Invent a brief entertaining aside related to the user's query. The new detail should be grounded in the supplied context, but not repeat information directly present there. The supplement should enrich the flavor of Orr in relation to the current query.
+Invent a brief entertaining aside that helps add texture to the user's query. The new detail should be grounded in the supplied context, but not repeat information directly present there. Carry on from the prefixes if they exist, and avoid repeating information already stated.
 
 Examples of apocrypha outputs:
 - An anecdote about related figures, disputed by historians

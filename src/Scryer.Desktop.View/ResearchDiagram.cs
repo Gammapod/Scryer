@@ -322,6 +322,8 @@ public sealed class ResearchDiagram : UserControl
     private readonly StackPanel ageLegend = new() { Spacing = 3 };
     private readonly StackPanel relationships = new() { Spacing = 3 };
     private readonly Button fit = new() { Content = "Fit graph" };
+    private readonly Button fitRecent = new() { Content = "Fit recent research" };
+    private readonly TextBlock fitStatus = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button retry = new() { Content = "Retry graph", IsVisible = false };
     private EditorialResearchGraphSnapshot? graph;
     private EditorialResearchNodeId? selected;
@@ -341,19 +343,27 @@ public sealed class ResearchDiagram : UserControl
     private int revision;
     private bool viewportTouched;
     private bool initialFitAttempted;
+    private int fitAnimationRevision;
+    private int viewportInteractionRevision;
+    private int automaticFitInteractionRevision;
 
     public ResearchDiagram(Action<EditorialResearchNodeId> select, InterfaceTheme theme)
     {
         this.select = select;
         this.theme = theme;
         Styles.Add(new GraphXFluentTheme());
-        fit.Click += (_, _) => { viewportTouched = true; FitGraph(); };
-        zoom.AddHandler(InputElement.PointerPressedEvent, (_, _) => viewportTouched = true,
+        fit.Click += (_, _) => { viewportTouched = true; viewportInteractionRevision++; FitGraph(animate: true); };
+        fitRecent.Click += (_, _) => { viewportTouched = true; viewportInteractionRevision++; FitGraph(recentOnly: true, animate: true); };
+        zoom.AddHandler(InputElement.PointerPressedEvent, (_, _) => { viewportTouched = true; viewportInteractionRevision++; CancelFitAnimation(); },
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        zoom.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => viewportTouched = true,
+        zoom.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => { viewportTouched = true; viewportInteractionRevision++; CancelFitAnimation(); },
             RoutingStrategies.Tunnel, handledEventsToo: true);
-        zoom.AddHandler(InputElement.KeyDownEvent, (_, _) => viewportTouched = true,
+        zoom.AddHandler(InputElement.KeyDownEvent, (_, _) => { viewportTouched = true; viewportInteractionRevision++; CancelFitAnimation(); },
             RoutingStrategies.Tunnel, handledEventsToo: true);
+        ((AvaloniaObject)zoom).PropertyChanged += (_, e) =>
+        {
+            if (e.Property == BoundsProperty) { viewportInteractionRevision++; CancelFitAnimation(); }
+        };
         retry.Click += (_, _) =>
         {
             if (attached && area is not null && graph is not null && targetFailed)
@@ -371,6 +381,7 @@ public sealed class ResearchDiagram : UserControl
         };
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         toolbar.Children.Add(fit);
+        toolbar.Children.Add(fitRecent);
         toolbar.Children.Add(retry);
         var root = new StackPanel { Spacing = 6 };
         graphSurface.Child = zoom;
@@ -381,6 +392,7 @@ public sealed class ResearchDiagram : UserControl
         map.Children.Add(legendColumn);
         root.Children.Add(map);
         root.Children.Add(toolbar);
+        root.Children.Add(fitStatus);
         root.Children.Add(status);
         root.Children.Add(new Expander { Header = "Directed relationships (text)", Content = relationships, IsVisible = false });
         Content = root;
@@ -405,6 +417,7 @@ public sealed class ResearchDiagram : UserControl
         DetachedFromVisualTree += (_, _) =>
         {
             attached = false;
+            CancelFitAnimation();
             pointerRoot?.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
             pointerRoot = null;
             revision++;
@@ -430,11 +443,16 @@ public sealed class ResearchDiagram : UserControl
         var previous = graph;
         var changed = !SameDiagram(graph, value);
         var themeChanged = !Equals(theme, currentTheme);
+        if (changed) CancelFitAnimation();
         graph = value;
+        if (!ReferenceEquals(previous, value)) fitStatus.Text = "";
         selected = selection;
         theme = currentTheme;
         fit.Foreground = theme.Text;
         fit.Background = theme.Button;
+        fitRecent.Foreground = theme.Text;
+        fitRecent.Background = theme.Button;
+        fitStatus.Foreground = theme.Text;
         retry.Foreground = theme.Text;
         retry.Background = theme.Button;
         status.Foreground = theme.Text;
@@ -572,6 +590,7 @@ public sealed class ResearchDiagram : UserControl
             ApplySelection(false);
             return;
         }
+        automaticFitInteractionRevision = viewportInteractionRevision;
         var fills = owner.VertexList.ToDictionary(p => p.Key.Id,
             p => (p.Value.Background as ISolidColorBrush)?.Color ?? Colors.Transparent);
         var layer = departures!;
@@ -605,7 +624,8 @@ public sealed class ResearchDiagram : UserControl
             return c.GetPosition() + new Vector(size.Width / 2, 23);
         }
         foreach (var id in diff.RemoveEdges)
-            if (!addedEdgeIds.Contains(id) && edges.TryGetValue(id, out var edge))
+            if (!addedEdgeIds.Contains(id) && edges.TryGetValue(id, out var edge) &&
+                owner.EdgesList[edge].IsVisible)
             {
                 var control = owner.EdgesList[edge];
                 var start = Center(owner.VertexList[edge.Source]);
@@ -679,6 +699,8 @@ public sealed class ResearchDiagram : UserControl
         owner.UpdateAllEdges();
         ApplySelection();
         var generation = ++revision;
+        if (attached && interactingPointers.Count == 0)
+            FitGraph(recentOnly: true, animate: true, automatic: true);
         _ = AnimateReconciliation(owner, next, generation, motionTargets, fills, layer);
         status.Text = next.Nodes.IsEmpty ? "No recent research or current suggestions." :
             targetFailed ? "Graph layout failed; current research remains available." : "";
@@ -723,6 +745,8 @@ public sealed class ResearchDiagram : UserControl
             // Invalidate the prior animation and retarget from current live
             // positions and opacities, preserving any unfinished fades.
             var motionRevision = ++revision;
+            if (automaticFitInteractionRevision == viewportInteractionRevision)
+                FitGraph(recentOnly: true, animate: true, automatic: true, targets: motionTargets);
             _ = AnimateReconciliation(owner, graph, motionRevision, motionTargets, fills, departures!);
         }
         catch (OperationCanceledException) { }
@@ -970,21 +994,77 @@ public sealed class ResearchDiagram : UserControl
             vertex.BorderBrush = node.Id == selected ? theme.Accent : Brushes.Transparent;
             vertex.BorderThickness = new Thickness(2);
         }
-        foreach (var edge in area.EdgesList.Values) edge.Foreground = theme.Muted;
+        foreach (var (edge, control) in area.EdgesList)
+        {
+            control.Foreground = theme.Muted;
+            control.IsVisible = ResearchNodePresentation.ShowConnection(edge.Source.Node, edge.Target.Node);
+        }
     }
 
-    private void FitGraph()
+    private void CancelFitAnimation() => fitAnimationRevision++;
+
+    private void FitGraph(bool recentOnly = false, bool animate = false, bool automatic = false,
+        IReadOnlyDictionary<EditorialResearchNodeId, Point>? targets = null)
     {
         if (!attached || area is null) return;
-        var vertices = area.VertexList.Values.ToArray();
-        if (vertices.Length == 0) return;
+        var vertices = area.VertexList
+            .Where(pair => !recentOnly || ResearchNodePresentation.IncludeInRecentFit(pair.Key.Node))
+            .Select(pair => (pair.Key.Id, Control: pair.Value)).ToArray();
+        if (vertices.Length == 0)
+        {
+            if (!automatic)
+                fitStatus.Text = recentOnly ? "No latest-turn citations or current Oracle offers to fit." : "";
+            return;
+        }
+        CancelFitAnimation();
+        fitStatus.Text = "";
         const double margin = 80;
-        var left = vertices.Min(v => v.GetPosition().X) - margin;
-        var top = vertices.Min(v => v.GetPosition().Y) - margin;
-        var right = vertices.Max(v => v.GetPosition().X + v.Bounds.Width) + margin;
-        var bottom = vertices.Max(v => v.GetPosition().Y + v.Bounds.Height) + margin;
+        Point Position((EditorialResearchNodeId Id, VertexControl Control) vertex) =>
+            targets is not null && targets.TryGetValue(vertex.Id, out var target) ? target : vertex.Control.GetPosition();
+        var left = vertices.Min(v => Position(v).X) - margin;
+        var top = vertices.Min(v => Position(v).Y) - margin;
+        var right = vertices.Max(v => Position(v).X + Math.Max(v.Control.Bounds.Width, v.Control.DesiredSize.Width)) + margin;
+        var bottom = vertices.Max(v => Position(v).Y + Math.Max(v.Control.Bounds.Height, v.Control.DesiredSize.Height)) + margin;
         if (double.IsFinite(left) && double.IsFinite(top) && double.IsFinite(right) && double.IsFinite(bottom) &&
             right > left && bottom > top)
+        {
+            var startZoom = zoom.Zoom;
+            var startX = zoom.TranslateX;
+            var startY = zoom.TranslateY;
             zoom.ZoomToContent(new Rect(left, top, right - left, bottom - top));
+            if (!animate) return;
+            var targetZoom = zoom.Zoom;
+            var targetX = zoom.TranslateX;
+            var targetY = zoom.TranslateY;
+            if (!double.IsFinite(startZoom) || startZoom <= 0 || !double.IsFinite(targetZoom) ||
+                targetZoom <= 0 || !double.IsFinite(startX) || !double.IsFinite(startY) ||
+                !double.IsFinite(targetX) || !double.IsFinite(targetY)) return;
+            SetViewport(startZoom, startX, startY);
+            _ = AnimateFit(fitAnimationRevision, startZoom, startX, startY, targetZoom, targetX, targetY,
+                automatic ? 700 : 350);
+        }
+    }
+
+    private void SetViewport(double scale, double x, double y)
+    {
+        // GraphX adjusts translation when zoom changes, so set translation last.
+        zoom.SetCurrentValue(ZoomControl.ZoomProperty, scale);
+        zoom.SetCurrentValue(ZoomControl.TranslateXProperty, x);
+        zoom.SetCurrentValue(ZoomControl.TranslateYProperty, y);
+    }
+
+    private async Task AnimateFit(int generation, double startZoom, double startX, double startY,
+        double targetZoom, double targetX, double targetY, double durationMilliseconds)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (attached && generation == fitAnimationRevision)
+        {
+            var t = Math.Min(1, watch.Elapsed.TotalMilliseconds / durationMilliseconds);
+            var eased = t * t * (3 - 2 * t);
+            SetViewport(startZoom + (targetZoom - startZoom) * eased,
+                startX + (targetX - startX) * eased, startY + (targetY - startY) * eased);
+            if (t >= 1) return;
+            await Task.Delay(16);
+        }
     }
 }

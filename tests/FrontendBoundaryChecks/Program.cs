@@ -17,6 +17,22 @@ if (ResearchGraphWindow.StateLabel(graphNode) != "cited, starting research, curr
     throw new Exception("Research graph must distinguish citations, opening research and current offers.");
 Console.WriteLine("CONTRACT research graph state labels passed");
 
+var ordinaryNode = graphNode with { Suggested = false };
+if (!ResearchNodePresentation.ShowConnection(ordinaryNode, ordinaryNode) ||
+    ResearchNodePresentation.ShowConnection(graphNode, ordinaryNode) ||
+    ResearchNodePresentation.ShowConnection(ordinaryNode, graphNode) ||
+    ResearchNodePresentation.ShowConnection(graphNode, graphNode))
+    throw new Exception("Connections touching a current offer must be hidden even when it is cited or starting research.");
+Console.WriteLine("CONTRACT research offer connection visibility passed");
+
+if (!ResearchNodePresentation.IncludeInRecentFit(ordinaryNode with { CitationRecencyPackets = 0 }) ||
+    !ResearchNodePresentation.IncludeInRecentFit(graphNode with { Cited = false, CitationRecencyPackets = null }) ||
+    ResearchNodePresentation.IncludeInRecentFit(ordinaryNode with { CitationRecencyPackets = 1 }) ||
+    ResearchNodePresentation.IncludeInRecentFit(ordinaryNode with { CitationRecencyPackets = null }) ||
+    ResearchNodePresentation.IncludeInRecentFit(ordinaryNode with { Cited = false, CitationRecencyPackets = 0 }))
+    throw new Exception("Recent fit must include latest-turn citations and current offers, not older or unknown-age citations.");
+Console.WriteLine("CONTRACT recent research fit membership passed");
+
 if (ResearchNodePresentation.RecencyStrength(0) <= ResearchNodePresentation.RecencyStrength(1) ||
     ResearchNodePresentation.RecencyStrength(1) <= ResearchNodePresentation.RecencyStrength(3) ||
     ResearchNodePresentation.RecencyStrength(3) <= ResearchNodePresentation.RecencyStrength(6) ||
