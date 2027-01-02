@@ -176,12 +176,19 @@ script does not enforce offline mode.
 
 The script also supports `osx-x64` and `osx-arm64`, accepts `-Vault` and
 `-Output`, and refuses to overwrite an existing output directory. Review
-compiler paths and warnings. Desktop bundling instead requires an already
-compiled package:
+compiler paths and warnings. Desktop bundling accepts either an already compiled
+package or a vault directory to compile first:
 
 ```powershell
 ./scripts/build-desktop-bundled.ps1 -Package <package.sqlite> -Output <new-directory>
+./scripts/build-desktop-bundled.ps1 -Vault <vault-directory> -Output <new-directory>
 ```
+
+Specify exactly one of `-Package` and `-Vault`. The vault option compiles a
+temporary plaintext package and removes its temporary directory after publishing
+or failure; forced termination or cleanup errors can leave it behind. Review
+compiler warnings and included content before distribution. The output directory
+must not already exist, and a failed publish can leave partial output there.
 
 Both bundling and extraction expose plaintext content; recipients can extract
 the entire package, including author-facing material. Restore and publishing

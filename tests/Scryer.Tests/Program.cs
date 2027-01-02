@@ -284,7 +284,7 @@ Check(recordOracle.Packet?.Query == "unmatched" &&
 var versionCli = CliProcess.Run("--version");
 var assemblyVersion = typeof(Shell).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().First().InformationalVersion;
-Check(assemblyVersion.Split('+')[0] == "0.6.0" && versionCli.ExitCode == 0 &&
+Check(assemblyVersion.Split('+')[0] == "0.6.5" && versionCli.ExitCode == 0 &&
     versionCli.Output.Trim() == $"Scryer {assemblyVersion}" &&
     !versionCli.Output.Contains("Compiled") && !versionCli.Output.Contains("Awaiting query"),
     "VERSION standalone command reports full application informational version");

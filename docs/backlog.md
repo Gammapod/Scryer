@@ -14,10 +14,13 @@ preserved in [archive/backlog.md](archive/backlog.md). Consult
 
 ## Previous
 
-**Latest existing commit:** `53e4c6e` — Auto-zoom.
+**Latest existing commit:** `af760fd` — Added some error messages.
 
 ## Now
 
+- Desktop bundled builds now accept `-Vault` as an alternative to `-Package`;
+  synthetic mocked script checks and a real synthetic fixture publish cover the
+  build path. Published desktop launch and clean-machine behavior remain unverified.
 - The optional session application-version contract is implemented and covered
   by offline desktop host checks; frontend presentation and packaged version
   metadata remain to be verified separately.

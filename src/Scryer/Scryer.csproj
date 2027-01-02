@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DefineConstants>$(DefineConstants);SCRYER_PRODUCTION</DefineConstants>
-    <Version>0.6.0</Version>
+    <Version>0.6.5</Version>
   </PropertyGroup>
   <ItemGroup>
     <Content Include="prompts/*.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="'$(BundledKnowledgePath)' == ''" />

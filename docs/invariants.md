@@ -40,6 +40,24 @@ this trace remains authoritative for named invariants and verification scope.
 
 ## Commands and session
 
+### DESKTOP-BUILD-INPUT — Explicit bundled build source
+
+The Windows desktop build helper accepts exactly one existing package or vault
+directory. The vault option compiles a fresh temporary plaintext package before
+publishing, forwards compiler diagnostics, stops on failure and attempts cleanup
+on success or failure. An existing output is rejected before compilation. The
+package route retains its existing behavior. Abrupt termination or cleanup failure
+can leave temporary material; a failed publish can leave partial output.
+
+**Tests:** `pwsh -NoProfile -NonInteractive -File tests/build-desktop-bundled.tests.ps1`
+checks `existing package route`, `existing positional package route`, `vault compilation and cleanup`, `compile
+failure stops publish and cleans up`, `compiler build failure stops compilation`,
+`publish failure cleans temporary package`, `vault must be directory`, `both
+inputs rejected`, `neither input rejected`, and existing-output rejection for both
+routes. These mock dotnet and use synthetic files; they do not establish compiler
+or published executable behavior. A separate Windows synthetic fixture build
+compiled and published successfully, but did not launch the resulting application.
+
 ### APPLICATION-VERSION — Host-provided application identity
 
 The optional `IApplicationVersionSession.ApplicationVersion` exposes the full
@@ -3794,7 +3812,7 @@ direct references; the executable's separate fixture host references the engine.
 This project boundary is not an operating-system permission boundary.
 
 ### VERSION-01 — Application version identification
-The CLI and desktop projects declare application version `0.6.0`; the standalone `--version`
+The CLI and desktop projects declare application version `0.6.5`; the standalone `--version`
 command prints the full assembly informational version and exits before vault
 compilation or shell startup, rejecting extra arguments. The banner uses the
 same metadata without its `+` suffix. The SDK may include source revision

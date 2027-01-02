@@ -583,9 +583,65 @@ if (attached.Pending || attached.Text != "already in progress")
     throw new Exception("An attaching view must display its initial snapshot immediately.");
 var burst = new TerminalReveal();
 burst.Update(new string('x', 400), false);
+var fastInterval = burst.Interval;
 burst.Advance();
-if (burst.Text.Length <= 1) throw new Exception("Large streaming bursts must catch up.");
+if (burst.Text.Length != 1 || fastInterval >= reveal.Interval)
+    throw new Exception("Large streaming bursts must reveal one text element per tick at an adaptive faster interval.");
+while (burst.Pending) burst.Advance();
+if (burst.Text.Length != 400 || burst.Interval <= fastInterval)
+    throw new Exception("The reveal must drain the backlog and slow as it catches up.");
+var interrupted = new TerminalReveal();
+interrupted.Update("partial draft", false);
+interrupted.Advance();
+interrupted.Update("partial draft", true);
+if (interrupted.Text != "partial draft" || interrupted.Pending)
+    throw new Exception("Interrupted output must immediately display the authoritative snapshot.");
 Console.WriteLine("CONTRACT terminal reveal preserves snapshot replacement passed");
+
+var scryTyping = new TerminalReveal();
+var speculateTyping = new TerminalReveal();
+scryTyping.Update("abcdef", false);
+scryTyping.Advance();
+scryTyping.Accept("abcdefghi", false);
+speculateTyping.Update("later", false);
+TerminalReveal[] orderedTyping = [scryTyping, speculateTyping];
+var projectionOrder = new[] { EditorialResponseMode.Speculate, EditorialResponseMode.Scry, EditorialResponseMode.Apocrypha }
+    .OrderBy(EditorialResponsePresentation.RevealOrder).ToArray();
+if (!projectionOrder.SequenceEqual([EditorialResponseMode.Scry, EditorialResponseMode.Apocrypha, EditorialResponseMode.Speculate]))
+    throw new Exception("Projection reordering must not invert response-stage presentation or typing.");
+if (scryTyping.Text != "a" || TerminalReveal.NextPendingIndex(orderedTyping) != 0)
+    throw new Exception("Matching acceptance must continue the Scry reveal before later stages.");
+while (scryTyping.Pending) scryTyping.Advance();
+if (TerminalReveal.NextPendingIndex(orderedTyping) != 1 || speculateTyping.Text != "")
+    throw new Exception("Later responses must wait for earlier response text.");
+speculateTyping.Accept("later accepted", false);
+if (speculateTyping.Text != "" || !speculateTyping.Pending)
+    throw new Exception("Matching acceptance must not bypass a queued response.");
+speculateTyping.Update("rejected fragment", true);
+if (speculateTyping.Text != "rejected fragment" || speculateTyping.Pending ||
+    TerminalReveal.NextPendingIndex(orderedTyping) != -1)
+    throw new Exception("Interrupted response must replace its queued draft immediately.");
+var correctedAcceptance = new TerminalReveal();
+correctedAcceptance.Update("old draft", false);
+correctedAcceptance.Advance();
+correctedAcceptance.Accept("new final", false);
+if (correctedAcceptance.Text != "new final" || correctedAcceptance.Pending)
+    throw new Exception("A mismatched accepted final must immediately replace even unseen draft text.");
+var bufferedAcceptance = new TerminalReveal();
+bufferedAcceptance.Accept("buffered answer", false);
+if (!bufferedAcceptance.Pending || bufferedAcceptance.Text != "")
+    throw new Exception("A newly buffered accepted response should join the ordered reveal.");
+var oversizedReveal = new TerminalReveal();
+oversizedReveal.Update(new string('x', 2000), false);
+for (var tick = 0; tick < 1200; tick++) oversizedReveal.Advance();
+if (oversizedReveal.Pending || oversizedReveal.Text.Length != 2000)
+    throw new Exception("Oversized output must not hold the reveal queue indefinitely.");
+var staleReveal = new TerminalReveal();
+staleReveal.Update("last observed draft", false);
+staleReveal.Complete();
+if (staleReveal.Pending || staleReveal.Text != "last observed draft")
+    throw new Exception("A stopped subscription must show its last observed snapshot, not strand the animation.");
+Console.WriteLine("CONTRACT ordered editorial reveal and authoritative replacement passed");
 
 // Prompt history preserves the unfinished draft when moving back down.
 var history = new TerminalPromptHistory();

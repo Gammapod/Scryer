@@ -68,6 +68,7 @@ public sealed class SessionWindow : Window
     private bool cursorOn = true;
     private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TerminalReveal> reveals = [];
     private readonly Dictionary<(long Turn, EditorialResponseMode Mode), TextBlock> revealBlocks = [];
+    private readonly List<(long Turn, EditorialResponseMode Mode)> revealOrder = [];
     private readonly string[] spinnerFrames = ["/", "—", "\\", "|"];
     private int spinnerFrame;
     private TextBlock? animatedStateLine;
@@ -91,7 +92,7 @@ public sealed class SessionWindow : Window
     private readonly GridSplitter topSplitter = new();
     private readonly GridSplitter stateScryerSplitter = new();
     private readonly GridSplitter asterismEchoSplitter = new();
-    private readonly ColumnDefinition leftPanelColumn = new() { Width = new GridLength(1, GridUnitType.Star) };
+    private readonly ColumnDefinition leftPanelColumn = new() { Width = new GridLength(2, GridUnitType.Star) };
     private readonly RowDefinition statePanelRow = new() { Height = new GridLength(1, GridUnitType.Star) };
     private readonly RowDefinition inputPanelRow = new() { Height = new GridLength(190) };
     private readonly Border stateSurface = new();
@@ -401,7 +402,7 @@ public sealed class SessionWindow : Window
             grid.Children.Add(splitter);
         }
         var upperPanels = new Grid { ColumnDefinitions = new ColumnDefinitions { leftPanelColumn,
-            new ColumnDefinition(new GridLength(12)), new ColumnDefinition(new GridLength(1, GridUnitType.Star)) } };
+            new ColumnDefinition(new GridLength(12)), new ColumnDefinition(new GridLength(3, GridUnitType.Star)) } };
         upperPanels.ColumnDefinitions[2].MinWidth = 100;
         var leftPanels = new Grid { RowDefinitions = new RowDefinitions { statePanelRow,
             new RowDefinition(new GridLength(12)), new RowDefinition(new GridLength(2, GridUnitType.Star)),
@@ -423,7 +424,7 @@ public sealed class SessionWindow : Window
         leftPanels.Children.Add(inputSurface);
         upperPanels.Children.Add(leftPanels);
         ConfigureColumnSplitter(topSplitter, "Resize left and right panels", upperPanels, 1);
-        var rightPanels = new Grid { RowDefinitions = new RowDefinitions("*,12,190") };
+        var rightPanels = new Grid { RowDefinitions = new RowDefinitions("2*,12,*") };
         rightPanels.RowDefinitions[0].MinHeight = 80;
         rightPanels.RowDefinitions[2].MinHeight = 80;
         rightPanels.Children.Add(researchView);
@@ -703,6 +704,11 @@ public sealed class SessionWindow : Window
                 researchView?.MarkStale();
                 terminalBusy.IsVisible = false;
                 revealAnimation.Stop();
+                foreach (var (key, reveal) in reveals)
+                {
+                    reveal.Complete();
+                    if (revealBlocks.TryGetValue(key, out var block)) block.Text = reveal.Text;
+                }
                 send.IsEnabled = false;
                 UpdateEditorialInputState();
                 settingsPanel?.SetTurnReady(false);
@@ -818,16 +824,22 @@ public sealed class SessionWindow : Window
         foreach (var item in snapshot.Diagnostics)
             trace.Children.Add(new TextBlock { Text = $"Turn {item.TurnId}: {item.Kind}" });
         revealBlocks.Clear();
+        revealOrder.Clear();
         var currentReveals = new HashSet<(long Turn, EditorialResponseMode Mode)>();
         if (snapshot.EditorialTurn is { } editorialTurn)
         {
-            foreach (var response in editorialTurn.Responses)
+            foreach (var response in editorialTurn.Responses.OrderBy(response =>
+                         EditorialResponsePresentation.RevealOrder(response.Mode)))
             {
                 var key = (editorialTurn.Turn, response.Mode);
                 currentReveals.Add(key);
+                revealOrder.Add(key);
                 if (!reveals.TryGetValue(key, out var reveal))
                     reveals[key] = reveal = new TerminalReveal();
-                reveal.Update(response.Text, initial || response.Status != EditorialTurnResponseStatus.Provisional);
+                if (response.Status == EditorialTurnResponseStatus.Accepted)
+                    reveal.Accept(response.Text, initial || editorialTurn.IsStaticOpening);
+                else
+                    reveal.Update(response.Text, initial || response.Status != EditorialTurnResponseStatus.Provisional);
                 conversation.Children.Add(new TextBlock
                 {
                     Text = EditorialResponsePresentation.Label(response.Mode, response.Status, response.Origin),
@@ -851,7 +863,11 @@ public sealed class SessionWindow : Window
         }
         foreach (var key in reveals.Keys.Where(key => !currentReveals.Contains(key)).ToArray())
             reveals.Remove(key);
-        if (reveals.Values.Any(reveal => reveal.Pending)) revealAnimation.Start();
+        if (NextReveal() is { } nextReveal)
+        {
+            revealAnimation.Interval = nextReveal.Interval;
+            revealAnimation.Start();
+        }
         else revealAnimation.Stop();
         if (followTranscript)
             Dispatcher.UIThread.Post(() => transcriptScroll.ScrollToEnd());
@@ -872,14 +888,26 @@ public sealed class SessionWindow : Window
     {
         var follow = transcriptScroll.Extent.Height <= transcriptScroll.Viewport.Height ||
             transcriptScroll.Offset.Y + transcriptScroll.Viewport.Height >= transcriptScroll.Extent.Height - 24;
-        foreach (var (key, reveal) in reveals)
+        var index = NextRevealIndex();
+        if (index >= 0)
         {
-            if (!reveal.Pending) continue;
+            var key = revealOrder[index];
+            var reveal = reveals[key];
             reveal.Advance();
             if (revealBlocks.TryGetValue(key, out var block)) block.Text = reveal.Text;
         }
-        if (!reveals.Values.Any(reveal => reveal.Pending)) revealAnimation.Stop();
+        if (NextReveal() is not { } nextReveal) revealAnimation.Stop();
+        else revealAnimation.Interval = nextReveal.Interval;
         if (follow) Dispatcher.UIThread.Post(() => transcriptScroll.ScrollToEnd());
+    }
+
+    private int NextRevealIndex() =>
+        TerminalReveal.NextPendingIndex(revealOrder.Select(key => reveals[key]).ToArray());
+
+    private TerminalReveal? NextReveal()
+    {
+        var index = NextRevealIndex();
+        return index < 0 ? null : reveals[revealOrder[index]];
     }
 
     private void AppendBootUpdates(InquirySnapshot snapshot)

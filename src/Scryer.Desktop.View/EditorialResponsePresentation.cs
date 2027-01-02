@@ -9,6 +9,16 @@ namespace Scryer.Desktop.View;
 
 public static class EditorialResponsePresentation
 {
+    // The host projection can reorder accepted and provisional responses.
+    // Preserve the workflow's response-stage order for display and reveal.
+    public static int RevealOrder(EditorialResponseMode mode) => mode switch
+    {
+        EditorialResponseMode.Scry => 0,
+        EditorialResponseMode.Apocrypha => 1,
+        EditorialResponseMode.Speculate => 2,
+        _ => 3
+    };
+
     // A Button keeps keyboard and automation activation while presenting an
     // in-terminal link rather than opening an external URL.
     public static Button OracleLink(EditorialOffer offer, int number, InterfaceTheme theme, bool enabled,
